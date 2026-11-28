@@ -89,6 +89,30 @@ function withAgentBinDirectory(
   return environment;
 }
 
+/**
+ * `nohup`, `timeout` and `sleep` as functions, not aliases: a non-interactive shell expands no
+ * alias, and pi joins the prefix onto every command in one shell process, so a function defined
+ * there shadows the executable for that command and for the subshells it starts.
+ */
+const REFUSED_SHELL_FUNCTIONS = `nohup() {
+  printf '%s\\n' "nohup is not available in this shell. Run the command in the foreground." >&2
+  return 127
+}
+timeout() {
+  printf '%s\\n' "timeout is not available in this shell. Use the bash tool's timeout parameter for a hard limit." >&2
+  return 127
+}
+sleep() {
+  printf '%s\\n' "sleep is not available in this shell. Every command must execute immediately." >&2
+  return 127
+}
+if [ -n "\${BASH_VERSION:-}" ]; then export -f nohup timeout sleep; fi`;
+
+/** A session's shell prefix with the refused commands' functions behind it. */
+export function composeShellCommandPrefix(userPrefix: string | undefined): string {
+  return userPrefix ? `${userPrefix}\n${REFUSED_SHELL_FUNCTIONS}` : REFUSED_SHELL_FUNCTIONS;
+}
+
 export function createProjectCommandBashOperations(
   options: ProjectCommandBashOperationsOptions = {},
 ): BashOperations {
@@ -380,10 +404,10 @@ export function createProjectCommandBashExtension(options: {
             return startBackgroundCommand(options, input, context);
           }
           const executionDefinition = createBashToolDefinition(options.cwd, {
-            commandPrefix: options.settings.getShellCommandPrefix(),
+            commandPrefix: composeShellCommandPrefix(options.settings.getShellCommandPrefix()),
             operations: createProjectCommandBashOperations({
               shellPath: options.settings.getShellPath(),
-              commandPrefix: options.settings.getShellCommandPrefix(),
+              commandPrefix: composeShellCommandPrefix(options.settings.getShellCommandPrefix()),
               autoBackgroundMs: bg ? FOREGROUND_AUTO_BACKGROUND_MS : undefined,
               bgTask: bg && context?.sessionManager
                 ? { sessionId: context.sessionManager.getSessionId(), notify: bg.notify }
@@ -436,7 +460,7 @@ function startBackgroundCommand(
       trigger: "background",
     });
   }
-  const prefix = options.settings.getShellCommandPrefix();
+  const prefix = composeShellCommandPrefix(options.settings.getShellCommandPrefix());
   const commandText = prefix ? `${prefix}\n${params.command}` : params.command;
   const ops = createProjectCommandBashOperations({ shellPath: options.settings.getShellPath() });
   const execution = ops.exec(commandText, cwd, {
