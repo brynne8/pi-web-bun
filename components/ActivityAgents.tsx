@@ -126,10 +126,13 @@ function sessionTitle(session: SessionInfo): string {
   return session.name || session.firstMessage || session.id.slice(0, 12);
 }
 
-/** A subagent row's first line: the task it was given, else the session's title. */
+/**
+ * A subagent row's first line: the session's name, which a spawn sets to the task's description
+ * and a resume with a new description renames (#1735), else that first description.
+ */
 export function subagentTitle(session: SessionInfo): string {
   const relation = session.relation?.kind === "subagent" ? session.relation : null;
-  return relation?.description || sessionTitle(session);
+  return session.name || relation?.description || sessionTitle(session);
 }
 
 /** A row's icon: a person for the main agent, a bubble for a side chat, a robot for a subagent. */
@@ -231,7 +234,7 @@ function AgentRow({ session, sideTitle, main, selected, running, usage, onSelect
     ? t("agentSwitcher.main")
     : side
       ? sideTitle ?? t("agentSwitcher.sideChat")
-      : relation?.description || sessionTitle(session);
+      : subagentTitle(session);
   const profile = side ? t("agentSwitcher.sideChat") : relation?.profile ?? t("agentSwitcher.subagent");
   const model = usage?.model ? `${usage.model.provider}/${usage.model.modelId}` : null;
   const thinkingLevel = usage?.thinkingLevel && usage.thinkingLevel !== "off" ? usage.thinkingLevel : null;
@@ -379,7 +382,7 @@ export function ActivityAgents({
               const relation = session.relation?.kind === "subagent" ? session.relation : null;
               onToggleSubagentTab(
                 session.id,
-                relation?.description || relation?.profile || sessionTitle(session),
+                session.name || relation?.description || relation?.profile || sessionTitle(session),
                 session.relation?.kind === "side",
               );
             }}
