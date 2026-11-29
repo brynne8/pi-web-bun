@@ -18,7 +18,7 @@ import type { AssistantMessage } from "@/lib/types";
  * part would show its own copy, and a run stopped mid-thinking ends on a
  * folded group, where a footer is one nobody can reach.
  */
-export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = [], aborted = false, onOpenFile }: {
+export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = [], aborted = false, onOpenFile, onOpenChanges }: {
   usage?: AssistantMessage["usage"];
   /** When the turn's last response began, which is the time a message used to show. */
   timestamp?: number;
@@ -30,6 +30,8 @@ export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = 
   /** The turn was cut off by Stop, which pi's TUI marks as the turn ends. */
   aborted?: boolean;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Open this turn's own diff for one of its changed files. */
+  onOpenChanges?: (filePath: string) => void;
 }) {
   const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -59,7 +61,7 @@ export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = 
         marginBottom: 16,
       }}
     >
-      {writtenFiles.length > 0 && <TurnWrittenFiles files={writtenFiles} onOpenFile={onOpenFile} />}
+      {writtenFiles.length > 0 && <TurnWrittenFiles files={writtenFiles} onOpenFile={onOpenFile} onOpenChanges={onOpenChanges} />}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
         {(stopText || usageParts.length > 0) && (
           // One item per count: a single space at 11px ran them together. The

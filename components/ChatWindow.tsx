@@ -10,6 +10,8 @@ import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/exte
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
 import { getAssistantErrorMessage, getTurnAnchors, hasAssistantAnswer, hasTurnRef, isAssistantAborted, isAssistantTruncated, isHiddenCustomMessage, liveOutputPreview, LIVE_OUTPUT_PREVIEW_LINES, sumCost } from "@/lib/message-display";
 import { extractTurnWrittenFiles } from "@/lib/turn-written-files";
+import type { SplitDiffFile } from "@/lib/patch";
+import { turnFileTabId } from "@/lib/turn-changes";
 import { planTurnRender, splitTurnSegments, turnHasAnswer, unsegmentedTurnMessages } from "@/lib/turn-segments";
 import { groupAdjacentToolCalls, toolCallFamily, type ToolFamily, type ToolRunMembership } from "@/lib/tool-call-runs";
 import { useThinkingVisible } from "@/hooks/useThinkingVisible";
@@ -106,6 +108,8 @@ interface Props {
   onOpenSettings?: (section: SettingsSection) => void;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Opens the turn's own diff for one of the files its footer lists. */
+  onOpenTurnChanges?: (tab: { id: string; filePath: string; diffs: SplitDiffFile[]; content?: string }) => void;
   /** Files dropped onto the chat were written into the working directory. */
   onFilesUploaded?: () => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
@@ -423,7 +427,7 @@ function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], t: (k
   return out;
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onNotificationsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onNotificationsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnChanges, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t, locale } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -1469,6 +1473,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               writtenFiles={turnWrittenFiles}
               aborted={turnAborted}
               onOpenFile={onOpenFile}
+              onOpenChanges={onOpenTurnChanges
+                ? (focusPath) => {
+                  const file = turnWrittenFiles.find((entry) => entry.filePath === focusPath);
+                  if (!file) return;
+                  onOpenTurnChanges({
+                    id: turnFileTabId(renderSessionId, entryIds[groupStartIdx], focusPath, groupStartIdx),
+                    filePath: focusPath,
+                    diffs: file.diffs ?? [],
+                    ...(file.content !== undefined ? { content: file.content } : {}),
+                  });
+                }
+                : undefined}
             />
           ),
         });
@@ -1494,7 +1510,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     messageCwd, modelNames, visibleCount, hasEarlierMessages, pendingSearchScroll, searchBlock,
     forkingEntryId, editEntryId, sessionBusy, isStreaming, bashRunning, isNew, turnAnchors,
     isCompacting, compactError, forkFromMessage, handleEditContent, cancelEdit, handleCompact,
-    onOpenFile, onOpenSubagent, onOpenReadSnapshot, t, locale, messageRefs, lastUserMsgRef,
+    onOpenFile, onOpenTurnChanges, onOpenSubagent, onOpenReadSnapshot, t, locale, messageRefs, lastUserMsgRef,
     liveUserEntryIds, thinkingVisible,
   ]);
 

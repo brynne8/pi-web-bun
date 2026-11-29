@@ -18,6 +18,8 @@ import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import type { ReadSnapshot } from "@/lib/read-snapshot";
+import type { TurnFileTab } from "@/lib/turn-changes";
+import type { SplitDiffFile } from "@/lib/patch";
 import type { BgTaskSummary } from "@/lib/bg-task-types";
 import { filterBgTasksBySession } from "@/lib/bg-task-filter";
 import { BgTaskOutputView } from "./BgTaskOutputView";
@@ -36,6 +38,11 @@ const ProjectTrustDialog = lazy(() =>
 );
 const ReadSnapshotViewer = lazy(() =>
   import("./ReadSnapshotViewer").then((module) => ({ default: module.ReadSnapshotViewer })),
+);
+// The terminal brings @xterm with it, which nothing on the first page needs:
+// its chunk loads when the first terminal tab mounts.
+const TurnFileChangesViewer = lazy(() =>
+  import("./TurnFileChangesViewer").then((module) => ({ default: module.TurnFileChangesViewer })),
 );
 const ActivityPanel = lazy(() =>
   import("./ActivityPanel").then((module) => ({ default: module.ActivityPanel })),
@@ -655,6 +662,8 @@ export function AppShell() {
   const [readTabs, setReadTabs] = useState<{ toolCallId: string; snapshot: ReadSnapshot }[]>([]);
   // A background task's log: one tab per task, opened from the activity view's grid.
   const [bgOutputTabs, setBgOutputTabs] = useState<{ taskId: string; label: string }[]>([]);
+  // One file's changes in one turn, opened from a chip in that turn's footer.
+  const [turnFileTabs, setTurnFileTabs] = useState<TurnFileTab[]>([]);
   const panelTabs: Tab[] = orderPanelTabs([
     {
       id: "bg-tasks",
@@ -694,6 +703,12 @@ export function AppShell() {
       label: getFileName(tab.snapshot.filePath) || tab.snapshot.filePath,
       filePath: tab.snapshot.filePath,
       kind: "read-snapshot" as const,
+    })),
+    ...turnFileTabs.map((tab) => ({
+      id: tab.id,
+      label: getFileName(tab.filePath) || tab.filePath,
+      filePath: tab.filePath,
+      kind: "turn-changes" as const,
     })),
   ], panelTabOrder);
   // A closed tab leaves the saved order, so reopening it appends it like any new tab.
@@ -775,8 +790,10 @@ export function AppShell() {
     // A read's snapshots go with the previous project's messages: their content
     // came from those messages.
     setReadTabs([]);
+    // So does a turn's changed-file tab: its diffs came from that chat's messages.
+    setTurnFileTabs([]);
     // Terminal tabs span workspaces and keep control of the panel while active.
-    if (!activeFileTabId || activeFileId || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:")) {
+    if (!activeFileTabId || activeFileId || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
       setActiveFileTabId(next.activeTabId);
       setRightPanelOpen(next.open);
     }
@@ -1514,6 +1531,17 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
+  // A chip in a turn's footer opens that turn's own diff for one file: one tab
+  // per file per turn, so two turns that changed the same file are two tabs.
+  const handleOpenTurnChanges = useCallback((next: { id: string; filePath: string; diffs: SplitDiffFile[]; content?: string }) => {
+    setTurnFileTabs((prev) => prev.some((tab) => tab.id === next.id)
+      ? prev.map((tab) => tab.id === next.id ? { ...tab, ...next } : tab)
+      : [...prev, { ...next }]);
+    setActiveFileTabId(next.id);
+    setRightPanelOpen(true);
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile]);
+
   // The agent switcher's side-panel button: opens a subagent's tab, or closes
   // it when the open panel already has it (the panel closes with its last tab).
   // The switcher stays open beside the panel, except on phones, where the
@@ -1617,13 +1645,22 @@ export function AppShell() {
       });
       return;
     }
+    if (tabId.startsWith("turn:")) {
+      const remainingChanges = turnFileTabs.filter((tab) => tab.id !== tabId);
+      setTurnFileTabs(remainingChanges);
+      setActiveFileTabId((cur) => {
+        if (cur !== tabId) return cur;
+        return fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(agentTabs) ?? lastReadTabId(readTabs) ?? lastBgOutputTabId(bgOutputTabs) ?? "bg-tasks";
+      });
+      return;
+    }
     setFileTabs((prev) => prev.filter((t) => t.id !== tabId));
     setActiveFileTabId((cur) => {
       if (cur !== tabId) return cur;
       const remaining = fileTabs.filter((t) => t.id !== tabId);
       return remaining.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(agentTabs) ?? lastReadTabId(readTabs) ?? lastBgOutputTabId(bgOutputTabs) ?? "bg-tasks";
     });
-  }, [fileTabs, terminalTabs, agentTabs, readTabs, bgOutputTabs]);
+  }, [fileTabs, terminalTabs, agentTabs, readTabs, bgOutputTabs, turnFileTabs]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -1788,6 +1825,8 @@ export function AppShell() {
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
   // Read snapshots likewise: their content is already in hand, so mounting one costs a render.
   const activeReadTab = readTabs.find((tab) => `read:${tab.toolCallId}` === activeFileTabId) ?? null;
+  // One file's changes in one turn: its rows already came with the chat's messages.
+  const activeTurnFileTab = turnFileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
@@ -2978,6 +3017,7 @@ export function AppShell() {
               onFilesUploaded={handleExplorerRefresh}
               onOpenSubagent={handleOpenSubagentTab}
               onOpenReadSnapshot={handleOpenReadSnapshot}
+              onOpenTurnChanges={handleOpenTurnChanges}
               quoteSelectionEnabled={quoteSelectionEnabled}
               soundEnabled={soundEnabled}
               onSoundToggle={onSoundToggle}
@@ -3144,7 +3184,7 @@ export function AppShell() {
                 )}
               />
             </Suspense>
-          ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab ? (
+          ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab ? (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
                {translate("files.noneOpen")}
             </div>
@@ -3235,6 +3275,17 @@ export function AppShell() {
                 content={activeReadTab.snapshot.content}
                 offset={activeReadTab.snapshot.offset}
                 onOpenFile={handleOpenLinkedFile}
+              />
+            </Suspense>
+          )}
+          {activeTurnFileTab && (
+            <Suspense fallback={null}>
+              <TurnFileChangesViewer
+                key={activeTurnFileTab.id}
+                file={{ filePath: activeTurnFileTab.filePath, diffs: activeTurnFileTab.diffs, ...(activeTurnFileTab.content !== undefined ? { content: activeTurnFileTab.content } : {}) }}
+                cwd={activeCwd ?? undefined}
+                onOpenFile={handleOpenLinkedFile}
+                onOpenGitDiff={(filePath) => handleOpenFile(filePath, getFileName(filePath), { modeHint: "diff" })}
               />
             </Suspense>
           )}

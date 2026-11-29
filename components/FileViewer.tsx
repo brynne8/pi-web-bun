@@ -640,7 +640,7 @@ const SPLIT_DIFF_MIN_WIDTH = 520;
  * The diff layout the viewer's own box has room for. Its width, not the
  * window's: a desktop window can hold a file panel as narrow as a phone.
  */
-function useDiffLayout(box: HTMLElement | null): DiffLayout {
+export function useDiffLayout(box: HTMLElement | null): DiffLayout {
   const [layout, setLayout] = useState<DiffLayout>("stacked");
   useLayoutEffect(() => {
     if (!box) return;

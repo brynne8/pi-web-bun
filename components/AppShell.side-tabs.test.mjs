@@ -105,6 +105,8 @@ test("a project switch still drops subagent tabs but saves the current side tabs
     setAgentTabs(update) { context.agentTabs = update(context.agentTabs); },
     // The read-snapshot tabs are this fork's, and they go with the project too.
     setReadTabs() {},
+    // So does a turn's changed-file tab: its diffs came from that chat's messages.
+    setTurnFileTabs() {},
     setActiveFileTabId(value) { context.activeFileTabId = value; },
     setRightPanelOpen(value) { context.rightPanelOpen = value; },
   });

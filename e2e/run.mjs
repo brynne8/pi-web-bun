@@ -18,6 +18,7 @@ import { checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkToolRunIndentation } from "./tool-run.mjs";
+import { checkTurnChanges } from "./turn-file-changes.mjs";
 import { checkModelDiscovery, installModelDiscoveryStub } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
@@ -101,6 +102,7 @@ const BRANCH = "e2e-branch-session";
 const RICH = "e2e-rich-session";
 const COMPACTED = "e2e-compacted-session";
 const REVERT = "e2e-git-revert-session";
+const TURN_CHANGES = "e2e-turn-changes-session";
 const CODE_BACKGROUND = "e2e-code-background";
 const RESTORE = "e2e-scroll-restore-session";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
@@ -218,6 +220,52 @@ try {
     message("root", null, "user", "E2E revert root"),
     message("reply", "root", "assistant", "E2E revert reply"),
   ], gitProject);
+  // The turn's own change, as its edit call reported it. The file on disk holds a
+  // later line no turn wrote, so a panel showing the file instead of the diff is
+  // caught by what is on screen (e2e/turn-file-changes.mjs).
+  const turnChangesFile = join(project, "turn-changes.txt");
+  writeFileSync(turnChangesFile, "E2E first line\nE2E turn line\nE2E last line\n");
+  const turnChangesCall = message("edit", "root", "assistant", [
+    { type: "toolCall", id: "t1", name: "edit", arguments: { file_path: turnChangesFile, old_string: "E2E last line", new_string: "E2E turn line" } },
+  ]);
+  const turnChangesResult = message("edit-result", "edit", "toolResult", [{ type: "text", text: "Successfully replaced 1 block(s)" }]);
+  Object.assign(turnChangesResult.message, { toolCallId: "t1", toolName: "edit", isError: false });
+  turnChangesResult.message.details = { patch: [
+    "--- turn-changes.txt",
+    "+++ turn-changes.txt",
+    "@@ -1,3 +1,3 @@",
+    " E2E first line",
+    "-E2E last line",
+    "+E2E turn line",
+    " E2E last line",
+  ""].join("\n") };
+  writeSession(TURN_CHANGES, [
+    message("root", null, "user", "E2E turn changes root"),
+    turnChangesCall,
+    turnChangesResult,
+    message("answer", "edit-result", "assistant", "E2E turn changes answer"),
+  ]);
+  writeFileSync(turnChangesFile, "E2E first line\nE2E turn line\nE2E last line\na line no turn here wrote\n");
+  // A second turn of the same session, whose `write` rewrote another file whole:
+  // no diff can be drawn for it, so the panel shows the file the turn wrote.
+  const turnWriteFile = join(project, "turn-written.txt");
+  writeFileSync(turnWriteFile, "a line no turn here wrote\n");
+  const turnWriteCall = message("write", "root2", "assistant", [
+    { type: "toolCall", id: "t2", name: "write", arguments: { path: turnWriteFile, content: "E2E written head\nE2E written tail\n" } },
+  ]);
+  const turnWriteResult = message("write-result", "write", "toolResult", [{ type: "text", text: "Successfully wrote to turn-written.txt" }]);
+  Object.assign(turnWriteResult.message, { toolCallId: "t2", toolName: "write", isError: false });
+  writeSession(TURN_CHANGES, [
+    message("root", null, "user", "E2E turn changes root"),
+    turnChangesCall,
+    turnChangesResult,
+    message("answer", "edit-result", "assistant", "E2E turn changes answer"),
+    message("root2", "answer", "user", "E2E turn changes second prompt"),
+    turnWriteCall,
+    turnWriteResult,
+    message("answer2", "write-result", "assistant", "E2E turn changes second answer"),
+  ]);
+  writeFileSync(turnWriteFile, "E2E written head\nE2E written tail\na line no turn here wrote\n");
 
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
@@ -276,7 +324,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, projectNavigation.id, missingCwdFork.id].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, TURN_CHANGES, projectNavigation.id, missingCwdFork.id].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -614,6 +662,16 @@ try {
     // 48 shell calls are the longest run the suite holds, and whose own checks are done above.
     await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
     await checkToolRunIndentation(page);
+    await checkTurnChanges(page, base, TURN_CHANGES, {
+      fileName: "turn-changes.txt",
+      expect: ["E2E turn line", "E2E last line", "turn-changes.txt"],
+      avoid: ["a line no turn here wrote"],
+    });
+    await checkTurnChanges(page, base, TURN_CHANGES, {
+      fileName: "turn-written.txt",
+      expect: ["E2E written head", "E2E written tail", "This turn wrote the whole file"],
+      avoid: ["a line no turn here wrote"],
+    });
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
     console.log(`PASS: ${viewport.width}px browser pagination, branch, markdown, code, tool call, compaction and merged run indentation navigation`);
     await context.tracing.stop();

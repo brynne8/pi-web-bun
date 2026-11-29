@@ -1592,14 +1592,20 @@ function SplitFilesView({ files, cwd }: { files: SplitDiffFile[]; cwd?: string }
   return <PatchDiffFiles files={files} layout={layout} cwd={cwd} />;
 }
 
-export function PatchDiffFiles({ files, layout, cwd }: { files: SplitDiffFile[]; layout: PatchDiffLayout; cwd?: string }) {
+export function PatchDiffFiles({ files, layout, cwd, maxHeight = 560 }: {
+  files: SplitDiffFile[];
+  layout: PatchDiffLayout;
+  cwd?: string;
+  /** The scroller's ceiling; the turn-changes panel fills its own panel instead. */
+  maxHeight?: number | null;
+}) {
   const { t } = useI18n();
   const showFileHeaders = files.length > 1;
   /** A file header names the file from where the session runs, when it is under it. */
   const shown = (path: string) => relativeToRoot(path, cwd) ?? path;
 
   return (
-    <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", background: "var(--bg)" }}>
+    <div style={{ maxHeight: maxHeight ?? undefined, overflowY: maxHeight === null ? "visible" : "auto", overflowX: "hidden", background: "var(--bg)" }}>
       {files.map((file, fileIndex) => {
         const stackedPath = stackedFilePath(file);
         return (

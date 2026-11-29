@@ -173,7 +173,7 @@ test("the viewer holds the snapshot: it fetches nothing and never opens the live
 });
 
 test("the tab reaches the panel through the same machinery as file, terminal and sub-agent tabs", () => {
-  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "bg-tasks" \| "bg-output"/);
+  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "turn-changes" \| "bg-tasks" \| "bg-output"/);
   assert.match(tabBar, /tab\.kind === "read-snapshot" \? t\("readPanel\.tabLabel", \{ name: tab\.label \}\)/);
 
   assert.match(appShell, /const \[readTabs, setReadTabs\] = useState<\{ toolCallId: string; snapshot: ReadSnapshot \}\[\]\>\(\[\]\)/);
@@ -189,16 +189,38 @@ test("the tab reaches the panel through the same machinery as file, terminal and
   assert.match(appShell, /if \(tabId\.startsWith\("read:"\)\) \{/);
   assert.match(appShell, /lastAgentTabId\(agentTabs\) \?\? lastReadTabId\(readTabs\)/);
   // The "no file open" placeholder must not show behind an active snapshot tab.
-  assert.match(appShell, /&& !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab \? \(/);
+  assert.match(appShell, /&& !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab \? \(/);
   // A snapshot came from this project's chat: a project switch drops them, unparked.
   // The agent tabs in the same path keep only the side tabs, which belong to their
   // main session rather than to the project (upstream #1512).
   assert.match(appShell, /setAgentTabs\(\(tabs\) => tabs\.filter\(\(tab\) => tab\.side\)\);[\s\S]{0,400}setReadTabs\(\[\]\);/);
-  assert.match(appShell, /activeFileTabId\.startsWith\("agent:"\) \|\| activeFileTabId\.startsWith\("read:"\)\)/);
+  assert.match(appShell, /activeFileTabId\.startsWith\("agent:"\) \|\| activeFileTabId\.startsWith\("read:"\) \|\| activeFileTabId\.startsWith\("turn:"\)\)/);
   // It is a snapshot of a read, so no viewer state, watcher or path is involved:
   // FileViewer keeps the live-file tabs to itself.
   assert.equal((appShell.match(/<FileViewer/g) ?? []).length, 1);
   assert.match(appShell, /onOpenReadSnapshot=\{handleOpenReadSnapshot\}/);
+});
+
+test("a turn's changed files join the panel's kinds the same way", () => {
+  // One tab per file per turn, opened from a chip in that turn's footer, holding
+  // the turn's own diff for that file rather than reading the file: the same
+  // machinery as a read's snapshot, which is what keeps it out of the file tabs.
+  assert.match(tabBar, /"turn-changes"/);
+  assert.match(appShell, /const \[turnFileTabs, setTurnFileTabs\] = useState<TurnFileTab\[\]>\(\[\]\)/);
+  assert.match(appShell, /kind: "turn-changes" as const/);
+  assert.match(appShell, /const handleOpenTurnChanges = useCallback\(\(next: \{ id: string; filePath: string; diffs: SplitDiffFile\[\]; content\?: string \}\) => \{/);
+  assert.match(appShell, /setActiveFileTabId\(next\.id\)/);
+  assert.match(appShell, /const activeTurnFileTab = turnFileTabs\.find\(\(tab\) => tab\.id === activeFileTabId\)/);
+  assert.match(appShell, /<TurnFileChangesViewer[\s\S]*?file=\{\{ filePath: activeTurnFileTab\.filePath/);
+  // A tab per file, so two turns that changed the same file are two tabs.
+  assert.match(appShell, /label: getFileName\(tab\.filePath\) \|\| tab\.filePath/);
+  // Closing one falls back through every kind, as a read's does.
+  assert.match(appShell, /if \(tabId\.startsWith\("turn:"\)\) \{/);
+  assert.match(appShell, /lastReadTabId\(readTabs\) \?\? lastBgOutputTabId\(bgOutputTabs\) \?\? "bg-tasks"/);
+  // A turn's tab is as transient as a read's: it came from this session's chat.
+  assert.match(appShell, /setTurnFileTabs\(\[\]\);/);
+  // No file is read for it, so FileViewer is not involved.
+  assert.equal((appShell.match(/<FileViewer/g) ?? []).length, 1);
 });
 
 test("closing tabs never folds the rail: it always holds the activity view", () => {
@@ -213,7 +235,7 @@ test("closing tabs never folds the rail: it always holds the activity view", () 
   assert.ok(closers.length > 1000, "the tab-close paths were found");
   assert.doesNotMatch(closers, /setRightPanelOpen\(/, "closing a tab never folds the panel");
   // Each of the five paths ends on the activity view instead of on nothing.
-  assert.equal((closers.match(/\?\? "bg-tasks"/g) ?? []).length, 5, "every close path falls back to the activity view");
+  assert.equal((closers.match(/\?\? "bg-tasks"/g) ?? []).length, 6, "every close path falls back to the activity view");
   // The hide control is still what folds it.
   assert.match(appShell, /onClick=\{\(\) => setRightPanelOpen\(false\)\}[\s\S]{0,200}title=\{translate\("files\.hidePanel"\)\}/);
 });

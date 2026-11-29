@@ -155,6 +155,70 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   return parsed.length > 0 ? parsed : null;
 }
 
+/**
+ * A file's change as pi's edit tool and the apply_patch preview print it:
+ * `+12 text`, `-3 text`, ` 7 text` — the line's own number, no hunk headers,
+ * and a `...` line where unchanged lines were left out.
+ *
+ * It is not a unified patch, so `parseUnifiedPatch()` cannot read it; the
+ * numbers are already there, which is all a pair of rows needs. Returns null
+ * when the text holds no changed line.
+ */
+export function parseDisplayDiff(text: string): SplitDiffFile | null {
+  const rows: SplitDiffRow[] = [];
+  let removed: PendingChangeLine[] = [];
+  let added: PendingChangeLine[] = [];
+
+  const emptyCell = (): SplitDiffCell => ({ lineNo: null, text: "", type: "empty" });
+  const flush = () => {
+    const count = Math.max(removed.length, added.length);
+    for (let i = 0; i < count; i++) {
+      const left = removed[i]
+        ? { lineNo: removed[i].lineNo, text: removed[i].text, type: "removed" as const }
+        : emptyCell();
+      const right = added[i]
+        ? { lineNo: added[i].lineNo, text: added[i].text, type: "added" as const }
+        : emptyCell();
+      rows.push({ type: "line", left, right });
+    }
+    removed = [];
+    added = [];
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([+\- ])\s*(\d+) (.*)$/.exec(line);
+    if (!match) {
+      // The skipped lines are counted nowhere, so the marker keeps no count.
+      if (/^\s*\.\.\.$/.test(line)) {
+        flush();
+        if (rows.length > 0 && rows[rows.length - 1].type !== "gap") {
+          rows.push({ type: "gap", count: null });
+        }
+      }
+      continue;
+    }
+    const [, marker, number, content] = match;
+    const lineNo = Number(number);
+    if (marker === "+") added.push({ lineNo, text: content });
+    else if (marker === "-") removed.push({ lineNo, text: content });
+    else {
+      flush();
+      rows.push({
+        type: "line",
+        left: { lineNo, text: content, type: "context" },
+        right: { lineNo, text: content, type: "context" },
+      });
+    }
+  }
+  flush();
+
+  // A trailing gap marks nothing: there is no line after it.
+  if (rows.at(-1)?.type === "gap") rows.pop();
+  const changed = rows.some((row) => row.type === "line"
+    && (row.left.type !== "context" || row.right.type !== "context"));
+  return changed ? { rows } : null;
+}
+
 /** One line of a single-column diff: old and new numbering, whichever applies. */
 export interface UnifiedDiffLine {
   type: "context" | "removed" | "added";

@@ -11,8 +11,8 @@ export interface Tab {
   id: string;
   label: string;
   filePath: string;
-  /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, the background-task list or one task's log. */
-  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "bg-tasks" | "bg-output";
+  /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, one turn's changed files, the background-task list or one task's log. */
+  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-tasks" | "bg-output";
   closing?: boolean;
   sourceSessionId?: string | null;
   /** A tab the panel always carries (background tasks) has no close button. */
