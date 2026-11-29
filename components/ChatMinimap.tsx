@@ -1,15 +1,9 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
-import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
-import {
-  markdownPreviewRemarkPlugins,
-  normalizeDisplayMath,
-} from "@/lib/markdown";
-import { rehypeKatexWhenLoaded } from "@/lib/markdown-katex";
 import { hasTurnRef, isHiddenCustomMessage } from "@/lib/message-display";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
-import type { AgentMessage, AssistantContentBlock, CustomMessage, TextContent, UserMessage } from "@/lib/types";
+import type { AgentMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import styles from "./ChatMinimap.module.css";
 import { LockToggle } from "./LockToggle";
@@ -39,17 +33,9 @@ const NAVIGATION_ACTIVE_LOCK_MS = 1600;
 const PREVIEW_WINDOW_RADIUS = 12;
 const STREAM_MEASURE_DELAY = 400;
 
-interface AssistantPreview {
-  markdown: string;
-  element: HTMLDivElement | null;
-}
-
 interface TurnInfo {
   userMessage: UserMessage | CustomMessage;
-  assistantPreviews: AssistantPreview[];
   scrollTop: number | null;
-  /** Tool calls issued anywhere in this turn's assistant replies. */
-  toolCount: number;
 }
 
 interface NodeInfo {
@@ -65,174 +51,6 @@ function getUserPreview(message: UserMessage | CustomMessage): string {
     .map((block) => block.text)
     .join("\n")
     .trim();
-}
-
-/** Tool calls in one assistant message. A reply can both answer and call
- *  tools, so this counts blocks rather than text-less messages. */
-export function countToolCalls(message: AgentMessage | Partial<AgentMessage>): number {
-  if (message.role !== "assistant" || !Array.isArray(message.content)) return 0;
-  return message.content.reduce(
-    (total, block) => total + (block.type === "toolCall" ? 1 : 0),
-    0,
-  );
-}
-
-/** A reply's text blocks are joined once per message object: pi appends, so a
- *  message that keeps its identity keeps its text. */
-const answerMarkdownCache = new WeakMap<object, string>();
-
-function getAssistantAnswerMarkdown(message: AgentMessage | Partial<AgentMessage>): string {
-  if (message.role !== "assistant" || !Array.isArray(message.content)) return "";
-  const cached = answerMarkdownCache.get(message);
-  if (cached !== undefined) return cached;
-  // The chat shows every text block a turn wrote, not only the ones after its
-  // last tool call, so the preview covers the same text.
-  const markdown = (message.content as AssistantContentBlock[])
-    .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
-    .join("\n\n")
-    .trim();
-  answerMarkdownCache.set(message, markdown);
-  return markdown;
-}
-
-function getAssistantPreviewText(markdown: string): string {
-  for (const line of markdown.split("\n")) {
-    const text = line
-      .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/, "")
-      .replace(/[*_`]/g, "")
-      .trim();
-    if (text) return text.length > 240 ? `${text.slice(0, 240)}…` : text;
-  }
-  return "";
-}
-
-function PreviewHeading({
-  level,
-  children,
-  headingIndex,
-  onClick,
-}: {
-  level: 1 | 2 | 3;
-  children: React.ReactNode;
-  headingIndex: number | null;
-  onClick?: (headingIndex: number) => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={styles.heading}
-      data-level={level}
-      data-preview-heading-index={headingIndex ?? undefined}
-      disabled={headingIndex === null || !onClick}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (headingIndex !== null) onClick?.(headingIndex);
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-interface PreviewAstNode {
-  type?: string;
-  depth?: number;
-  data?: {
-    hProperties?: Record<string, unknown>;
-  };
-}
-
-function remarkPreviewOutline() {
-  return (tree: { children?: PreviewAstNode[] }) => {
-    if (!Array.isArray(tree.children)) return;
-    const headings = tree.children.filter((node) => (
-      node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
-    ));
-    if (headings.length > 0) {
-      headings.forEach((node, headingIndex) => {
-        node.data = {
-          ...node.data,
-          hProperties: {
-            ...node.data?.hProperties,
-            "data-preview-heading-index": headingIndex,
-          },
-        };
-      });
-      tree.children = headings;
-      return;
-    }
-    const firstParagraph = tree.children.find((node) => node.type === "paragraph");
-    tree.children = firstParagraph ? [firstParagraph] : [];
-  };
-}
-
-const previewRemarkPlugins = [
-  ...(markdownPreviewRemarkPlugins ?? []),
-  remarkPreviewOutline,
-];
-const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [rehypeKatexWhenLoaded];
-
-function getPreviewHeadingIndex(node: unknown): number | null {
-  const properties = (node as { properties?: Record<string, unknown> } | undefined)?.properties;
-  const value = properties?.dataPreviewHeadingIndex ?? properties?.["data-preview-heading-index"];
-  if (typeof value === "number") return value;
-  if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
-  return null;
-}
-
-export const AssistantOutline = memo(function AssistantOutline({
-  markdown,
-  onHeadingClick,
-  onAnswerClick,
-}: {
-  markdown: string;
-  onHeadingClick?: (headingIndex: number) => void;
-  onAnswerClick?: () => void;
-}) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
-  if (!markdown) return null;
-  return (
-    <div className={styles.outline}>
-      <ReactMarkdown
-        remarkPlugins={previewRemarkPlugins}
-        rehypePlugins={previewRehypePlugins}
-        components={{
-          h1: ({ children, node }) => <PreviewHeading level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h4: () => null,
-          h5: () => null,
-          h6: () => null,
-          p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              onClick={onAnswerClick}
-            >
-              {children}
-            </button>
-          ),
-          blockquote: () => null,
-          ul: () => null,
-          ol: () => null,
-          pre: () => null,
-          table: () => null,
-          hr: () => null,
-          a: ({ children }) => <>{children}</>,
-          code: ({ children }) => <>{children}</>,
-        }}
-      >
-        {normalizedMarkdown}
-      </ReactMarkdown>
-    </div>
-  );
-});
-
-export function AssistantTextPreview({ markdown }: { markdown: string }) {
-  const text = useMemo(() => getAssistantPreviewText(markdown), [markdown]);
-  if (!text) return null;
-  return <span className={styles.previewText}>{text}</span>;
 }
 
 function createTurnNodes(turns: TurnInfo[]): NodeInfo[] {
@@ -305,12 +123,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   const previewItemRefs = useRef(new Map<number, HTMLDivElement>());
   const previewHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeNodeLockRef = useRef<{ index: number; until: number } | null>(null);
-  const pendingNavigationRef = useRef<{
-    nodeIndex: number;
-    target: "user" | "assistant" | "heading";
-    assistantIndex?: number;
-    headingIndex?: number;
-  } | null>(null);
+  /** The turn a click asked for while its element was not mounted yet. */
+  const pendingNavigationRef = useRef<number | null>(null);
 
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -406,15 +220,12 @@ export const ChatMinimap = memo(function ChatMinimap({
         }
 
         if (isAnchor) {
-          currentTurn = null;
           const elementRect = element?.getBoundingClientRect();
           currentTurn = {
             userMessage: message as UserMessage | CustomMessage,
-            assistantPreviews: [],
             scrollTop: elementRect
               ? elementRect.top - containerRect.top + scrollEl.scrollTop
               : null,
-            toolCount: 0,
           };
           turns.push(currentTurn);
           continue;
@@ -425,14 +236,6 @@ export const ChatMinimap = memo(function ChatMinimap({
         if (currentTurn.scrollTop === null && element && isHiddenCustomMessage(currentTurn.userMessage)) {
           currentTurn.scrollTop = element.getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop;
         }
-        currentTurn.toolCount += countToolCalls(message);
-        const answerMarkdown = getAssistantAnswerMarkdown(message);
-        if (answerMarkdown) {
-          currentTurn.assistantPreviews.push({
-            markdown: answerMarkdown,
-            element,
-          });
-        }
       }
 
       const nextNodes = createTurnNodes(turns);
@@ -442,38 +245,16 @@ export const ChatMinimap = memo(function ChatMinimap({
       setVisible(scrollEl.scrollHeight - scrollEl.clientHeight > 20);
       syncActiveNode(scrollEl, nextNodes);
 
-      const pendingNavigation = pendingNavigationRef.current;
-      const pendingNode = pendingNavigation
-        ? nextNodes[pendingNavigation.nodeIndex]
-        : null;
-      if (pendingNavigation && pendingNode) {
-        const assistant = pendingNavigation.assistantIndex === undefined
-          ? null
-          : pendingNode.targetTurn.assistantPreviews[pendingNavigation.assistantIndex];
-        let targetTop: number | null = pendingNode.targetTurn.scrollTop;
-        if (pendingNavigation.target === "assistant") {
-          const assistantRect = assistant?.element?.getBoundingClientRect();
-          targetTop = assistantRect
-            ? assistantRect.top - containerRect.top + scrollEl.scrollTop
-            : null;
-        } else if (pendingNavigation.target === "heading") {
-          const heading = (
-            pendingNavigation.headingIndex === undefined
-              ? null
-              : assistant?.element
-                ?.querySelectorAll<HTMLElement>("h1, h2, h3")
-                .item(pendingNavigation.headingIndex)
-          );
-          const headingRect = heading?.getBoundingClientRect();
-          targetTop = headingRect
-            ? headingRect.top - containerRect.top + scrollEl.scrollTop
-            : null;
-        }
-        if (targetTop === null) return;
+      const pendingIndex = pendingNavigationRef.current;
+      const pendingNode = pendingIndex === null ? null : nextNodes[pendingIndex];
+      if (pendingNode && pendingNode.targetTurn.scrollTop !== null) {
         pendingNavigationRef.current = null;
         lockActiveNode(pendingNode.index);
         const targetOffset = scrollEl.clientHeight * 0.3;
-        scrollEl.scrollTo({ top: Math.max(0, targetTop - targetOffset), behavior: "smooth" });
+        scrollEl.scrollTo({
+          top: Math.max(0, pendingNode.targetTurn.scrollTop - targetOffset),
+          behavior: "smooth",
+        });
       }
     }, 150);
   }, [getStreamingMessage, lockActiveNode, messageRefs, scrollContainer, syncActiveNode]);
@@ -522,7 +303,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     if (!scrollEl) return;
     lockActiveNode(node.index);
     if (node.targetTurn.scrollTop === null) {
-      pendingNavigationRef.current = { nodeIndex: node.index, target: "user" };
+      pendingNavigationRef.current = node.index;
       onRevealHistory();
       return;
     }
@@ -531,31 +312,6 @@ export const ChatMinimap = memo(function ChatMinimap({
       node.targetTurn.scrollTop - scrollEl.clientHeight * 0.3,
     );
     scrollEl.scrollTo({ top: targetTop, behavior });
-  }, [lockActiveNode, onRevealHistory, scrollContainer]);
-
-  const scrollToAssistant = useCallback((node: NodeInfo, assistantIndex: number) => {
-    const scrollEl = scrollContainer.current;
-    if (!scrollEl) return;
-    const assistantElement = node.targetTurn.assistantPreviews[assistantIndex]?.element;
-    if (!assistantElement) {
-      pendingNavigationRef.current = {
-        nodeIndex: node.index,
-        target: "assistant",
-        assistantIndex,
-      };
-      onRevealHistory();
-      return;
-    }
-    const containerRect = scrollEl.getBoundingClientRect();
-    const assistantRect = assistantElement.getBoundingClientRect();
-    const targetTop = (
-      assistantRect.top
-      - containerRect.top
-      + scrollEl.scrollTop
-      - scrollEl.clientHeight * 0.3
-    );
-    lockActiveNode(node.index);
-    scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
   }, [lockActiveNode, onRevealHistory, scrollContainer]);
 
   const findNearestNode = useCallback((ratio: number): NodeInfo | null => {
@@ -576,38 +332,6 @@ export const ChatMinimap = memo(function ChatMinimap({
     }
     return nearestNode;
   }, []);
-
-  const scrollToHeading = useCallback((
-    node: NodeInfo,
-    assistantIndex: number,
-    headingIndex: number,
-  ) => {
-    const scrollEl = scrollContainer.current;
-    if (!scrollEl) return;
-    const answerElement = node.targetTurn.assistantPreviews[assistantIndex]?.element;
-    if (!answerElement) {
-      pendingNavigationRef.current = {
-        nodeIndex: node.index,
-        target: "heading",
-        assistantIndex,
-        headingIndex,
-      };
-      onRevealHistory();
-      return;
-    }
-    const heading = answerElement.querySelectorAll<HTMLElement>("h1, h2, h3").item(headingIndex);
-    if (!heading) return;
-    const containerRect = scrollEl.getBoundingClientRect();
-    const headingRect = heading.getBoundingClientRect();
-    const targetTop = (
-      headingRect.top
-      - containerRect.top
-      + scrollEl.scrollTop
-      - scrollEl.clientHeight * 0.3
-    );
-    lockActiveNode(node.index);
-    scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-  }, [lockActiveNode, onRevealHistory, scrollContainer]);
 
   const cancelPreviewHide = useCallback(() => {
     if (!previewHideTimerRef.current) return;
@@ -835,20 +559,8 @@ export const ChatMinimap = memo(function ChatMinimap({
                 data-minimap-preview-index={node.index}
                 data-located={isLocated ? "true" : undefined}
               >
-                <span className={styles.number}>
-                  <span aria-hidden="true">
-                    {String(turnsBefore + node.index + 1).padStart(2, "0")}
-                  </span>
-                  {node.targetTurn.toolCount > 0 && (
-                    <span
-                      className={styles.toolBadge}
-                      role="img"
-                      title={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                      aria-label={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                    >
-                      {node.targetTurn.toolCount > 99 ? "99+" : node.targetTurn.toolCount}
-                    </span>
-                  )}
+                <span className={styles.number} aria-hidden="true">
+                  {String(turnsBefore + node.index + 1).padStart(2, "0")}
                 </span>
                 <div className={styles.content}>
                   <button
@@ -865,35 +577,6 @@ export const ChatMinimap = memo(function ChatMinimap({
                         : getUserPreview(node.targetTurn.userMessage)}
                     </span>
                   </button>
-
-                  {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
-                    <div
-                      key={assistantIndex}
-                      className={styles.assistant}
-                    >
-                      <button
-                        type="button"
-                        className={styles.assistantJump}
-                        data-minimap-preview-assistant={`${node.index}-${assistantIndex}`}
-                        onClick={() => scrollToAssistant(node, assistantIndex)}
-                        aria-label={t("chatMinimap.locateAssistant")}
-                        title={t("chatMinimap.locateAssistant")}
-                      >
-                        A
-                      </button>
-                      {isLocated ? (
-                        <AssistantOutline
-                          markdown={assistant.markdown}
-                          onAnswerClick={() => scrollToAssistant(node, assistantIndex)}
-                          onHeadingClick={(headingIndex) => (
-                            scrollToHeading(node, assistantIndex, headingIndex)
-                          )}
-                        />
-                      ) : (
-                        <AssistantTextPreview markdown={assistant.markdown} />
-                      )}
-                    </div>
-                  ))}
                 </div>
               </div>
             );
