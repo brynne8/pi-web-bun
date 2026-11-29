@@ -13,7 +13,6 @@ import { mergeTurnDiffs, type WrittenFile } from "@/lib/turn-written-files";
 import {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
-  SOURCE_HIGHLIGHT_MAX_LINES,
   SourceCodeRenderer,
   WrapToggleButton,
   fileViewerDarkTheme,
@@ -51,13 +50,48 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
   const layout = useDiffLayout(scrollBox);
 
   const [wrapLines, setWrapLines] = useState(() => getLanguage(filePath) !== "text");
-  const lines = useMemo(() => (wholeFile ? file.content!.split("\n") : []), [wholeFile, file.content]);
-  const tooBigToHighlight = lines.length > SOURCE_HIGHLIGHT_MAX_LINES;
   const language = getLanguage(filePath);
   // The panel opens after the page does, so the Prism languages load then, as
   // the file viewer's do: the text shows untokenised until the chunk arrives.
-  const prismReady = usePrismLanguages(wholeFile && !tooBigToHighlight && language !== "text");
+  const prismReady = usePrismLanguages(wholeFile && language !== "text");
   const toggleWrapLines = () => setWrapLines((current) => !current);
+  // One element per content, not one per render: the highlighter rebuilds every
+  // token element each time it renders, so this memo is what keeps a re-render of
+  // the panel from tokenizing the whole file again.
+  const highlighted = useMemo(() => (
+    <SyntaxHighlighter
+      className={wrapLines ? "file-source-view is-wrapped" : "file-source-view"}
+      language={language === "text" || !prismReady ? "plaintext" : language}
+      style={isDark ? fileViewerDarkTheme : vs}
+      showLineNumbers
+      startingLineNumber={1}
+      lineNumberStyle={FILE_LINE_NUMBER_STYLE}
+      customStyle={{
+        margin: 0,
+        padding: 0,
+        border: 0,
+        backgroundColor: "var(--bg)",
+        ...FILE_CODE_STYLE,
+        width: wrapLines ? "100%" : "max-content",
+        minWidth: "100%",
+        minHeight: "100%",
+        overflow: "visible",
+      }}
+      codeTagProps={{
+        style: {
+          fontFamily: "var(--font-mono)",
+          fontWeight: "var(--font-mono-weight)",
+          overflowWrap: wrapLines ? "anywhere" : "normal",
+        },
+      }}
+      renderer={(rendererProps) => (
+        <SourceCodeRenderer {...rendererProps} wrapLines={wrapLines} firstLine={1} />
+      )}
+      wrapLongLines={wrapLines}
+    >
+      {file.content!}
+    </SyntaxHighlighter>
+  ), [file.content, isDark, language, prismReady, wrapLines]);
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
@@ -96,7 +130,7 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
               {t("chat.turnChangesOpenFile")}
             </button>
           )}
-          {wholeFile && !tooBigToHighlight && <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />}
+          {wholeFile && <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />}
         </span>
       </div>
       <div ref={attachScrollBox} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
@@ -116,74 +150,9 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
             >
               {t("chat.turnChangesWholeFile")}
             </p>
-          tooBigToHighlight ? (
-            <div
-              className="file-source-view is-lightweight"
-              style={{
-                width: wrapLines ? "100%" : "max-content",
-                minWidth: "100%",
-                minHeight: "100%",
-                background: "var(--bg)",
-                ...FILE_CODE_STYLE,
-              }}
-            >
-              {lines.map((line, index) => (
-                <span
-                  className="file-source-line"
-                  data-line-number={index + 1}
-                  key={index}
-                  style={{ display: "flex", minWidth: "100%" }}
-                >
-                  <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>{index + 1}</span>
-                  <span
-                    className="file-source-line-content"
-                    style={{
-                      flex: "1 1 auto",
-                      minWidth: 0,
-                      overflowWrap: wrapLines ? "anywhere" : "normal",
-                      whiteSpace: wrapLines ? "pre-wrap" : "pre",
-                    }}
-                  >
-                    {line}
-                  </span>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <SyntaxHighlighter
-              className={wrapLines ? "file-source-view is-wrapped" : "file-source-view"}
-              language={language === "text" || !prismReady ? "plaintext" : language}
-              style={isDark ? fileViewerDarkTheme : vs}
-              showLineNumbers
-              startingLineNumber={1}
-              lineNumberStyle={FILE_LINE_NUMBER_STYLE}
-              customStyle={{
-                margin: 0,
-                padding: 0,
-                border: 0,
-                backgroundColor: "var(--bg)",
-                ...FILE_CODE_STYLE,
-                width: wrapLines ? "100%" : "max-content",
-                minWidth: "100%",
-                minHeight: "100%",
-                overflow: "visible",
-              }}
-              codeTagProps={{
-                style: {
-                  fontFamily: "var(--font-mono)",
-                  fontWeight: "var(--font-mono-weight)",
-                  overflowWrap: wrapLines ? "anywhere" : "normal",
-                },
-              }}
-              renderer={(rendererProps) => (
-                <SourceCodeRenderer {...rendererProps} wrapLines={wrapLines} firstLine={1} />
-              )}
-              wrapLongLines={wrapLines}
-            >
-              {file.content!}
-            </SyntaxHighlighter>
+            {highlighted}
           </>
-          ) : (
+        ) : (
           <p
             style={{
               margin: 0,

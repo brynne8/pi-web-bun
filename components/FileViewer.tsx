@@ -80,11 +80,10 @@ interface FileData {
 }
 
 /**
- * Lines past which a read snapshot's source view drops the highlighter.
- * `FileViewer` itself no longer has a cap: it tokenizes the lines around the
- * viewport (see `lib/source-window.ts`). Shared with
- * `components/ReadSnapshotViewer.tsx` so a read's slice gives up at the size the
- * live file used to.
+ * Rows past which a diff view drops the highlighter: react-syntax-highlighter
+ * rebuilds every token element on each render, so a diff wider than this draws
+ * its rows as plain text. The source view has no cap of its own — it tokenizes
+ * the lines around the viewport (see `lib/source-window.ts`).
  */
 export const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
 const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {

@@ -11,9 +11,6 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { ReadSnapshotViewer } = await jiti.import("./ReadSnapshotViewer.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-// The size limit is the file viewer's own: a test with its own number would drift
-// from the one the component reads.
-const { SOURCE_HIGHLIGHT_MAX_LINES } = await jiti.import("./FileViewer.tsx");
 const {
   clearReadSnapshotViewChoices,
   saveReadSnapshotViewChoice,
@@ -58,26 +55,22 @@ test("a source slice colours itself when the languages arrive, without re-openin
   assert.match(sourceMemo[1], /prismReady/, "readiness is one of its dependencies");
 });
 
-test("past the file viewer's limit a big slice is plain text, still numbered, and says so", () => {
+test("a slice of any size is highlighted source: there is no plain-text fallback", () => {
+  // pi's read hands back up to 2 000 lines, which is past the 1 000-line limit
+  // this panel used to carry: a long file read came back as a wall of plain text
+  // with a line above it explaining why. The highlighter now takes every slice,
+  // and the memo below is what keeps that affordable on a re-render.
   const body = (n) => Array.from({ length: n }, (_, i) => `const line${i} = ${i};`).join("\n");
-
-  // The limit reads "more than", exactly as FileViewer's own check, so a slice of
-  // the largest allowed size still gets its colours.
-  const atLimit = render({ filePath: "/tmp/big.ts", content: body(SOURCE_HIGHLIGHT_MAX_LINES), offset: 21 });
-  assert.match(atLimit, /react-syntax-highlighter-line-number/);
-  assert.doesNotMatch(atLimit, /shown as plain text/);
-
-  const over = render({ filePath: "/tmp/big.ts", content: body(SOURCE_HIGHLIGHT_MAX_LINES + 1), offset: 21 });
-  assert.doesNotMatch(over, /react-syntax-highlighter/);
-  assert.match(over, new RegExp(`More than ${SOURCE_HIGHLIGHT_MAX_LINES} lines: shown as plain text`));
-  // Plain, but still the file's own lines: the gutter runs the slice's whole span,
-  // so a reader can still name the line to go back to.
-  const numbers = [...over.matchAll(/data-line-number="(\d+)"/g)].map((match) => match[1]);
-  assert.equal(numbers.length, SOURCE_HIGHLIGHT_MAX_LINES + 1);
+  const html = render({ filePath: "/tmp/big.ts", content: body(2_000), offset: 21 });
+  assert.match(html, /react-syntax-highlighter-line-number/);
+  assert.doesNotMatch(html, /shown as plain text/);
+  // Still the file's own numbering, from the read's offset.
+  const numbers = [...html.matchAll(/data-line-number="(\d+)"/g)].map((match) => match[1]);
+  assert.equal(numbers.length, 2_000);
   assert.equal(numbers[0], "21");
-  assert.equal(numbers[numbers.length - 1], String(21 + SOURCE_HIGHLIGHT_MAX_LINES));
-  // Nothing is dropped on the way to the fallback.
-  assert.ok(over.includes(`const line${SOURCE_HIGHLIGHT_MAX_LINES} = ${SOURCE_HIGHLIGHT_MAX_LINES};`));
+  assert.equal(numbers[numbers.length - 1], String(21 + 2_000 - 1));
+  // Nothing is dropped on the way through the highlighter.
+  assert.ok(html.includes("const line1999 = 1999;"));
 });
 
 test("a delimited slice is a table, scroller included, and says where parsing starts", () => {

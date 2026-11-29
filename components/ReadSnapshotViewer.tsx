@@ -21,7 +21,6 @@ import {
   DisplayModeSwitch,
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
-  SOURCE_HIGHLIGHT_MAX_LINES,
   SourceCodeRenderer,
   WrapToggleButton,
   fileViewerDarkTheme,
@@ -78,16 +77,11 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
   const isTable = isDelimitedTablePath(filePath) && hasRecords;
   const showPreview = isMarkdown && displayMode === "preview";
   const sliceSpan = readSnapshotLineSpan({ content, offset });
-  // Past the file viewer's own limit the highlighter would rebuild an element per
-  // token on every render, so a big slice goes the way a big file does: the same
-  // plain, still numbered source, with one line saying why it is uncoloured.
-  const lines = useMemo(() => content.split("\n"), [content]);
-  const tooBigToHighlight = lines.length > SOURCE_HIGHLIGHT_MAX_LINES;
   // A read panel opens after the page does, so the Prism languages load then,
   // as the file viewer's do: the source shows untokenised until the chunk
   // arrives, and is coloured once it does. The flag has to reach the memo below —
   // a memo that does not see it keeps the untokenised element forever.
-  const prismReady = usePrismLanguages(!tooBigToHighlight && !isTable && !showPreview && language !== "text");
+  const prismReady = usePrismLanguages(!isTable && !showPreview && language !== "text");
 
   const source = useMemo(
     () => (
@@ -125,33 +119,6 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
       </SyntaxHighlighter>
     ),
     [content, firstLine, isDark, language, prismReady, wrapLines],
-  );
-
-  const plainSource = useMemo(
-    () => (tooBigToHighlight
-      ? lines.map((line, index) => (
-        <span
-          className="file-source-line"
-          data-line-number={firstLine + index}
-          key={`plain-source-line-${firstLine + index}`}
-          style={{ display: "flex", minWidth: "100%" }}
-        >
-          <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>{firstLine + index}</span>
-          <span
-            className="file-source-line-content"
-            style={{
-              flex: "1 1 auto",
-              minWidth: 0,
-              overflowWrap: wrapLines ? "anywhere" : "normal",
-              whiteSpace: wrapLines ? "pre-wrap" : "pre",
-            }}
-          >
-            {line}
-          </span>
-        </span>
-      ))
-      : null),
-    [firstLine, lines, tooBigToHighlight, wrapLines],
   );
 
   // The controls sit above the scroller so they stay reachable on a long slice;
@@ -204,29 +171,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
             <MarkdownBody cwd={getFileDirectory(filePath)} onOpenFile={onOpenFile}>{content}</MarkdownBody>
           </div>
         ) : (
-          <>
-            {tooBigToHighlight && (
-              <p style={{ margin: 0, padding: "5px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
-                {t("readPanel.plainSourceHint", { max: SOURCE_HIGHLIGHT_MAX_LINES })}
-              </p>
-            )}
-            {tooBigToHighlight ? (
-              <div
-                className="file-source-view is-lightweight"
-                style={{
-                  width: wrapLines ? "100%" : "max-content",
-                  minWidth: "100%",
-                  minHeight: "100%",
-                  background: "var(--bg)",
-                  ...FILE_CODE_STYLE,
-                }}
-              >
-                {plainSource}
-              </div>
-            ) : (
-              source
-            )}
-          </>
+          source
         )}
       </div>
     </div>
