@@ -2,8 +2,10 @@
 
 import { memo, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import { hasTurnRef, isHiddenCustomMessage } from "@/lib/message-display";
+import { isBackgroundReportMessage } from "@/lib/report-guards";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
 import type { AgentMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
+import type { Translate } from "@/lib/i18n/types";
 import { useI18n } from "@/hooks/useI18n";
 import styles from "./ChatMinimap.module.css";
 import { LockToggle } from "./LockToggle";
@@ -51,6 +53,19 @@ function getUserPreview(message: UserMessage | CustomMessage): string {
     .map((block) => block.text)
     .join("\n")
     .trim();
+}
+
+/**
+ * What a preview row shows for its turn's anchor: a label for what an extension started, or the
+ * message's own text. A background report gets the label and never its text — the panel is a
+ * navigator, and a report's body is the card's to show, one click away.
+ */
+export function getTurnPreviewText(message: UserMessage | CustomMessage, t: Translate): string {
+  if (isHiddenCustomMessage(message)) {
+    return t("chatMinimap.extensionTurn", { type: (message as CustomMessage).customType ?? "" });
+  }
+  if (isBackgroundReportMessage(message)) return t("chatMinimap.backgroundReport");
+  return getUserPreview(message);
 }
 
 function createTurnNodes(turns: TurnInfo[]): NodeInfo[] {
@@ -572,9 +587,7 @@ export const ChatMinimap = memo(function ChatMinimap({
                     }}
                   >
                     <span className={styles.userText}>
-                      {isHiddenCustomMessage(node.targetTurn.userMessage)
-                        ? t("chatMinimap.extensionTurn", { type: (node.targetTurn.userMessage as CustomMessage).customType })
-                        : getUserPreview(node.targetTurn.userMessage)}
+                      {getTurnPreviewText(node.targetTurn.userMessage, t)}
                     </span>
                   </button>
                 </div>

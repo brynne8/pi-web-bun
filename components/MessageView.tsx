@@ -40,6 +40,7 @@ import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
 import { mcpToolLabel, prettyMcpResultText } from "@/lib/mcp-tool-display";
 import { BgTaskNotificationView } from "./BgTaskNotificationView";
 import { BG_TASK_KILLED_CUSTOM_TYPE, BG_TASK_NOTIFICATION_CUSTOM_TYPE, stripBgTaskNotificationPrefix } from "@/lib/bg-task-notification";
+import { stripReportGuards } from "@/lib/report-guards";
 import { stripSubagentNotificationPrefix } from "@/lib/subagent-notification";
 import { streamRateKey, streamRateStart, streamTokensPerSecond, type StreamRateStart } from "@/lib/stream-token-rate";
 import { formatNoticeTokens, getTranscriptNotices } from "@/lib/transcript-notices";
@@ -2490,7 +2491,7 @@ function formatCustomType(type: string): string {
  * command's and a subagent's — and neither belongs in a header.
  */
 export function getCustomMessagePreview(text: string): string {
-  const body = stripSubagentNotificationPrefix(stripBgTaskNotificationPrefix(text));
+  const body = stripReportGuards(text);
   return body.slice(0, 300).replace(/\s+/g, " ").trim();
 }
 

@@ -232,6 +232,7 @@ lib/
   global-settings-file.ts   locked read-modify-write of global settings.json (SettingsManager's lock)
   regular-file.ts           readRegularFileText(): non-blocking read of a regular file only, optional size cap
   content-disposition.ts    one Content-Disposition header for a file sent inline or as a download (files, export)
+  report-guards.ts          a background report's model-only guard taken back off, and which custom types are one (chat card, minimap)
   default-preferences.ts    write defaultModel/defaultThinkingLevel; detect project shadowing
   deferred-provider-models.ts models of providers an extension registers only at session_start, re-added to listings
   enabled-models.ts         pure minimal-edit engine for the enabledModels pattern list
