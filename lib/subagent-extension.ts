@@ -159,7 +159,7 @@ export function subagentDelegationBlock(profiles: readonly SubagentProfile[]): s
   const named = new Set(available.map((profile) => profile.name));
   const rules = [DELEGATION_INTRO, ...DELEGATION_BRIEF_RULES];
   if (named.has("explore")) {
-    rules.push("Use `explore` when you need to map an unfamiliar codebase, or when a change ripples through code you have not mapped and must be handled carefully. It only reads. Never use it for a file, symbol or call site you already know; read those yourself.");
+    rules.push("Use `explore` only to map unfamiliar code or trace how a change ripples through code. Read known files, symbols, and call sites yourself. Never use `explore` subagent to diagnose and fix codebase issues.");
   }
   if (named.has("plan")) {
     rules.push("Use `plan` for a large, complex task whose steps need thought before work starts. Never use it for a change a few steps already describe, however many files it touches. Never set `run_in_background` for it, and never run it alongside the work it plans.");
