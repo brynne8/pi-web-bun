@@ -210,10 +210,14 @@ test("rejects parent traversal and keeps an absent untracked path unsupported", 
 test("a staged rename is shown with the name the file had", async () => {
   const root = fixture();
   fs.writeFileSync(path.join(root, "old.txt"), "one\ntwo\n");
+  fs.writeFileSync(path.join(root, "README"), "readme\n");
   git(root, "add", ".");
   git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "fixture");
   git(root, "mv", "old.txt", "new.txt");
   fs.writeFileSync(path.join(root, "new.txt"), "one\ntwo\nthree\n");
+  // Another staged change whose path starts like a rename's status letter.
+  fs.writeFileSync(path.join(root, "README"), "changed\n");
+  git(root, "add", "README");
 
   const result = await (await request(root, path.join(root, "new.txt"))).json();
   assert.equal(result.supported, true);
@@ -260,25 +264,21 @@ test("an ignored file is no one's change and has no diff", async () => {
 test("a conflicted file is reported as a conflict, with the markers Git left in it", async () => {
   const root = fixture();
   const filePath = path.join(root, "a.txt");
-  // A name and an address for every command that writes one, the runner's Git having none.
-  const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
-  const commit = (...args) => git(root, ...identity, "commit", ...args);
   fs.writeFileSync(filePath, "base\n");
   git(root, "add", ".");
+  const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+  const commit = (...args) => git(root, ...identity, "commit", ...args);
   commit("--quiet", "-m", "fixture");
-  // Branch names spelled by nobody: `git checkout -` is the branch just left, whatever a
-  // runner named the one `git init` started on.
-  git(root, "checkout", "--quiet", "-b", "side");
-  fs.writeFileSync(filePath, "branch b\n");
-  commit("--quiet", "-am", "b");
-  git(root, "checkout", "--quiet", "-");
+  const main = git(root, "rev-parse", "--abbrev-ref", "HEAD").trim();
   fs.writeFileSync(filePath, "branch a\n");
   commit("--quiet", "-am", "a");
-  // The merge is what makes the conflict, so its own failure is not a result: a `catch` that
-  // swallows it leaves a clean tree and an answer of "no diff", which reads as the route's.
+  git(root, "checkout", "--quiet", "-b", "other", "HEAD~1");
+  fs.writeFileSync(filePath, "branch b\n");
+  commit("--quiet", "-am", "b");
+  git(root, "checkout", "--quiet", main);
   let merged;
   try {
-    merged = { ok: true, output: git(root, ...identity, "merge", "--no-commit", "side") };
+    merged = { ok: true, output: git(root, ...identity, "merge", "--no-commit", "other") };
   } catch (error) {
     merged = { ok: false, output: String(error.stderr || error.message) };
   }

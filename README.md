@@ -34,7 +34,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 - **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
 - **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
 - **Code mode on, and a Tools page**: Code mode's choice, mode, tool-list budget and sandbox live under Settings › Tools, beside the names of the tools the open session offers.
-- **English, Simplified Chinese, and Traditional Chinese UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
+- **English, Simplified Chinese, Traditional Chinese, and Korean UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
 
 ## Bun setup
 
@@ -100,7 +100,7 @@ Two kinds of difference. [Running on Bun](#running-on-bun) is what it takes to r
 | Test suite | Node's runner (`npm test`) | Both runners, both green: `bun test` and `npm test` |
 | Browser regression tests | Playwright Chromium (`npx playwright install --with-deps chromium`) | Playwright's Apple WebKit build: `npm run test:e2e:install` fetches it, and CI runs the e2e job inside Playwright's own image, which carries the matching WebKit and its Linux libraries; no Chromium binary is installed or launched here ([docs/agents/tests.md](./docs/agents/tests.md#e2e-playwright)) |
 | Build toolchain | Next.js 16 (Turbopack; dev state and build output in `.next/`) | vinext on Vite 8/Rolldown, configured by `vite.config.ts` and `next-config.ts`: `bun run dev` keeps state in `.vinext/`, `bun run build` writes `dist/`, and `bun run start` serves it |
-| Stopping the server | `next start` answers SIGINT/SIGTERM with `server.close()` and waits for the connections to end | `bun run start` puts a parent observer (`bin/start-supervised.cjs`) in front of `vinext start`, which still answers no signal itself: the observer records the signal, forwards it to the server, and exits with the child's status once the cleanups settle (`lib/server-shutdown.ts`; [note](./docs/agents/sessions.md#stopping-the-server-libserver-shutdownts)) |
+| Stopping the server | `next start` answers SIGINT/SIGTERM with `server.close()` and waits for the connections to end; an IPC channel also stops the server when its launcher dies | `bun run start` puts a parent observer (`bin/start-supervised.cjs`) in front of `vinext start`, which still answers no signal itself: the observer records the signal, forwards it to the server, and exits with the child's status once the cleanups settle (`lib/server-shutdown.ts`; [note](./docs/agents/sessions.md#stopping-the-server-libserver-shutdownts)). Bun has no child-process IPC, so if the observer itself is killed the server checks its recorded parent pid once a second and runs the same cleanup |
 | Lockfiles | `package-lock.json` | `bun.lock` is gitignored; `bun-types` is recorded in the tracked `package-lock.json`, because CI's `npm ci` refuses a `package.json` the lock does not match |
 | CI | `.github/workflows/ci.yml` on Node.js | the same `ci.yml`, with its e2e job moved into Playwright's official image — the version read from the lockfile — instead of installing browsers on the runner, and pushes to this fork's `dev` branch added to its triggers — this fork adds no Bun job, so the Bun checks above are run locally |
 

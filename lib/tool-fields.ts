@@ -10,7 +10,7 @@
  * quietly drops a subtree is an argument the user never sees.
  */
 
-import { relativeToRoot } from "./display-path.ts";
+import { relativeToRoot, shortenPath } from "./display-path.ts";
 
 export interface ToolField {
   key: string;
@@ -79,13 +79,18 @@ function nestedText(value: unknown): string | null {
   return null;
 }
 
+/** pi's built-in tools whose cards show their path through `shortenPath()`. */
+const HOME_SHORTENED_TOOLS = new Set(["read", "edit", "write", "ls"]);
+
 /**
  * The one line a collapsed tool card shows after the tool's name: the path,
  * command or query when the call has one, else its first argument that reads as
  * itself (a string, number, boolean or list of those), else the text inside its first
  * object argument (`ask_user_question`'s `questions[]`) instead of `[object Object]`.
- * A path inside `cwd` shows from there, as the header of a diff does.
+ * A path inside `cwd` shows from there, as the header of a diff does; pi's own file
+ * tools show a path outside it from the home folder.
  */
+
 export function toolInputPreview(
   input: unknown,
   resultPatchPath: string | null = null,
@@ -108,8 +113,12 @@ export function toolInputPreview(
     // An argv-style command reads as the command line it is.
     const text = firstRankText(record[key], key === "command" ? " " : ", ");
     if (text === null) continue;
-    const short = key === "command" ? null : relativeToRoot(text, cwd);
-    return clip(short ?? text);
+    if (key !== "command") {
+      const relative = relativeToRoot(text, cwd);
+      if (relative !== null) return clip(relative);
+      if (toolName && HOME_SHORTENED_TOOLS.has(toolName)) return clip(shortenPath(text));
+    }
+    return clip(text);
   }
   if (resultPatchPath) return clip(relativeToRoot(resultPatchPath, cwd) ?? resultPatchPath);
   for (const key of ["pattern", "query"]) {

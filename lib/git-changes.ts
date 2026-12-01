@@ -32,12 +32,14 @@ interface GitRunOptions {
   signal?: AbortSignal;
 }
 
+// `git diff` can refresh the index's stat cache even with GIT_OPTIONAL_LOCKS=0.
+const READ_ONLY_GIT_CONFIG = ["-c", "diff.autoRefreshIndex=false"];
 async function git(
   cwd: string,
   args: string[],
   { maxBuffer = GIT_STATUS_MAX_BUFFER, signal }: GitRunOptions = {},
 ): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
+  const { stdout } = await execFileAsync("git", ["-C", cwd, ...READ_ONLY_GIT_CONFIG, ...args], {
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
     env: readOnlyGitEnvironment(),
@@ -74,26 +76,60 @@ export function toGitPath(filePath: string): string {
 async function readStatusEntries(
   repositoryRoot: string,
   gitConfig: readonly string[] = [],
-  signal?: AbortSignal,
+  { pathspec, signal }: { pathspec?: string; signal?: AbortSignal } = {},
 ): Promise<GitPorcelainEntry[]> {
   const output = await git(repositoryRoot, [
     ...gitConfig,
+    ...(pathspec === undefined ? [] : ["--literal-pathspecs"]),
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all",
+    ...(pathspec === undefined ? [] : ["--", pathspec]),
   ], { signal });
   return parseGitPorcelainV1(output);
 }
 
 /**
- * The line stats of the tracked changes under `cwd`. Git reports the paths relative
- * to the repository root however it is asked, and `-- .` from the folder itself
- * covers the same files as the root with that folder's path, so this asks the
- * folder and runs beside the repository root lookup rather than after it.
+ * The path a staged rename came from. A status limited to the new name filters the old
+ * one out before rename detection, so the rename reads as an addition there; the index
+ * against HEAD still pairs them, and reading it stats no file in the work tree.
  */
+async function readStagedRenameSource(
+  repositoryRoot: string,
+  relativePath: string,
+  gitConfig: readonly string[],
+): Promise<string | undefined> {
+  try {
+    const records = (await git(repositoryRoot, [
+      ...gitConfig,
+      "diff",
+      "--cached",
+      "--no-ext-diff",
+      "-M",
+      "--name-status",
+      "-z",
+      "HEAD",
+    ])).split("\0");
+    // `-z` writes each change as its status, then one path, or two for a rename or copy.
+    for (let i = 0; i < records.length && records[i];) {
+      const status = records[i];
+      if (status.startsWith("R") || status.startsWith("C")) {
+        if (status.startsWith("R") && records[i + 2] === relativePath) return records[i + 1];
+        i += 3;
+      } else {
+        i += 2;
+      }
+    }
+  } catch {
+    // An unborn HEAD has nothing to rename from.
+  }
+  return undefined;
+}
+
 async function readTrackedLineStats(
   cwd: string,
+  pathspec: string,
   signal?: AbortSignal,
 ): Promise<{ additions: number; deletions: number }> {
   try {
@@ -105,7 +141,7 @@ async function readTrackedLineStats(
       "--numstat",
       "HEAD",
       "--",
-      ".",
+      pathspec,
     ], { signal });
     let additions = 0;
     let deletions = 0;
@@ -243,17 +279,14 @@ async function countUntrackedLines(filePaths: readonly string[], signal: AbortSi
  * shortens it rather than sleeping it out; a route leaves it alone.
  */
 export async function getGitStatus(cwd: string, signal?: AbortSignal, recentFileMs: number = RECENT_FILE_MS): Promise<GitStatusResponse> {
-  // The three Git commands do not depend on each other, so they run at once:
-  // the repository root, the status listing and the line stats of the tracked
-  // changes. Git names its paths by the repository root however it is asked, so
-  // asking from the folder itself answers what asking from the root does.
+  // None of these reads depends on another, so a cold listing asks all three at once.
   const [repositoryRoot, statusResult, trackedLineStats] = await Promise.all([
     findRepositoryRoot(cwd, signal),
-    readStatusEntries(cwd, [], signal).then(
+    readStatusEntries(cwd, [], { signal }).then(
       (entries) => ({ entries }),
       (error: unknown) => ({ error }),
     ),
-    readTrackedLineStats(cwd, signal),
+    readTrackedLineStats(cwd, ".", signal),
   ]);
   // An aborted request killed its children: the rejected commands above are how a
   // replaced refresh ends, and there is no listing to report for it.
@@ -492,6 +525,15 @@ export async function getGitFileDiff(cwd: string, filePath: string): Promise<Git
   // answered from its patch, as it always was.
   const onDisk = await fs.promises.lstat(resolvedFilePath).catch(() => null);
   if (onDisk && !onDisk.isFile()) return { supported: false };
+  // Only this path's status: a whole-repository status stats every tracked file, which on
+  // a slow mount (a Windows folder through WSL) is seconds for one click.
+  const entries = await readStatusEntries(repositoryRoot, gitConfig, { pathspec: relativePath });
+  let entry = entries.find((candidate) => candidate.path === relativePath);
+  if (!entry) return { supported: false };
+  if (entry.indexStatus === "A") {
+    const originalPath = await readStagedRenameSource(repositoryRoot, relativePath, gitConfig);
+    if (originalPath) entry = { ...entry, indexStatus: "R", originalPath };
+  }
 
   // Four questions about this one path, asked at once, none of which reads the rest of the
   // work tree. The listing that covers the whole repository instead — `git status` — stats

@@ -8,10 +8,10 @@ import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
 import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { copyText } from "@/lib/clipboard";
 import { takeHighlightBudget, waitForHighlight } from "@/lib/highlight-queue";
-import { prismLanguagesLoaded } from "@/lib/prism-languages";
+import { prismLanguageReady } from "@/lib/prism-languages";
 
 interface MermaidBlockProps {
   code: string;
@@ -242,7 +242,7 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
         onClose();
       }}
     >
-      <div className="mermaid-zoom-layout">
+      <div className="mermaid-zoom-layout motion-open-dialog">
         <div className="mermaid-zoom-toolbar">
           <span className="mermaid-zoom-title">{title}</span>
           <div className="mermaid-zoom-actions">
@@ -403,19 +403,20 @@ function StreamingCodeChunks({ code }: { code: string }) {
  * Syntax-highlighted code block with a copy button: the "source" view of a mermaid block, and
  * every non-mermaid code fence. Memoized because a parent markdown re-render (a streaming
  * update elsewhere in the message list) must not re-run Prism tokenization on unchanged code.
+ * A finished block past this task's highlight budget, or mounted before its Prism language
+ * has loaded, renders as text until an idle slice lets it take its language.
  */
 export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isStreaming }: CodeBlockProps) {
   const { isDark } = useTheme();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
-  // Loading starts with the first block, streaming or not, so a streamed
-  // reply usually finds the languages ready when it ends.
-  const languagesReady = usePrismLanguages();
+  // The block's language loads as it mounts, streaming or not.
+  const languageReady = usePrismLanguage(lang);
   // While the owning message is still streaming, the block renders as plain monospace text:
   // highlighting a growing block re-tokenizes all of it on every chunk, which is the single
   // most expensive part of streamed rendering.
   const [highlighted, setHighlighted] = useState(
-    () => !isStreaming && prismLanguagesLoaded() && takeHighlightBudget(code.length),
+    () => !isStreaming && prismLanguageReady(lang) && takeHighlightBudget(code.length),
   );
 
   // A finished block past this task's highlight budget (lib/highlight-queue.ts), or mounted
@@ -423,9 +424,9 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
   // highlighter as `text` (same lines, numbers and box, no tokens) until an idle slice lets it
   // take its language.
   useEffect(() => {
-    if (isStreaming || highlighted || !languagesReady) return;
+    if (isStreaming || highlighted || !languageReady) return;
     return waitForHighlight(() => setHighlighted(true));
-  }, [isStreaming, highlighted, languagesReady]);
+  }, [isStreaming, highlighted, languageReady]);
 
   const copy = () => {
     // A refused copy is silent: no "Copied", and the rejection is handled

@@ -10,7 +10,7 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { MermaidBlock, CodeBlock, downloadMermaidSvg } = await jiti.import("./MermaidBlock.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { loadPrismLanguages } = await jiti.import("@/lib/prism-languages");
+const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 
 // Simple sequenceDiagram for testing
 const mermaidSrc = `sequenceDiagram
@@ -85,20 +85,20 @@ function shownCode(html) {
 
 const wrapSample = "const x = 1;\n    indented(\"https://example.invalid/a/b/c\");\n\nlast();";
 
-test("CodeBlock renders the same numbered lines without tokens until the Prism languages load", () => {
-  const html = renderCode({ code: "const x = 1;\nlet y = 2;", lang: "javascript" });
+test("CodeBlock renders the same numbered lines without tokens for plain text", () => {
+  const html = renderCode({ code: "const x = 1;\nlet y = 2;", lang: "text" });
 
   assert.doesNotMatch(html, /class="token/);
   assert.deepEqual(lineRows(html), ["1", "2"]);
   assert.doesNotMatch(html, />1<\/span>|>2<\/span>/);
   assert.match(html, /const x = 1;/);
-  const fallback = renderCode({ code: wrapSample, lang: "javascript" });
+  const fallback = renderCode({ code: wrapSample, lang: "text" });
   assert.deepEqual(lineRows(fallback), ["1", "2", "3", "4"]);
   assert.equal(shownCode(fallback), wrapSample);
 });
 
 test("CodeBlock highlights code when not streaming", async () => {
-  await loadPrismLanguages();
+  await loadPrismLanguage("javascript");
   const html = renderCode({ code: "const x = 1;", lang: "javascript" });
 
   assert.match(html, /class="token/);

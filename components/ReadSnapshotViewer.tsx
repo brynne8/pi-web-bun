@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useTheme } from "@/hooks/useTheme";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { useI18n } from "@/hooks/useI18n";
 import { getLanguage } from "@/lib/file-types";
 import type { FileLinkTarget } from "@/lib/file-links";
@@ -81,7 +81,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
   // as the file viewer's do: the source shows untokenised until the chunk
   // arrives, and is coloured once it does. The flag has to reach the memo below —
   // a memo that does not see it keeps the untokenised element forever.
-  const prismReady = usePrismLanguages(!isTable && !showPreview && language !== "text");
+  const prismReady = usePrismLanguage(language, !isTable && !showPreview && language !== "text");
 
   const source = useMemo(
     () => (

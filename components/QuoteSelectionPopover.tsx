@@ -115,6 +115,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef }: Props) {
     <div
       ref={quotePopoverRef}
       role="toolbar"
+      className="motion-open-down"
       aria-label={t("chat.selectionActions")}
       style={{
         position: "fixed",

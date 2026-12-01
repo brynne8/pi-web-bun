@@ -11,6 +11,7 @@ import { onServerShutdown, subscribeShutdownOutcome } from "@/lib/server-shutdow
 import { pruneBgLogs } from "@/lib/bash-bg-tasks";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { installRuntimeDiagnostics, recordRuntimeDiagnostic, runtimeDiagnosticsDirectory } from "@/lib/runtime-diagnostics";
+import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 
 export function registerNodeInstrumentation(): void {
   try {
@@ -18,6 +19,12 @@ export function registerNodeInstrumentation(): void {
   } catch {
     console.warn("[pi-web] runtime diagnostics initialization failed");
   }
+  ignoreClosedOutput();
+  exitWithLauncher(process, 5_000, () => {
+    // Keep the fork's shared, observable cleanup rather than killing the server directly.
+    onServerShutdown(() => {});
+    process.emit("SIGTERM");
+  });
   // Before any session can run a codemode script (lib/codemode-workers.ts).
   applyCodemodeWorkerDefault();
   // Which of the shim's two ways in a consumer of `node:fs/promises` actually

@@ -4,6 +4,9 @@ import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
+import { createPiGlobalSwaps } from "../lib/__fixtures__/pi-global-swap.mjs";
+
+const swapGlobal = createPiGlobalSwaps();
 
 // The hook runs against a stand-in for React's hooks, mocked timers and a fake
 // AudioContext whose resume() settles when the test says so, so the context's
@@ -18,7 +21,7 @@ const nodeRequire = createRequire(import.meta.url);
 delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useAudio.ts", import.meta.url)))];
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
-const { AUDIO_IDLE_SUSPEND_MS, AUDIO_STALE_CHIME_MS, useAudio } = await jiti.import("./useAudio.ts");
+const { AUDIO_IDLE_SUSPEND_MS, AUDIO_PREWARM_QUIET_MS, AUDIO_STALE_CHIME_MS, useAudio } = await jiti.import("./useAudio.ts");
 
 const node = () => ({ connect() {}, start() {}, stop() {}, frequency: {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } });
 
@@ -64,20 +67,83 @@ async function resolveResumes(ctx) {
 }
 
 const stored = new Map();
-test.beforeEach(() => {
+test.beforeEach((t) => {
   contexts = [];
   stored.clear();
-  globalThis.window = {};
-  globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
-  globalThis.AudioContext = FakeAudioContext;
+  swapGlobal(t, "window", {});
+  swapGlobal(t, "localStorage", { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) });
+  swapGlobal(t, "AudioContext", FakeAudioContext);
+  swapGlobal(t, "document", { readyState: "complete" });
+  swapGlobal(t, "requestIdleCallback", undefined);
+  swapGlobal(t, "cancelIdleCallback", undefined);
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
 });
 
 test.afterEach(() => {
   mock.timers.reset();
-  delete globalThis.window;
-  delete globalThis.localStorage;
-  delete globalThis.AudioContext;
+});
+
+test("the context is made ahead once the page is quiet, so a send's unlock only resumes it", async () => {
+  const view = renderHook(() => useAudio());
+  mock.timers.tick(AUDIO_PREWARM_QUIET_MS - 1);
+  assert.equal(contexts.length, 0);
+  mock.timers.tick(1);
+  const [ctx] = contexts;
+  assert.ok(ctx, "made without a gesture");
+  assert.deepEqual(ctx.calls, [], "left suspended: nothing resumes it before a gesture");
+  view.result.unlockAudio();
+  assert.deepEqual(ctx.calls, ["resume"]);
+  assert.equal(contexts.length, 1, "the unlock made none");
+  await resolveResumes(ctx);
+  mock.timers.tick(AUDIO_IDLE_SUSPEND_MS);
+  assert.deepEqual(ctx.calls, ["resume", "suspend"]);
+});
+
+test("input pushes the context made ahead back until the page is quiet again", () => {
+  const listeners = new Map();
+  globalThis.window = {
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  // Small steps: a mocked timer's callback reads Date.now() at the end of its tick.
+  const advance = (ms) => { for (let left = ms; left > 0; left -= 50) mock.timers.tick(Math.min(50, left)); };
+  const view = renderHook(() => useAudio());
+  advance(AUDIO_PREWARM_QUIET_MS - 500);
+  listeners.get("keydown")();
+  advance(AUDIO_PREWARM_QUIET_MS - 50);
+  assert.equal(contexts.length, 0, "a keystroke restarts the quiet time");
+  advance(50);
+  assert.equal(contexts.length, 1);
+  view.unmount();
+  assert.equal(listeners.size, 0, "the input listeners go with the page");
+});
+
+test("a page still loading makes no context ahead", () => {
+  globalThis.document = { readyState: "interactive" };
+  try {
+    renderHook(() => useAudio());
+    mock.timers.tick(AUDIO_PREWARM_QUIET_MS * 3);
+    assert.equal(contexts.length, 0);
+    globalThis.document.readyState = "complete";
+    mock.timers.tick(100);
+    assert.equal(contexts.length, 1);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("a context made ahead that starts running is suspended at once", () => {
+  globalThis.AudioContext = class extends FakeAudioContext { constructor() { super(); this.state = "running"; } };
+  renderHook(() => useAudio());
+  mock.timers.tick(AUDIO_PREWARM_QUIET_MS);
+  assert.deepEqual(contexts[0].calls, ["suspend"]);
+});
+
+test("no context is made ahead while sound is off", () => {
+  stored.set("pi-sound-enabled", "false");
+  renderHook(() => useAudio());
+  mock.timers.tick(AUDIO_PREWARM_QUIET_MS);
+  assert.equal(contexts.length, 0);
 });
 
 test("a chime resumes the context, plays, and suspends it once the chime is over", async () => {

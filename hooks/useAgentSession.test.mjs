@@ -207,9 +207,9 @@ test("only the session-mount load probes disk for external appends", () => {
     source.indexOf("sessionHookMountedRef.current = false"),
   );
   assert.match(loadSessionSource, /options\?: \{\n    force\?: boolean;/);
-  assert.match(loadSessionSource, /if \(options\?\.force\) params\.set\("force", "1"\)/);
+  assert.match(loadSessionSource, /fetch\(sessionViewReadUrl\(sid, options\?\.force\)\)/);
   assert.match(loadSessionSource, /d\.wrapperRebuilt[\s\S]*?eventConnectionRef\.current\?\.close\("rebuilt"\)[\s\S]*?maintain\(sid\)/);
-  assert.match(mountSource, /loadSession\(session\.id, !cached, true, \{ force: true \}\)/);
+  assert.match(mountSource, /loadSession\(session\.id, !restoredFromCacheRef\.current, true, \{ force: true \}\)/);
   // A branch switch reads the branch's own window, never the one paged in under the old leaf.
   assert.match(source, /await loadSession\(sid, false, false, \{ keepPagedWindow: false \}\)/);
   // The mount's read, and the one a held `!` result makes once the run ends: a read that
@@ -668,8 +668,8 @@ test("queues extension dialogs and custom panels by request id instead of sharin
   // The hook keeps exposing what is on screen under the old names, plus how many wait behind it.
   assert.match(source, /const extensionDialog = extensionDialogs\[0\] \?\? null;/);
   assert.match(source, /const waitingExtensionDialogCount = Math\.max\(0, extensionDialogs\.length - 1\);/);
-  assert.match(source, /const extensionCustomUi = extensionCustomUis\[0\] \?\? null;/);
-  assert.match(source, /const waitingExtensionCustomUiCount = Math\.max\(0, extensionCustomUis\.length - 1\);/);
+  assert.match(source, /const extensionCustomUi = panelCustomUis\[0\] \?\? null;/);
+  assert.match(source, /const waitingExtensionCustomUiCount = Math\.max\(0, panelCustomUis\.length - 1\);/);
   assert.match(source, /notices: noticeState\.visible, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount,/);
   assert.match(chatWindowSource, /notices, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount,/);
 });

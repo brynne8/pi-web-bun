@@ -48,7 +48,7 @@ test("a source slice colours itself when the languages arrive, without re-openin
   // afterwards is the hook's answer: the memo holds the element, so a memo that
   // never sees readiness keeps the untokenised one for the life of the tab, and
   // the slice stays colourless until its card is opened again.
-  assert.match(viewer, /const prismReady = usePrismLanguages\(/);
+  assert.match(viewer, /const prismReady = usePrismLanguage\(language,/);
   assert.match(viewer, /language === "text" \|\| !prismReady \? "plaintext" : language/);
   const sourceMemo = viewer.match(/const source = useMemo\(\s*\(\) => \([\s\S]*?\n {4}\[([^\]]+)\],\n {2}\);/);
   assert.ok(sourceMemo, "the source view is a memo of its own");
@@ -249,10 +249,13 @@ test("a read card opens the panel from its header and keeps its body only as the
   );
   assert.notEqual(messageView.indexOf("function ToolCallBlock("), -1);
   assert.ok(card.length > 1000);
-  assert.doesNotMatch(card, /\{expanded && /);
+  assert.match(card, /const showBody = readSnapshot === null && expanded;/);
+  assert.match(card, /\{showBody && \(isStreamingInput/);
+  assert.match(card, /\{showWebCard && \(expanded \|\| webCard\.requestId !== null\)/);
+  assert.match(card, /onClick=\{readSnapshot \? \(\) => onOpenReadSnapshot/);
   // The five body branches, plus the result footer a `!` command's truncated output
   // carries: it sits under the result, so it follows the body and not the fold either.
-  assert.equal((card.match(/\{showBody && /g) ?? []).length, 6);
+  assert.equal((card.match(/\{showBody && /g) ?? []).length, 5);
   // Result images stay put: an image read keeps the card that shows it.
   assert.match(messageView, /\{resultImages\.length > 0 && <ResultImages images=\{resultImages\} isError=\{isError\} \/>\}/);
 });

@@ -5,7 +5,7 @@ import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { getFileDirectory, getFileName } from "@/lib/file-paths";
 import { getLanguage } from "@/lib/file-types";
 import { relativeToRoot } from "@/lib/display-path";
@@ -53,7 +53,7 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
   const language = getLanguage(filePath);
   // The panel opens after the page does, so the Prism languages load then, as
   // the file viewer's do: the text shows untokenised until the chunk arrives.
-  const prismReady = usePrismLanguages(wholeFile && language !== "text");
+  const prismReady = usePrismLanguage(language, wholeFile && language !== "text");
   const toggleWrapLines = () => setWrapLines((current) => !current);
   // One element per content, not one per render: the highlighter rebuilds every
   // token element each time it renders, so this memo is what keeps a re-render of

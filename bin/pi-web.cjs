@@ -20,7 +20,7 @@ const { getHelpText, parseCommandLine } = require("./pi-web-options.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { getServerNodeArgs } = require("./pi-web-node-args.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { wireChildProcessLifecycle } = require("./process-lifecycle.cjs");
+const { ignoreClosedOutput, wireChildProcessLifecycle } = require("./process-lifecycle.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { stripPrerenderSecret, getStripWarning } = require("./vinext-secrets.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -75,6 +75,8 @@ function exitWhenIdle(code) {
 }
 
 function startServer({ port, hostname, openBrowser }) {
+  ignoreClosedOutput();
+
   const pkgDir = path.join(__dirname, "..");
   const distDir = path.join(pkgDir, "dist");
 
@@ -113,10 +115,12 @@ function startServer({ port, hostname, openBrowser }) {
 
   // Always run vinext's JS entry with node directly — avoids .bin symlink issues
   // and path-with-spaces problems on Windows when shell: true is used.
+  // The IPC channel carries no messages: its closure tells the server that its
+  // launcher is gone, even when the launcher was killed without running handlers.
   const child = spawn(process.execPath, getServerNodeArgs(vinextBin, ["start", "-p", port, "-H", hostname]), {
     cwd: pkgDir,
-    stdio: ["inherit", "pipe", "inherit"],
-    env: { ...process.env, PI_WEB_HOSTNAME: hostname },
+    stdio: ["inherit", "pipe", "inherit", "ipc"],
+    env: { ...process.env, PI_WEB_HOSTNAME: hostname, PI_WEB_LAUNCHER_IPC: "1", PI_WEB_LAUNCHER_PID: String(process.pid) },
   });
   wireChildProcessLifecycle(child);
 

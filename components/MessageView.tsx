@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SessionReferenceBlock } from "./SessionReferenceBlock";
@@ -34,6 +34,9 @@ import { CodemodeCallList } from "./CodemodeToolView";
 import { PowerShellOutput } from "./PowerShellOutput";
 import { BashCommand } from "./BashCommand";
 import { KeyValueTable } from "./KeyValueTable";
+import { PluginToolCard } from "./PluginToolCard";
+import { useWebCardForCall } from "./web-card-context";
+import type { WebCardTool } from "@/lib/web-card-shell";
 import { toolFieldsOfInput, toolInputPreview } from "@/lib/tool-fields";
 import { relativeToRoot } from "@/lib/display-path";
 import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
@@ -532,7 +535,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                 cursor: "pointer",
                 fontSize: 11, fontWeight: 400,
                 whiteSpace: "nowrap",
-                transition: "color 0.12s",
               }}
               onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
               onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
@@ -570,7 +572,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     cursor: "pointer",
                     fontSize: 11, fontWeight: 400,
                     whiteSpace: "nowrap",
-                    transition: "color 0.12s",
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-dim)"; }}
@@ -619,7 +620,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     cursor: forking ? "not-allowed" : "pointer",
                     fontSize: 11, fontWeight: 400,
                     whiteSpace: "nowrap",
-                    transition: "color 0.12s",
                   }}
                   onMouseEnter={(e) => { if (!forking) e.currentTarget.style.color = "var(--accent)"; }}
                   onMouseLeave={(e) => { if (!forking) e.currentTarget.style.color = "var(--text-dim)"; }}
@@ -1008,7 +1008,6 @@ function AssistantMessageView({
               whiteSpace: "nowrap",
               opacity: hovered ? 1 : 0,
               pointerEvents: hovered ? "auto" : "none",
-              transition: "opacity 0.12s, color 0.12s",
             }}
             onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
             onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
@@ -1263,6 +1262,18 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // calls and no result will come (pi-agent-core's agent loop).
 function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode }) {
   const { t } = useI18n();
+  // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
+  const webCard = useWebCardForCall(block.toolName, block.toolCallId);
+  const [webCardFailed, setWebCardFailed] = useState(false);
+  const onWebCardFailed = useCallback(() => setWebCardFailed(true), []);
+  const webCardStatus: WebCardTool["status"] = result ? (result.isError ? "error" : "done") : notRun ? "error" : "running";
+  const webCardTool = useMemo<WebCardTool>(() => ({
+    toolCallId: block.toolCallId,
+    name: block.toolName,
+    args: block.input,
+    status: webCardStatus,
+    ...(result ? { result: { content: result.content, details: result.details } } : {}),
+  }), [block.toolCallId, block.toolName, block.input, webCardStatus, result]);
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
   const toggleExpanded = () => {
     const next = !expanded;
@@ -1332,6 +1343,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const imageUnsupportedBy = readImageUnsupportedModel(block.toolName, result?.details);
   const codemodeCallCount = codemode ? codemode.calls.length + codemode.omitted : 0;
+  const showWebCard = webCard !== null && !webCardFailed && !isStreamingInput;
 
   // A read call's result is a slice of a file worth the panel's width: the
   // header opens it there instead of unfolding the card. Anything the snapshot
@@ -1443,6 +1455,22 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
         )}
       </div>
 
+      {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
+      {showWebCard && (expanded || webCard.requestId !== null) && (
+        <div style={{ borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)", background: "var(--bg)" }}>
+          <PluginToolCard
+            sessionId={webCard.sessionId}
+            cwd={webCard.cwd}
+            tool={webCardTool}
+            requestId={webCard.requestId}
+            onAnswer={webCard.answer}
+            onFallBack={webCard.fallBack}
+            onFailed={onWebCardFailed}
+          />
+        </div>
+      )}
+
+      {!showWebCard && (<>
       {/* ── Expanded: input args (only when no richer view exists); a codemode script in place of its JSON ── */}
       {showBody && (isStreamingInput || !isEditTool || (!result && !notRun && !editPreview)) && !patchFiles && (
         toolFields ? (
@@ -1548,7 +1576,8 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
               />
         )
       )}
-      {showBody && result && resultFooter}
+      </>)}
+      {expanded && result && resultFooter}
     </div>
   );
 }

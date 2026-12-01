@@ -207,7 +207,6 @@ export function ModelSelector({
         cursor: locked ? "not-allowed" : "pointer",
         fontSize: 12,
         opacity: locked ? 0.5 : 1,
-        transition: "background 0.12s, color 0.12s",
       };
 
   const choose = (option: ModelSelectorOption) => chooseModel(option, {
@@ -313,6 +312,7 @@ export function ModelSelector({
           <div
             ref={panelRef}
             role="listbox"
+            className={openAbove ? "motion-open-up" : "motion-open-down"}
             aria-label={ariaLabel}
             style={{
               position: "fixed",
