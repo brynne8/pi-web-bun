@@ -101,7 +101,7 @@ test("a project switch still drops subagent tabs but saves the current side tabs
     sideTabsSavedOnWorkspaceSwitchRef: { current: false },
     switchFileWorkspace: () => ({ tabs: [], activeTabId: null, open: false }),
     rememberSideTabs(key) { store.set(key, context.agentTabs.filter((tab) => tab.side)); },
-    setFileWorkspaceGeneration() {}, setFileTabs() {},
+    setFileWorkspaceGeneration() {}, setFileTabs() {}, setKeptFileTabIds() {},
     setAgentTabs(update) { context.agentTabs = update(context.agentTabs); },
     // The read-snapshot tabs are this fork's, and they go with the project too.
     setReadTabs() {},
