@@ -67,7 +67,7 @@ export function LongLivedUiTab({ feed, requestId }: { feed: LongLivedUiFeed; req
   const cards = useSyncExternalStore(feed.subscribe, feed.getCards, feed.getCards);
   if (request && cards.sessionId && showsPluginUiCard(request, cards.fallbacks)) {
     return (
-      <div className="long-lived-ui-tab" data-long-lived-ui={requestId} style={{ height: "100%", minHeight: 0, background: "var(--bg)" }}>
+      <div className="long-lived-ui-tab" data-long-lived-ui={requestId} style={{ height: "100%", minHeight: 0 }}>
         <PluginUiCard
           sessionId={cards.sessionId}
           request={request}
@@ -112,7 +112,6 @@ function LongLivedUiLines({ feed, requestId, request }: { feed: LongLivedUiFeed;
         flexDirection: "column",
         height: "100%",
         minHeight: 0,
-        background: "var(--bg)",
         boxShadow: focused ? "inset 0 0 0 1px var(--accent)" : undefined,
       }}
     >

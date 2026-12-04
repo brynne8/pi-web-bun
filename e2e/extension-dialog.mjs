@@ -173,6 +173,15 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       await page.getByRole("button", { name: "Stop agent", exact: true }).waitFor({ state: "hidden" });
       // The panel opens with motion: click once the card stops moving, not where the button was mid-way.
       await waitUntilSteady(page.locator("[data-long-lived-ui] iframe"));
+      const cardSurfaces = await page.locator("[data-long-lived-ui]").evaluate((element) => {
+        const panelContent = element.parentElement;
+        return {
+          cardBackground: getComputedStyle(element).backgroundColor,
+          panelBackground: panelContent ? getComputedStyle(panelContent).backgroundImage : "none",
+        };
+      });
+      assert.equal(cardSurfaces.cardBackground, "rgba(0, 0, 0, 0)", "The card leaves the panel's design surface visible");
+      assert.notEqual(cardSurfaces.panelBackground, "none", "The right panel keeps its themed surface");
       const frame = page.frameLocator("[data-long-lived-ui] iframe");
       await frame.getByRole("button", { name: "Count 0", exact: true }).click();
       await frame.getByRole("button", { name: "Count 1", exact: true }).waitFor();
