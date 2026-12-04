@@ -489,6 +489,8 @@ type ModelsResponse = {
   modelError?: string;
   modelScopeWarnings?: string[];
   isScoped?: boolean;
+  /** The asked folder is gone and the list came from the repo its worktree branched from (#1891). */
+  missingCwd?: string;
 };
 
 type SlashCommandsResponse = {
@@ -962,7 +964,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // reconcile) share one request unless the caller forces a fresh read.
     const flightKey = options?.force ? `force:${sid}` : sid;
     const inflight = options?.force ? undefined : loadFlightsRef.current.get(flightKey);
-    if (inflight) return await inflight;
+    if (inflight) return inflight;
   const flight = (async (): Promise<unknown> => {
     let messagesLoaded = false;
     const readSeq = ++sessionReadSeqRef.current;
@@ -1127,7 +1129,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     flight.finally(() => {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
-    return await flight;
+    return flight;
   }, [applyLiveUsage, setToolPresetState, syncLiveModel]);
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
@@ -3033,7 +3035,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       throw e;
     }
-    setModelsMissingCwd(null);
+    setModelsMissingCwd(typeof d.missingCwd === "string" && d.missingCwd ? d.missingCwd : null);
     setModelNames(d.models);
     setModelError(d.modelError ?? null);
     setModelScopeWarnings(d.modelScopeWarnings ?? []);
@@ -3961,7 +3963,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const webCardWaits = useMemo(() => {
     const waits = new Map<string, string>();
     for (const request of extensionCustomUis) {
-      if (request.webCard && !webCardFallbacks.has(request.id)) waits.set(request.webCard.toolCallId, request.id);
+      const card = request.webCard;
+      if (card && "toolCallId" in card && !webCardFallbacks.has(request.id)) waits.set(card.toolCallId, request.id);
     }
     return waits;
   }, [extensionCustomUis, webCardFallbacks]);

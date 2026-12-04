@@ -1,9 +1,10 @@
 // Client-safe display of session usage: the toolbar's stats button and
 // popover, and the agent switcher's per-agent rows.
 
-import type { TranslationParams } from "./i18n/types.ts";
+import type { Translate } from "./i18n/types.ts";
 import type { Locale } from "./i18n/types.ts";
 import { formatDuration } from "./i18n/format.ts";
+
 
 /** 950 · 18k · 1.2M */
 export function formatCompactCount(value: number): string {
@@ -20,7 +21,7 @@ export function formatCostShort(cost: number): string | null {
 }
 
 /** "4 messages · 18k tokens · $0.12": the one line `/session` answers with in a tab, which has no popover. */
-export function formatSessionSummary(stats: { totalMessages: number; tokens: { total: number }; cost: number } | null, t: (key: string, params?: TranslationParams) => string): string {
+export function formatSessionSummary(stats: { totalMessages: number; tokens: { total: number }; cost: number } | null, t: Translate): string {
   if (!stats) return t("session.noUsage");
   const cost = formatCostShort(stats.cost);
   const summary = t(stats.totalMessages === 1 ? "session.usageSummaryOne" : "session.usageSummary", { messages: stats.totalMessages, tokens: formatCompactCount(stats.tokens.total) });

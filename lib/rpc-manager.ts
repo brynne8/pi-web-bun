@@ -6,7 +6,7 @@ import { randomUUID } from "crypto";
 import { existsSync, statSync } from "fs";
 import { isDeepStrictEqual } from "util";
 import { validateAgentImages } from "./image-attachments.ts";
-import { writeSessionFileAtomicSync } from "./atomic-file.ts";
+import { writeUnflushedSession } from "./session-file-write.ts";
 import { EXTENSION_REPORTED_CODE } from "./agent-client.ts";
 import { cwdMissingError } from "./missing-cwd.ts";
 import { invalidateModelsCache } from "./models-cache.ts";
@@ -58,6 +58,7 @@ import {
 import {
   listSubagentProfiles,
   hasSubagentResourceSnapshot,
+  readSubagentParentSessionId,
   readSubagentRun,
   readSubagentSessionResources,
   settleOrphanedSubagentStatus,
@@ -342,6 +343,8 @@ export interface RpcSessionStartOptions {
   initialModel?: { provider: string; modelId: string };
   allowInitialModelFallback?: boolean;
   thinkingLevel?: ThinkingLevel;
+  /** A subagent child's parent's model runtime, which the child runs on as at spawn. */
+  parentModelRuntime?: ModelRuntime;
 }
 
 const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
@@ -519,7 +522,9 @@ export class AgentSessionWrapper {
     this.chatOnly = options.chatOnly ?? false;
     this.webPlugins = options.webPlugins;
     this.rememberWebCardsForCwd = options.rememberWebCards === true;
-    this.webPlugins?.onClaim((toolCallId) => this.claimCustomUiForWebCard(toolCallId));
+    this.webPlugins?.onClaim((claim) => {
+      if ("toolCallId" in claim) this.claimCustomUiForWebCard(claim.toolCallId);
+    });
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.onPromptAccepted = options.onPromptAccepted;
     this.onDirectTurnSettled = options.onDirectTurnSettled;
@@ -1542,18 +1547,12 @@ export class AgentSessionWrapper {
     const sessionFile = manager.getSessionFile();
     if (!sessionFile || existsSync(sessionFile)) return;
 
-    const header = manager.getHeader();
-    if (!header) return;
-
-    const content = [header, ...manager.getEntries()]
-      .map((entry) => JSON.stringify(entry))
-      .join("\n") + "\n";
-    writeSessionFileAtomicSync(sessionFile, content, { exclusive: true });
+    if (!writeUnflushedSession(manager, sessionFile)) return;
 
     // Pi delays the first flush until a user or assistant message exists.
-    // A leading shell command is neither, so mark this SDK manager as
-    // flushed after writing its own generated entries.
-    (manager as unknown as { flushed: boolean }).flushed = true;
+    // A leading shell command is neither. setSessionFile() reloads the file
+    // just written, after which pi appends to it instead of creating it.
+    manager.setSessionFile(sessionFile);
     cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
@@ -2097,7 +2096,7 @@ export class AgentSessionWrapper {
         // touches this AgentSession, so a running source keeps its run. Only an
         // idle source is shut down, because the browser moves to the child.
         const keepSource = this.isSessionRunningForReplacement();
-        return this.withSessionReplacement("fork", async () => {
+        return await this.withSessionReplacement("fork", async () => {
           const sessionManager = this.inner.sessionManager;
           const currentSessionFile = this.inner.sessionFile;
 
@@ -2127,12 +2126,9 @@ export class AgentSessionWrapper {
           }
 
           if (!existsSync(newSessionFile)) {
-            const header = forkedManager.getHeader();
-            if (!header) throw new Error("Forked session is missing a session header");
-            const content = [header, ...forkedManager.getEntries()]
-              .map((forkedEntry) => JSON.stringify(forkedEntry))
-              .join("\n") + "\n";
-            writeSessionFileAtomicSync(newSessionFile, content, { exclusive: true });
+            if (!writeUnflushedSession(forkedManager, newSessionFile)) {
+              throw new Error("Forked session is missing a session header");
+            }
           }
 
           const newSessionId = forkedManager.getSessionId();
@@ -2190,7 +2186,7 @@ export class AgentSessionWrapper {
           throw new Error("Cannot clone while the session is running");
         }
 
-        return this.withSessionReplacement("clone", async () => {
+        return await this.withSessionReplacement("clone", async () => {
           const sessionDir = sessionManager.getSessionDir();
           const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
           const clonedPath = sourceManager.createBranchedSession(leafId);
@@ -2883,6 +2879,11 @@ export class AgentSessionWrapper {
     this.emit(event);
   }
 
+  /** The extension-UI surface the page and the tests reach, as upstream's host exposes it. */
+  get ui(): this {
+    return this;
+  }
+
   /**
    * The cards this session has (ADR 0008): its extensions' registrations for the tools pi
    * registered, each read from that tool's own folder.
@@ -3488,8 +3489,10 @@ const SUBAGENT_CONTROLLER = createSubagentController({
     registerRpcWrapper(wrapper);
     return wrapper;
   },
-  reopenSession: async (sessionId, sessionFile) =>
-    (await startRpcSession(sessionId, sessionFile, undefined)).session,
+  reopenSession: async (sessionId, sessionFile, options) =>
+    (await startRpcSession(sessionId, sessionFile, undefined, {
+      ...(options?.parentModelRuntime ? { parentModelRuntime: options.parentModelRuntime } : {}),
+    })).session,
   resolveSessionPath,
   findSessionIdsByShortId,
   invalidateSessionList: invalidateSessionListCache,
@@ -4039,13 +4042,19 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
  * thinking pin, and SDK scopedModels share one settings snapshot.
  * Pass options.toolNames to pre-configure active tools (empty = all disabled).
  */
+/** The model runtime of a subagent child's parent, while the parent's session is open here. */
+function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
+  const parentId = readSubagentParentSessionId(entries);
+  const parent = parentId ? getRegistry().get(parentId) : undefined;
+  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
+}
+
 export async function startRpcSession(
   sessionId: string,
   sessionFile: string,
   cwd: string | undefined,
   options: RpcSessionStartOptions = {},
-): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
-  const { initialModel, allowInitialModelFallback, thinkingLevel } = options;
+): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {  const { initialModel, allowInitialModelFallback, thinkingLevel } = options;
   const requestedToolNames = options.toolNames === undefined
     ? undefined
     : validateSessionToolSelection(options.toolNames);
@@ -4092,6 +4101,12 @@ export async function startRpcSession(
   if (hasPersistedSubagentSnapshot && !subagentResources) {
     throw new Error("Invalid subagent resource snapshot");
   }
+  // A child runs on its parent's model runtime, as at spawn (lib/subagent-runtime.ts): the
+  // parent's model may come from a provider only the parent's extensions registered. A child
+  // whose parent is not open (after a restart) builds its own, as any session does.
+  const parentModelRuntime = subagentResources
+    ? options.parentModelRuntime ?? openParentModelRuntime(sessionEntries)
+    : undefined;
   const persistedToolNames = subagentResources
     ? undefined
     : readSessionToolSelection(sessionEntries);
@@ -4187,7 +4202,8 @@ export async function startRpcSession(
       createSubagentCompactionGuardExtension(),
       createOmitEmptyToolsExtension(),
       createStrictToolArgsExtension(),
-      llamaCppExtension,
+      // A shared runtime has the provider already, from the parent's own load.
+      ...(parentModelRuntime ? [] : [llamaCppExtension]),
       // A subagent session's own cwd is the child's — an isolated run's worktree — and the
       // `cd` rule stands on it, so a reopened child strips what the live run stripped.
       // A chat-only subagent has no shell tool and loads nothing.
@@ -4211,6 +4227,7 @@ export async function startRpcSession(
     const services = await createAgentSessionServices({
       cwd: sessionCwd,
       agentDir,
+      ...(parentModelRuntime ? { modelRuntime: parentModelRuntime } : {}),
       settingsManager,
       resourceLoaderOptions: {
         // The web plugin host hears this bus before any extension loads (ADR 0008).

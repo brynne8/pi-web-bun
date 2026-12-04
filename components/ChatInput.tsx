@@ -2859,6 +2859,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
+            dir="auto"
 
             value={value}
             onChange={(e) => {

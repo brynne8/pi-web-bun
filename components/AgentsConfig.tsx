@@ -38,6 +38,7 @@ import {
 } from "./SettingsUi";
 import { ModelSelector } from "./ModelSelector";
 import { projectTrustReloadKey } from "./settings-ui-helpers.ts";
+import { sameSettingsDraft } from "@/lib/settings-draft";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
@@ -86,6 +87,11 @@ const disabledInputStyle: CSSProperties = {
   color: "var(--text-dim)",
   cursor: "default",
 };
+
+/** The draft as compared for unsaved changes: tool order is not part of it. */
+function withSortedTools(profile: EditableProfile): EditableProfile {
+  return { ...profile, tools: [...profile.tools].sort() };
+}
 
 function editableProfile(profile: SubagentProfile): EditableProfile {
   return {
@@ -170,6 +176,7 @@ export function AgentsConfig({
   onReloaded,
   embedded = false,
   trust,
+  onDirtyChange,
 }: {
   cwd: string;
   sessionId?: string | null;
@@ -178,6 +185,8 @@ export function AgentsConfig({
   embedded?: boolean;
   /** The page's trust status for `cwd`; a new decision loads the model list again. */
   trust?: ProjectTrustStatus | null;
+  /** Reports whether closing Settings, or opening another profile, would discard the draft. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
@@ -187,6 +196,8 @@ export function AgentsConfig({
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => getLastSettingsSelection("agents", cwd));
   const [draft, setDraft] = useState<EditableProfile>(EMPTY_PROFILE);
+  /** The create form's first draft: an untouched New profile closes without a prompt. */
+  const [createdDraft, setCreatedDraft] = useState<EditableProfile>(EMPTY_PROFILE);
   const [mode, setMode] = useState<EditorMode>("view");
   const [targetScope, setTargetScope] = useState<SubagentWritableScope>("global");
   const [loading, setLoading] = useState(true);
@@ -212,6 +223,17 @@ export function AgentsConfig({
     modelId: model.id,
     name: model.name,
   })), [modelOptions]);
+
+  /**
+   * The draft as the file holds it: the list's profile, or the create form's
+   * first value. A read-only built-in is never a change. Changing every field
+   * back to its loaded value makes the panel clean again; the tools are an
+   * allow-list, so a tool switched off and on again (now last) is no change.
+   */
+  const savedDraft = mode === "create" ? createdDraft : selected ? editableProfile(selected) : null;
+  const dirty = !loading && mode !== "view" && savedDraft !== null
+    && !sameSettingsDraft(withSortedTools(draft), withSortedTools(savedDraft));
+  const confirmDiscardDraft = () => !dirty || window.confirm(t("settings.discardChanges"));
 
   const loadProfiles = useCallback(async (preferredKey?: string) => {
     setLoading(true);
@@ -298,7 +320,13 @@ export function AgentsConfig({
     return () => controller.abort();
   }, [cwd, trustKey]);
 
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
   const selectProfile = (profile: SubagentProfile) => {
+    if (!confirmDiscardDraft()) return;
     setSelectedKey(profileKey(profile));
     setDraft(editableProfile(profile));
     setMode(isWritableScope(profile.scope) ? "edit" : "view");
@@ -307,25 +335,30 @@ export function AgentsConfig({
   };
 
   const beginCreate = () => {
+    if (!confirmDiscardDraft()) return;
     let name = "custom-agent";
     let suffix = 2;
     while (profiles.some((profile) => profile.name === name)) name = `custom-agent-${suffix++}`;
+    const created = { ...EMPTY_PROFILE, name, displayName: name };
     setSelectedKey(null);
-    setDraft({ ...EMPTY_PROFILE, name, displayName: name });
+    setDraft(created);
+    setCreatedDraft(created);
     setMode("create");
     setTargetScope("global");
     setError(null);
   };
 
   const beginDuplicate = () => {
-    if (!selected) return;
+    if (!selected || !confirmDiscardDraft()) return;
     const name = duplicateProfileName(selected.name, profiles);
-    setSelectedKey(null);
-    setDraft({
+    const duplicated = {
       ...editableProfile(selected),
       name,
       displayName: t("agents.copyName", { name: selected.displayName }),
-    });
+    };
+    setSelectedKey(null);
+    setDraft(duplicated);
+    setCreatedDraft(duplicated);
     setMode("create");
     setTargetScope(isWritableScope(selected.scope) ? selected.scope : "global");
     setError(null);

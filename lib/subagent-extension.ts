@@ -380,7 +380,7 @@ function errorMessage(error: unknown): string {
  * full id. Resolution lives in the runtime so its run map and the session files stay keyed as before.
  */
 async function resolveAgentId(runtime: SubagentExtensionRuntime, input: string): Promise<string> {
-  return runtime.resolveSessionId ? await runtime.resolveSessionId(input) : input;
+  return runtime.resolveSessionId ? runtime.resolveSessionId(input) : input;
 }
 
 /** The way back to a run's transcript, named in every answer that leaves one behind. */

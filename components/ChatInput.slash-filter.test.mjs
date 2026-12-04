@@ -7,7 +7,7 @@ const jiti = createJiti(import.meta.url, {
   tsconfigPaths: true,
   tryNative: false,
 });
-const { filterSlashCommands } = await jiti.import("./ChatInput.tsx");
+const { filterSlashCommands } = await jiti.import("../lib/composer-slash-commands.ts");
 
 const t = (key) => key;
 const names = (commands) => commands.map((command) => command.name);

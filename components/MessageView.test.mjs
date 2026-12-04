@@ -270,7 +270,7 @@ test("renders the thinking body as markdown without growing past the card's type
     ));
     // The body goes through the same markdown pipeline as an answer, tagged with
     // the class the card's own size comes from.
-    assert.match(html, /class="markdown-body markdown-thinking"/);
+    assert.match(html, /class="markdown-body markdown-bidi markdown-thinking"/);
     assert.match(html, /<li><strong>keep<\/strong> the fold<\/li>/);
 
     // The card is 11px mono, so nothing the markdown brings may set a larger size:

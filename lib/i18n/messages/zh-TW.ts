@@ -1,10 +1,13 @@
+import { enLocale } from "./en.ts";
 import type { LocalePlugin } from "../types.ts";
 
 /** Pi Web 內建繁體中文語系。 */
 export const zhTWLocale: LocalePlugin = {
   id: "zh-TW",
   label: "繁體中文",
+  // New strings fall back to English until this package translates them.
   messages: {
+    ...enLocale.messages,
     "common.ok": "確定",
     "common.language": "語言",
     "common.models": "模型",
@@ -83,6 +86,7 @@ export const zhTWLocale: LocalePlugin = {
     "settings.bgTasksDescription": "允許代理在背景執行耗時的 bash 命令，完成後通知會話。對新會話和重新載入後的會話生效。",
     "settings.projectRequired": "開啟專案後才能設定此項",
     "settings.backTo": "返回{name}",
+    "settings.discardChanges": "捨棄未儲存的修改？",
     "settings.mcp": "MCP",
     "auth.prompt": "登入後繼續使用",
     "auth.password": "密碼",

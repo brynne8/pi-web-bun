@@ -38,7 +38,7 @@
   --accent: #245bce;
   --accent-hover: #1d4ed8;
   --accent-contrast: #ffffff;
-  --user-bg: #eff6ff;
+  --user-bg: #f7f8fa;
   --assistant-bg: #ffffff;
   --tool-bg: #f9fafb;
   --bg-subtle: rgba(0,0,0,0.03);
@@ -53,6 +53,34 @@
   --syntax-comment: var(--text-dim);
   --chat-content-max-width: 820px;
   --chat-content-font-size: 14px;
+}
+
+/* Light only: the user turn is a neutral card, not a blue one. Other themes
+   keep the blue hairline (MessageView falls back to it). */
+[data-theme="light"] {
+  --user-border: var(--border);
+}
+
+/* Status colors for text and borders: errors, warnings, successes. Each reads at
+   WCAG AA (4.5:1) on every theme's background and panel. Light themes take the
+   darker set; html.dark (every dark theme) the lighter one. Filled backgrounds
+   behind white text keep their own colors. */
+:root {
+  --danger: #b71c1c;
+  --warning: #9a4a00;
+  --success: #166534;
+}
+html.dark {
+  --danger: #ff8a8a;
+  --warning: #fbbf24;
+  --success: #4ade80;
+}
+
+/* A diff's changed lines (tool cards and the file viewer alike): a tint of the change's
+   color under the line, the line's mark and text in --success / --danger. */
+:root {
+  --diff-added-bg: rgba(34, 197, 94, 0.12);
+  --diff-removed-bg: rgba(248, 113, 113, 0.13);
 }
 
 html.dark,
@@ -290,6 +318,11 @@ html[data-theme="zenburn"],
   --assistant-bg: #3f3f3f;
   --tool-bg: #3a3a3a;
   --bg-subtle: rgba(220,220,204,0.04);
+  /* Its red+2, green+3 and orange: the dark themes' red falls under AA on a removed
+     diff line here, on a background lighter than theirs. */
+  --danger: #ecb3b3;
+  --success: #afd8af;
+  --warning: #dfaf8f;
 }
 
 /* WebKit reports dvh/innerHeight without the status-bar strip for installed
@@ -599,8 +632,12 @@ html.dark {
   /* Tables that scroll sideways (code fences wrap instead). */
   .markdown-table-wrap {
     --scroll-fade-size: 28px;
+    --scroll-fade-direction: to right;
     animation-timeline: scroll(self inline);
-    mask-image: linear-gradient(to right, transparent, #000 var(--scroll-fade-start), #000 calc(100% - var(--scroll-fade-end)), transparent);
+    mask-image: linear-gradient(var(--scroll-fade-direction), transparent, #000 var(--scroll-fade-start), #000 calc(100% - var(--scroll-fade-end)), transparent);
+  }
+  .markdown-table-wrap:dir(rtl) {
+    --scroll-fade-direction: to left;
   }
 }
 
@@ -695,13 +732,13 @@ html.dark {
 .web-login-error {
   min-height: 17px;
   margin: 7px 4px 0;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 11px;
   line-height: 17px;
 }
 
 html.dark .web-login-error {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .web-login-form button {
@@ -936,15 +973,20 @@ html[data-keyboard-open] .terminal-extra-keys {
 }
 
 /* The same keys as an extension custom panel's last row (ExtensionCustomPanel in
-   ChatWindow.tsx). The panel follows the app theme, not the terminal's, and sits
-   above the composer, away from the screen's bottom edge. */
-.extension-custom-panel .terminal-extra-keys {
+   ChatWindow.tsx) and a long-lived UI's panel tab (LongLivedUiTab.tsx), in the app
+   theme, not the terminal's. The floating panel sits above the composer, away from
+   the screen's bottom edge; the tab reaches it, so it keeps the safe-area padding. */
+.extension-custom-panel .terminal-extra-keys,
+.long-lived-ui-tab .terminal-extra-keys {
   --terminal-border: var(--border);
   --terminal-header-bg: var(--bg);
   --terminal-hover-bg: var(--bg-hover);
   --terminal-key: var(--text);
   --terminal-accent: var(--accent);
   flex-shrink: 0;
+}
+
+.extension-custom-panel .terminal-extra-keys {
   padding-bottom: 0;
 }
 
@@ -1381,6 +1423,17 @@ pre, code {
   color: var(--text);
   word-break: break-word;
 }
+/* Use each bidi paragraph's first strong character, including after a hard break. */
+.markdown-bidi :is(p, h1, h2, h3, h4, h5, h6, li, th, td):not([dir]) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+/* Text order is local, but alignment follows the marker or column.
+   Chromium only accepts the prefixed value. */
+.markdown-bidi :is(li, li > p, th, td):not([dir]) {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
 .markdown-body p { margin: 0 0 8px; }
 .markdown-body p:last-child { margin-bottom: 0; }
 /* A reply ending in a list, code block or table kept that block's bottom
@@ -1399,13 +1452,13 @@ pre, code {
 .markdown-body h2 { font-size: 1.08em; }
 .markdown-body h3 { font-size: 0.98em; color: color-mix(in srgb, var(--text) 88%, var(--text-muted)); }
 .markdown-body ul, .markdown-body ol {
-  padding-left: 22px;
+  padding-inline-start: 22px;
   margin: 5px 0 8px;
   list-style-position: outside;
 }
 /* Room for the widest bold "N. " marker; MarkdownBody sets the digit count. */
-.markdown-body ol { padding-left: calc(0.8em + var(--ol-marker-digits, 2) * 0.62em); }
-.markdown-body li { margin: 3px 0; padding-left: 2px; }
+.markdown-body ol { padding-inline-start: calc(0.8em + var(--ol-marker-digits, 2) * 0.62em); }
+.markdown-body li { margin: 3px 0; padding-inline-start: 2px; }
 .markdown-body ul > li { list-style-type: disc; }
 .markdown-body ol > li { list-style-type: decimal; }
 .markdown-body li > p { margin: 0; }
@@ -1466,20 +1519,20 @@ pre, code {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
 }
 .markdown-body .contains-task-list {
-  padding-left: 0;
+  padding-inline-start: 0;
   list-style: none;
 }
 .markdown-body .task-list-item {
   display: block;
   position: relative;
-  padding-left: 25px;
+  padding-inline-start: 25px;
 }
 .markdown-body .task-list-item::marker { content: ""; }
 .markdown-body .task-list-item > input[type="checkbox"],
 .markdown-body .task-list-item > p:first-child > input[type="checkbox"]:first-child {
   appearance: none;
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0.35em;
   width: 14px;
   height: 14px;
@@ -1505,11 +1558,9 @@ pre, code {
   transform: rotate(45deg) translateY(-1px);
 }
 .markdown-body blockquote {
-  border-left: 3px solid color-mix(in srgb, var(--border) 75%, var(--text-muted));
-  border-radius: 0 6px 6px 0;
+  border-inline-start: 3px solid color-mix(in srgb, var(--border) 75%, var(--text-muted));
   margin: 6px 0;
   padding: 6px 11px;
-  background: var(--bg-subtle);
   color: var(--text-muted);
 }
 .markdown-table-frame {
@@ -1536,7 +1587,7 @@ pre, code {
   border: 0;
   border-bottom: 1px solid var(--border);
   padding: 6px 10px;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 .markdown-body tr:last-child td { border-bottom: 0; }
@@ -1545,7 +1596,6 @@ pre, code {
   color: color-mix(in srgb, var(--text) 88%, var(--text-muted));
   font-weight: 650;
 }
-.markdown-body tbody tr:nth-child(even) td { background: var(--bg-subtle); }
 .markdown-body hr {
   border: none;
   height: 1px;

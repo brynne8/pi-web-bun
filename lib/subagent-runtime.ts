@@ -60,7 +60,7 @@ import { isShortSessionId, shortSessionId } from "./session-short-id.ts";
 import { addWorktree, removeWorktree } from "./worktree.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { writeSessionFileAtomicSync } from "./atomic-file.ts";
+import { writeUnflushedSession } from "./session-file-write.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
 
 interface HostSession {
@@ -84,7 +84,8 @@ export interface SubagentRuntimeDependencies {
     inner: AgentSessionLike,
     options?: { exactSystemPrompt?: () => string; chatOnly?: boolean; mcpHost?: McpHost },
   ): HostSession | void;
-  reopenSession(sessionId: string, sessionFile: string): Promise<HostSession>;
+  /** `parentModelRuntime`: a child's, so it reopens on the runtime it was spawned on. */
+  reopenSession(sessionId: string, sessionFile: string, options?: { parentModelRuntime?: ModelRuntime }): Promise<HostSession>;
   resolveSessionPath(sessionId: string): Promise<string | null>;
   /** Every session whose id ends in `short`, for the 8-character form reports show. */
   findSessionIdsByShortId?(short: string): Promise<readonly string[]>;
@@ -525,10 +526,8 @@ function parentContextText(parent: HostSession): string {
  */
 function persistChildSession(sessionManager: SessionManager): void {
   const sessionFile = sessionManager.getSessionFile();
-  const header = sessionManager.getHeader();
-  if (!sessionFile || !header || existsSync(sessionFile)) return;
-  const lines = [header, ...sessionManager.getEntries()].map((entry) => JSON.stringify(entry));
-  writeSessionFileAtomicSync(sessionFile, `${lines.join("\n")}\n`, { exclusive: true });
+  if (!sessionFile || existsSync(sessionFile)) return;
+  if (!writeUnflushedSession(sessionManager, sessionFile)) return;
   sessionManager.setSessionFile(sessionFile);
 }
 
@@ -1114,7 +1113,10 @@ export function createSubagentController(
     const sessionPath = existing.sessionPath || await dependencies.resolveSessionPath(sessionId);
     if (!sessionPath) throw new Error(`Subagent session file not found: ${request.sessionId}`);
     let wrapper = dependencies.getSession(sessionId);
-    if (!wrapper?.isAlive()) wrapper = await dependencies.reopenSession(sessionId, sessionPath);
+    if (!wrapper?.isAlive()) {
+      const parentModelRuntime = (parent.inner as unknown as { modelRuntime?: ModelRuntime }).modelRuntime;
+      wrapper = await dependencies.reopenSession(sessionId, sessionPath, parentModelRuntime ? { parentModelRuntime } : undefined);
+    }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
@@ -1171,19 +1173,24 @@ export function createSubagentController(
       if (stored.abortRequested) {
         const result = recordResult(manager, { ...initialRun, status: "aborted", completedAt: new Date().toISOString() });
         stored.run = result;
+        request.onUpdate?.(result);
         getSubagentRuns().delete(stored.run.sessionId);
+        dependencies.invalidateSessionList();
         resolveCompletion(result);
         return result;
       }
       stored.run = { ...stored.run, status: "running" };
       manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
       request.onUpdate?.(stored.run);
-      const limiter = installTurnLimiter(
-        wrapper!.inner as unknown as AgentSession,
-        stored,
-        resolveSubagentProfile(wrapper!.cwd, existing.profile)?.maxTurns,
-        wrapper!.inner.getActiveToolNames(),
-      );
+      dependencies.invalidateSessionList();
+      const limiter = (wrapper!.inner as unknown as { agent?: unknown }).agent
+        ? installTurnLimiter(
+            wrapper!.inner as unknown as AgentSession,
+            stored,
+            resolveSubagentProfile(wrapper!.cwd, existing.profile)?.maxTurns,
+            wrapper!.inner.getActiveToolNames?.() ?? [],
+          )
+        : undefined;
       let result: SubagentRunInfo;
       // Earlier runs' messages are on the same branch; only this run's answers are its result.
       const runStart = manager.getEntries().length;

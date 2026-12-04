@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
+import { dirname } from "path";
 import { SessionManager, type SessionEntry as PiSessionEntry } from "@earendil-works/pi-coding-agent";
 import { writeSessionFileAtomicSync } from "./atomic-file.ts";
 import { forkSessionName, sessionDisplayTitle } from "./session-fork-name.ts";
@@ -198,7 +199,9 @@ function copySessionBranch(
       ? new SessionForkError("unsaved", "This session has not been saved yet. Send a message before forking it.")
       : new SessionForkError("not_found", "Session not found");
   }
-  const manager = SessionManager.open(sourcePath);
+  // The copy goes beside the source, where its family is. Since pi 1.8, open()
+  // without a session directory files new sessions under the cwd's default one.
+  const manager = SessionManager.open(sourcePath, dirname(sourcePath));
   const leafId = live ? liveLeafId : manager.getLeafId();
   if (!leafId) throw new SessionForkError("empty", "Nothing to fork: the session has no messages");
   // The wrapper's leaf is an entry not written yet.
