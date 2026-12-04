@@ -237,6 +237,8 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 **side chat 会跟着它的会话一起回来；右侧那一栏的临时标签页不会。** 切到另一个对话，这一栏就只显示那个会话的 side chat；切回来或者刷新，同一批又都回来了，你原先看的那一个还在最前面。你已经切到别的会话之后分出来的那个 side chat 会存到自己那个父会话名下，不会开在你此刻看着的东西旁边。一次 `read` 的那一段和某个任务的日志从不参加这次恢复，而活动视图就是关掉一个 side 标签页之后你落脚的那一页。原版给它自己的面板恢复 side 标签页（[#1512](https://github.com/agegr/pi-web/pull/1512)），那边既没有活动视图可落，也没有 read 切片要排除在外。（[说明](./agents/side-sessions.md#panel-and-switcher)）
 
 **扩展的颜色和命令的颜色分属两套。** 扩展打印出来的东西按 pi 自己的配色主题来画，用的是终端的亮色和暗色取值，于是一条带颜色的状态、一个小部件、一个自定义面板，在这套设计上和换了一套配色时读起来一样，两种主题下都看得清。shell 命令的输出保留它自己那一套颜色，朝主题的墨色调配，好让它们待在卡片里面而不是压在卡片上面。原版也给同样的那些扩展调用上色（[一样是这个做法](https://github.com/agegr/pi-web/commit/da6d538a)），而它只有一套，因为它根本不用颜色来打印命令的输出。（[说明](./agents/design.md#one-stylesheet-imported-last-appnew_designcss-applayouttsx)）
+**Web 卡片只属于工具调用。** 扩展的工具可以在对话里画出自己的卡片；命令的 `custom()` 仍然在右侧面板标签里打开终端面板。原版也允许命令认领卡片，浮层或右侧面板标签皆可（[#1885](https://github.com/agegr/pi-web/pull/1885)）。（[说明](./agents/web-plugins.md)）
+
 
 ## 快速开始（原版，Node.js）
 
