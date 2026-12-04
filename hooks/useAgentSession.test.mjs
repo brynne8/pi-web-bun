@@ -644,7 +644,7 @@ test("queues extension dialogs and custom panels by request id instead of sharin
 
   assert.match(
     source,
-    /import \{\s+enqueueExtensionUiRequest,\s+removeExtensionUiRequest,\s+retainExtensionUiRequests,\s+upsertExtensionUiRequest,\s+\} from "@\/lib\/extension-ui-queue"/,
+    /import \{\s+enqueueExtensionUiRequest,\s+isPanelWebCardRequest,\s+removeExtensionUiRequest,\s+retainExtensionUiRequests,\s+upsertExtensionUiRequest,\s+\} from "@\/lib\/extension-ui-queue"/,
   );
   // A (re)connect drops what the server no longer holds; its replay follows.
   const connectedSource = source.slice(source.indexOf('      case "connected": {'), source.indexOf('      case "agent_start":'));
@@ -668,10 +668,10 @@ test("queues extension dialogs and custom panels by request id instead of sharin
   // The hook keeps exposing what is on screen under the old names, plus how many wait behind it.
   assert.match(source, /const extensionDialog = extensionDialogs\[0\] \?\? null;/);
   assert.match(source, /const waitingExtensionDialogCount = Math\.max\(0, extensionDialogs\.length - 1\);/);
-  assert.match(source, /const extensionCustomUi = panelCustomUis\[0\] \?\? null;/);
-  assert.match(source, /const waitingExtensionCustomUiCount = Math\.max\(0, panelCustomUis\.length - 1\);/);
-  assert.match(source, /notices: noticeState\.visible, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount,/);
-  assert.match(chatWindowSource, /notices, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount,/);
+  assert.match(source, /const waitingCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(\(request\) => !isPanelWebCardRequest\(request\)\), \[panelCustomUis\]\);/);
+  assert.match(source, /const longLivedCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(isPanelWebCardRequest\), \[panelCustomUis\]\);/);
+  assert.match(source, /notices: noticeState\.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,/);
+  assert.match(chatWindowSource, /waitingCustomUis, longLivedCustomUis,/);
 });
 
 test("drops queued extension UI when a tool change rebuilds the wrapper", () => {

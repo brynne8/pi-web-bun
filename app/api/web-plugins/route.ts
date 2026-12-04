@@ -23,8 +23,11 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const requestId = url.searchParams.get("request");
   if (requestId !== null) {
-    // A command's custom() UI has no web card in this tree: only tool cards are served.
-    return NextResponse.json({ error: "No card for this request" }, { status: 404 });
+    const sessionId = url.searchParams.get("session");
+    const live = sessionId ? getLiveRpcSession(sessionId) : undefined;
+    const card = live?.getCustomUiCardModule(requestId);
+    if (!card) return NextResponse.json({ error: "No card for this request" }, { status: 404 });
+    return moduleResponse(card);
   }
 
   const cards = sessionCards(url.searchParams.get("session"), url.searchParams.get("cwd"));

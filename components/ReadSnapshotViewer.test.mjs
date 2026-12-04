@@ -166,7 +166,7 @@ test("the viewer holds the snapshot: it fetches nothing and never opens the live
 });
 
 test("the tab reaches the panel through the same machinery as file, terminal and sub-agent tabs", () => {
-  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "turn-changes" \| "bg-tasks" \| "bg-output"/);
+  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "turn-changes" \| "bg-tasks" \| "bg-output" \| "extension"/);
   assert.match(tabBar, /tab\.kind === "read-snapshot" \? t\("readPanel\.tabLabel", \{ name: tab\.label \}\)/);
 
   assert.match(appShell, /const \[readTabs, setReadTabs\] = useState<\{ toolCallId: string; snapshot: ReadSnapshot \}\[\]\>\(\[\]\)/);
@@ -182,7 +182,7 @@ test("the tab reaches the panel through the same machinery as file, terminal and
   assert.match(appShell, /if \(tabId\.startsWith\("read:"\)\) \{/);
   assert.match(appShell, /lastAgentTabId\(agentTabs\) \?\? lastReadTabId\(readTabs\)/);
   // The "no file open" placeholder must not show behind an active snapshot tab.
-  assert.match(appShell, /&& !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab \? \(/);
+  assert.match(appShell, /&& !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab && !activeLongLivedTab \? \(/);
   // A snapshot came from this project's chat: a project switch drops them, unparked.
   // The agent tabs in the same path keep only the side tabs, which belong to their
   // main session rather than to the project (upstream #1512).
@@ -209,7 +209,7 @@ test("a turn's changed files join the panel's kinds the same way", () => {
   assert.match(appShell, /label: getFileName\(tab\.filePath\) \|\| tab\.filePath/);
   // Closing one falls back through every kind, as a read's does.
   assert.match(appShell, /if \(tabId\.startsWith\("turn:"\)\) \{/);
-  assert.match(appShell, /lastReadTabId\(readTabs\) \?\? lastBgOutputTabId\(bgOutputTabs\) \?\? "bg-tasks"/);
+  assert.match(appShell, /lastReadTabId\(readTabs\) \?\? lastBgOutputTabId\(bgOutputTabs\) \?\? lastLongLivedTabId \?\? "bg-tasks"/);
   // A turn's tab is as transient as a read's: it came from this session's chat.
   assert.match(appShell, /setTurnFileTabs\(\[\]\);/);
   // No file is read for it, so FileViewer is not involved.
@@ -221,8 +221,12 @@ test("closing tabs never folds the rail: it always holds the activity view", () 
   // last file, terminal, sub-agent or snapshot tab leaves something shown. Folding
   // then hid a panel that had a tab in it, and the hide control became the only way
   // to see what the rail was opened for. So the close paths only pick the next tab.
-  const closers = appShell.slice(
+  const terminalCloser = appShell.slice(
     appShell.indexOf("const handleTerminalClosed"),
+    appShell.indexOf("  // A long-lived UI opening"),
+  );
+  const closers = terminalCloser + appShell.slice(
+    appShell.indexOf("const handleCloseFileTab"),
     appShell.indexOf("const handleViewFullHistory"),
   );
   assert.ok(closers.length > 1000, "the tab-close paths were found");

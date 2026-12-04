@@ -12,7 +12,7 @@ export interface Tab {
   label: string;
   filePath: string;
   /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, one turn's changed files, the background-task list or one task's log. */
-  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-tasks" | "bg-output";
+  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-tasks" | "bg-output" | "extension";
   closing?: boolean;
   sourceSessionId?: string | null;
   /** A tab the panel always carries (background tasks) has no close button. */
@@ -161,6 +161,10 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               ) : tab.kind === "side" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 12a8 8 0 0 1-8 8H5.5a2 2 0 0 1-1.4-3.4A8 8 0 1 1 21 12z" />
+                </svg>
+              ) : tab.kind === "extension" ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7z" />
                 </svg>
               ) : getFileIcon(tab.label, 13)}
             </span>
