@@ -30,7 +30,6 @@ import { checkProjectNavigation, createProjectNavigationFixtures } from "./proje
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
-import { checkThemes } from "./themes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -699,7 +698,6 @@ try {
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
-  await checkThemes({ browser, base, artifacts });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

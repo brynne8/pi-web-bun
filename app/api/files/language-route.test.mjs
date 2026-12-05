@@ -18,7 +18,6 @@ const jiti = createJiti(import.meta.url, {
 });
 const { GET } = await jiti.import("./[...path]/route.ts");
 const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
-const { textPreviewExtensions } = await jiti.import("../../../lib/file-types.ts");
 allowFileRoot(root);
 
 const { EXT_TO_LANGUAGE: extensionMap } = await jiti.import("../../../lib/file-languages.ts");

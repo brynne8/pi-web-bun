@@ -894,7 +894,7 @@ export class AgentSessionWrapper {
    * `notices.*` settings (#1265), as `transcriptNotices` beside the message.
    * The message itself is left alone: pi writes that object to the file.
    */
-  private withTranscriptNotices(event: AgentEvent): any {
+  private withTranscriptNotices(event: AgentEvent): AgentEvent & { transcriptNotices?: unknown } {
     const message = (event as { message?: { role?: unknown } }).message;
     if (this.listeners.size === 0 || message?.role !== "assistant") return event;
     try {

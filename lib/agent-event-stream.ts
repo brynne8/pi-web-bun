@@ -3,7 +3,6 @@ import {
   isEventIncludedInSnapshot,
   toClientAgentEvent,
   type AgentWireEvent,
-  type PiWebAgentEvent,
   type ServerAgentEvent,
   type ToolExecutionUpdateWireEvent,
 } from "./agent-event-wire.ts";
@@ -268,9 +267,6 @@ export function createAgentEventStream(
         if (!canEnqueue(options?.droppable)) return;
         enqueueText(`data: ${JSON.stringify(data)}\n\n`, options);
       };
-      // The events this stream writes itself. The session's own are relayed through
-      // toClientAgentEvent() (`forwardEvent`).
-      const write = (event: PiWebAgentEvent, options?: { droppable?: boolean }) => encode(event, options);
       const flushToolUpdates = () => {
         toolUpdateTimer = null;
         const updates = [...pendingToolUpdates.values()];

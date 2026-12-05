@@ -2194,9 +2194,6 @@ function TextFileViewer({
     viewerContent, sourceLines, language, isHtml, isMarkdown, hasPreview,
     effectiveDisplayMode, showingSource, showLoadMore,
   } = display;
-  const useLightweightSource = sourceLines.length > SOURCE_HIGHLIGHT_MAX_LINES
-    && !(effectiveDisplayMode === "diff" && hasGitDiff)
-    && !(effectiveDisplayMode === "preview" && hasPreview);
   const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text");
   const rawHtml = data?.truncated ? htmlFull?.text : viewerContent;
   const htmlPreview = useMemo(

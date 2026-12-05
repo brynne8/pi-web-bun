@@ -922,6 +922,20 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [statsKey, toolbarFeed]);
 
   // Context usage, for the toolbar as well.
+  // The rail's settled background results: those already in the transcript, those the server
+  // pushed before their message landed, and results the model fetched instead of receiving.
+  const delivered = settledNotificationsFromMessages(messages, entryIds);
+  const notifications = mergeRailNotifications(delivered, [...railReports, ...fetchedNotifications(messages, delivered)]);
+  const notificationsKey = notifications
+    .map((entry) => `${entry.kind}:${entry.id}:${entry.entryId ?? ""}:${entry.consumed ? entry.consumedAtMs : ""}`)
+    .join("|");
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
+  useEffect(() => {
+    onNotificationsChange?.(notificationsRef.current);
+  }, [notificationsKey, onNotificationsChange]);
+  useEffect(() => () => { onNotificationsChange?.([]); }, [onNotificationsChange]);
+
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`
     : null;

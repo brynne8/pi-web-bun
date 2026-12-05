@@ -6,7 +6,7 @@ import {
 import { closeSync, type Dirent, fstatSync, openSync, readSync, statSync } from "fs";
 import { open, readdir } from "fs/promises";
 import { isAbsolute, join, normalize as normalizePath, relative, resolve as resolvePath, sep } from "path";
-import type { AgentMessage, ImageContent, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types.ts";
+import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types.ts";
 import { sessionReferencesAsMentions } from "./session-reference-block.ts";
 import { normalizeToolCalls } from "./normalize.ts";
 import { withoutMessageSignatures } from "./message-signatures.ts";

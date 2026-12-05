@@ -39,7 +39,6 @@ import { FILE_WATCH_HEARTBEAT_MS } from "@/lib/file-version";
 import { pageStreamLabel, registerPageStream } from "@/lib/page-stream-registry";
 import { contentDisposition } from "@/lib/content-disposition";
 import { errorMessage } from "@/lib/errors";
-import { EXT_TO_LANGUAGE } from "@/lib/file-languages";
 import { frameAncestorsDirective } from "@/lib/frame-ancestors";
 import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManagedDirectory } from "@/lib/file-manage";
 import { MAX_TEXT_EDIT_REQUEST_BYTES, TextEditError } from "@/lib/text-edit";
