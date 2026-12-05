@@ -72,6 +72,7 @@ import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
   mergeProjectChoices,
   newSessionContextKey,
+  newSessionCwdIsGone,
   newSessionCwdOf,
   newSessionTargetForProject,
   projectForCwd,
@@ -634,7 +635,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
   const [worktreeLoadingCwd, setWorktreeLoadingCwd] = useState<string | null>(null);
   /** The cwd whose worktree listing answered that its folder is gone. */
-  const [missingCwd, setMissingCwd] = useState<string | null>(null);
+  const [removedCwd, setRemovedCwd] = useState<string | null>(null);
   // Folders the listing last found outside any git repository, loaded from
   // the browser's memory of them (after a reload too: the default dated
   // folder is one) on the first client render: while one is listed, no
@@ -1477,10 +1478,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     setWorktreeLoadingCwd(selectedCwd);
     fetch(`/api/worktrees?cwd=${encodeURIComponent(selectedCwd)}`)
       .then((r) => r.json())
-      .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; error?: string }) => {
+      .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; removedWorktree?: boolean; error?: string }) => {
         if (cancelled) return;
         setWorktreeLoadingCwd(null);
-        setMissingCwd(missingCwdFromBody(d) === selectedCwd ? selectedCwd : null);
+        setRemovedCwd(missingCwdFromBody(d) === selectedCwd || d.removedWorktree === true ? selectedCwd : null);
         if (d.error || !d.projectRoot) {
           setWorktreeState(null);
           return;
@@ -1747,15 +1748,26 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd's folder is known to be gone (a removed worktree, #1875).
-  const newSessionCwd = newSessionCwdOf(selectedCwd, missingCwd, selectedProject?.root);
+  const newSessionCwd = newSessionCwdOf(selectedCwd, removedCwd, selectedProject?.root);
+  const newSessionCwdGone = newSessionCwdIsGone(selectedCwd, removedCwd, selectedProject?.root);
+  const openFolderForNewSession = useCallback((onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null) => {
+    folderPickRef.current = onPicked;
+    folderReturnFocusRef.current = returnFocusTo;
+    setCustomPathError(null);
+    setCustomPathOpen("new-session");
+  }, []);
+  const askFolderForNewSession = useCallback((opener: HTMLElement | null) => {
+    openFolderForNewSession((target) => startNewSessionInRef.current(target), opener);
+  }, [openFolderForNewSession]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
-  const handleNewSession = useCallback(() => {
+  const handleNewSession = useCallback((opener?: HTMLElement) => {
     if (!newSessionCwd) return false;
-    startNewSessionIn({ cwd: newSessionCwd });
+    if (newSessionCwdGone) askFolderForNewSession(opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+    else startNewSessionIn({ cwd: newSessionCwd });
     return true;
-  }, [newSessionCwd, startNewSessionIn]);
-  startNewSessionRef.current = handleNewSession;
+  }, [askFolderForNewSession, newSessionCwd, newSessionCwdGone, startNewSessionIn]);
+  startNewSessionRef.current = () => handleNewSession();
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
@@ -2696,10 +2708,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // above the fresh composer picks another worktree. The group's own key and
   // root go along, so a worktree is never taken for another project, and a
   // pinned project without sessions keeps its server identity.
-  const handleGroupNew = useCallback((project: SidebarProject) => {
+  const handleGroupNew = useCallback((project: SidebarProject, _opener: HTMLElement) => {
     setMenu(null);
-    startNewSessionIn(newSessionTargetForProject(project, newSessionCwd));
-  }, [newSessionCwd, startNewSessionIn]);
+    const target = newSessionTargetForProject(project, newSessionCwd);
+    if (newSessionCwdGone && target.cwd === newSessionCwd) askFolderForNewSession(groupHeaderButton(project.key));
+    else startNewSessionIn(target);
+  }, [askFolderForNewSession, groupHeaderButton, newSessionCwd, newSessionCwdGone, startNewSessionIn]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -3563,7 +3577,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
             folderReturnFocusRef.current = null;
             setCustomPathOpen(false);
             setCustomPathError(null);
-            if (opener) focusAfterCommit(() => (opener.isConnected ? opener : null));
+            if (opener) requestAnimationFrame(() => {
+              if (opener.isConnected && document.activeElement === document.body) opener.focus();
+            });
           }}
           onSelect={(path) => void commitCustomPath(path)}
         />
@@ -3616,9 +3632,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={handleNewSession}
+          onClick={(event) => handleNewSession(event.currentTarget)}
           disabled={!newSessionCwd}
-          title={newSessionCwd ? t("sidebar.newSessionTitle", { path: newSessionCwd }) : t("sidebar.selectProject")}
+          title={newSessionCwd ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd }) : t("sidebar.selectProject")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>
