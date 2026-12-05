@@ -1170,7 +1170,10 @@ export function AppShell() {
       const sameProject =
         workspaceKeyOf(selectedSession) === workspaceKeyOf(session);
       if (selectedSession.id === session.id && sameProject) {
-        if (isMobile) setSidebarOpen(false);
+        if (isMobile) {
+          setSidebarOpen(false);
+          setRightPanelOpen(false);
+        }
         return;
       }
     }
@@ -1185,9 +1188,12 @@ export function AppShell() {
     setSystemTools(null);
     setSystemInfoLoading(false);
     setInitialSessionRestored(true);
-    // On mobile, collapse the overlay drawer so the chat is revealed after pick
+    // On mobile, collapse the overlay drawers so the chat is revealed after pick
     // (unless the sidebar still has something to show: a fork's row and toast).
-    if (isMobile && !isRestore && !options?.keepSidebarOpen) setSidebarOpen(false);
+    if (isMobile && !isRestore) {
+      if (!options?.keepSidebarOpen) setSidebarOpen(false);
+      setRightPanelOpen(false);
+    }
     if (isRestore) {
       // Suppress the redundant sessionKey bump that would come from the
       // onCwdChange effect firing after setSelectedCwd in the sidebar
