@@ -6,6 +6,7 @@ import {
   writeBuiltInSubagentsEnabled,
   writeSubagentMaxConcurrent,
 } from "@/lib/subagent-settings";
+import { applySubagentMaxConcurrent } from "@/lib/subagent-runtime";
 import { errorMessage } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,10 @@ export async function PUT(req: Request) {
     }
     let settings = readSubagentSettings();
     if (body.enabled !== undefined) settings = writeBuiltInSubagentsEnabled(body.enabled);
-    if (body.maxConcurrent !== undefined) settings = writeSubagentMaxConcurrent(body.maxConcurrent);
+    if (body.maxConcurrent !== undefined) {
+      settings = writeSubagentMaxConcurrent(body.maxConcurrent);
+      applySubagentMaxConcurrent(settings.maxConcurrent);
+    }
     return NextResponse.json({ enabled: settings.builtInEnabled, maxConcurrent: settings.maxConcurrent });
   } catch (error) {
     return NextResponse.json(

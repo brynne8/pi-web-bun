@@ -59,6 +59,15 @@ export class SubagentQueue<T> {
     };
   }
 
+  /** Applies a changed limit to every parent at once: a raised limit starts what is already waiting. */
+  setLimit(limit: number): void {
+    const next = Math.max(1, Math.floor(limit) || 1);
+    for (const [parentId, parent] of this.parents) {
+      parent.limit = next;
+      this.pump(parentId, parent);
+    }
+  }
+
   private pump(parentId: string, parent: ParentQueue<T>): void {
     while (parent.active < parent.limit && parent.items.length > 0) {
       const item = parent.items.shift()!;

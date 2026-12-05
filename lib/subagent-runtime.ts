@@ -430,6 +430,11 @@ function getSubagentQueue(): SubagentQueue<SubagentRunInfo> {
   return globalThis.__piSubagentQueue;
 }
 
+/** A concurrency limit changed in settings reaches the runs already waiting. */
+export function applySubagentMaxConcurrent(limit: number): void {
+  getSubagentQueue().setLimit(limit);
+}
+
 type SubagentRunIdentity = Pick<SubagentRunInfo, "sessionId" | "completedAt">;
 
 /**
