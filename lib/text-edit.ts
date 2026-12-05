@@ -80,8 +80,11 @@ export function textEditInfo(bytes: Uint8Array): TextEditInfo {
 }
 
 export class TextEditError extends Error {
-  constructor(readonly status: number, message: string) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
