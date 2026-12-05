@@ -53,6 +53,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
+import { COMPOSER_MAX_HEIGHT, autoGrowTextarea } from "@/lib/composer-textarea";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -327,27 +328,7 @@ export function replaceLinksWithMarkdown(
  * The "auto" step clamps scrollTop to 0, so the scroll the browser gave the caret is
  * captured first and restored last; a caret at the end follows the end of the text instead.
  */
-export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
-  // The "auto" step fits the whole text, which clamps scrollTop to 0; keep the
-  // scroll the browser gave the caret (typing at the end had already scrolled
-  // it into view), or the capped height hides the caret again.
-  const scrollTop = ta.scrollTop;
-  // One measurement, taken once: reading a size after a style write makes the
-  // browser lay out again, and this runs in a layout effect on every keystroke,
-  // so a second read between two writes is a second reflow before the frame
-  // paints. Whether the text outgrows the cap is arithmetic on that one
-  // measurement, not another read.
-  ta.style.height = "auto";
-  const full = ta.value ? ta.scrollHeight : ta.clientHeight;
-  const capped = Math.min(full, 200);
-  ta.style.height = `${capped}px`;
-  ta.style.overflowY = full > capped ? "auto" : "hidden";
-  ta.scrollTop = scrollTop;
-  // A re-wrap with no keystroke (the run's buttons narrowing the composer, a
-  // font change) brings no browser caret scroll, so the old offset can leave an
-  // end caret below the fold.
-  if (ta.value) scrollTextareaCaretIntoView(ta);
-}
+export { autoGrowTextarea };
 
 /**
  * A programmatic value change (history restore, draft restore, follow-up
@@ -659,8 +640,9 @@ export function getUserMessageDraftImages(message: UserMessage): ChatDraftImage[
 
     // Support both the current nested image format and older flat pi-ai entries.
     const flat = block as unknown as { data?: unknown; mimeType?: unknown };
-    const data = block.source?.type === "base64" ? block.source.data : flat.data;
-    const mimeType = block.source?.type === "base64" ? block.source.media_type : flat.mimeType;
+    const source = (block as unknown as { source?: { type: string; data?: string; media_type?: string } }).source;
+    const data = source?.type === "base64" ? source.data : flat.data;
+    const mimeType = source?.type === "base64" ? source.media_type : flat.mimeType;
     if (typeof data !== "string" || typeof mimeType !== "string") return [];
 
     const image = { data, mimeType };
@@ -2325,7 +2307,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               background: "rgba(239,68,68,0.07)",
               border: "1px solid rgba(239,68,68,0.3)",
               borderRadius: 6,
-              color: "#ef4444",
+              color: "var(--danger)",
               fontFamily: "var(--font-mono)",
               fontSize: 12,
               lineHeight: 1.5,
@@ -2916,7 +2898,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               lineHeight: 1.6,
               fontFamily: "inherit",
               minHeight: 24,
-              maxHeight: 200,
+              maxHeight: COMPOSER_MAX_HEIGHT,
               overflow: "auto",
             }}
           />
@@ -3083,7 +3065,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   background: "rgba(239,68,68,0.10)",
                   border: "1px solid rgba(239,68,68,0.34)",
                   borderRadius: 8,
-                  color: "#ef4444",
+                  color: "var(--danger)",
                   cursor: "pointer",
                   transition: "background 0.12s",
                 }}
@@ -3467,7 +3449,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       background: isCompacting ? "rgba(239,68,68,0.08)" : "none",
                       border: "none",
                       borderRadius: 9,
-                      color: isCompacting ? "#ef4444" : "var(--text-muted)",
+                      color: isCompacting ? "var(--danger)" : "var(--text-muted)",
                       cursor: compactBlocked ? "not-allowed" : "pointer",
                       fontSize: 12,
                       opacity: compactBlocked ? 0.45 : 1,
@@ -3476,13 +3458,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     onMouseEnter={(e) => {
                       if (compactBlocked) return;
                       e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
-                      e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text)";
+                      e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text)";
                     }}
                     onMouseLeave={(e) => {
                       // Always reset: the run can start under a hovered button, and a
                       // disabled one never fires another mouseenter to clear it.
                       e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.08)" : "none";
-                      e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text-muted)";
+                      e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text-muted)";
                     }}
                     title={isCompacting ? t("chat.stopCompaction") : compactBlocked ? undefined : t("chat.compactContext")}
                     aria-label={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}

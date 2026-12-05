@@ -71,8 +71,26 @@ export function replaceLinksWithMarkdown(
 }
 
 /**
- * The composer's auto-grow step: fit the text to 200 px, then let a scrollbar
- * appear only when the text is still taller than the box.
+ * The composer's height cap, as CSS. pi's TUI editor grows to 30% of the
+ * terminal's rows (5 lines at least); the composer grows to 30% of the
+ * viewport, never under 200 px. `--app-viewport-height` is the visual
+ * viewport's height while a phone keyboard is open, so there the cap stays
+ * 200 px. Auto-grow reads the box's resolved `max-height`, so this is the one
+ * place the cap is set.
+ */
+export const COMPOSER_MAX_HEIGHT = "max(200px, calc(var(--app-viewport-height, 100dvh) * 0.3))";
+
+const COMPOSER_MIN_CAP = 200;
+
+function composerHeightCap(ta: HTMLTextAreaElement): number {
+  const view = ta.ownerDocument?.defaultView;
+  const cap = view ? Number.parseFloat(view.getComputedStyle(ta).maxHeight) : Number.NaN;
+  return Number.isFinite(cap) ? cap : COMPOSER_MIN_CAP;
+}
+
+/**
+ * The composer's auto-grow step: fit the text to its cap (COMPOSER_MAX_HEIGHT),
+ * then let a scrollbar appear only when the text is still taller than the box.
  *
  * The height comes from the value, not from scrollHeight: a wrapped
  * placeholder counts toward scrollHeight too, so an empty box would grow to
@@ -90,11 +108,11 @@ export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
   const scrollTop = ta.scrollTop;
   // One measurement, taken once: reading a size after a style write makes the
   // browser lay out again, and this runs in a layout effect on every keystroke.
+  const cap = composerHeightCap(ta);
   ta.style.height = "auto";
   const full = ta.value ? ta.scrollHeight : ta.clientHeight;
-  const capped = Math.min(full, 200);
-  ta.style.height = `${capped}px`;
-  ta.style.overflowY = full > capped ? "auto" : "hidden";
+  ta.style.height = `${ta.value ? Math.min(full, cap) : full}px`;
+  ta.style.overflowY = ta.value && full > cap ? "auto" : "hidden";
   ta.scrollTop = scrollTop;
   // A re-wrap with no keystroke (the run's buttons narrowing the composer, a
   // font change) brings no browser caret scroll, so the old offset can leave an

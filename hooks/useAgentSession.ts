@@ -110,10 +110,7 @@ export interface SessionData {
   wrapperRebuilt?: boolean;
 }
 
-interface AgentEvent {
-  type: string;
-  [key: string]: unknown;
-}
+type AgentEvent = (import("@/lib/agent-events").AgentWireEvent | import("@/lib/agent-events").PiWebAgentEvent) & { type: string };
 
 interface CompactCommandResult {
   tokensBefore?: number;
@@ -498,6 +495,18 @@ type SlashCommandsResponse = {
   commands?: SlashCommandInfo[];
 };
 
+/** A session's state read with its history (`loadSession(…, includeState)`). */
+type LoadedAgentState = { running: boolean; state?: AgentStateResponse };
+
+/**
+ * What a session read came to: its history `loaded` (with the state read, when asked for and
+ * answered), the session `missing` (404), `stale` (the hook moved to another session while it
+ * ran), or an `error`. A caller that acts on a read having happened checks `loaded`.
+ */
+type SessionLoad =
+  | { status: "loaded"; agentState: LoadedAgentState | null }
+  | { status: "missing" | "stale" | "error" };
+
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
@@ -695,7 +704,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const draftKeyAliasesRef = useRef(new Map<string, string>());
   const sessionHookMountedRef = useRef(true);
   // In-flight session reads, keyed by session id (or force:<id> for fresh reads).
-  const loadFlightsRef = useRef(new Map<string, Promise<unknown>>());
+  const loadFlightsRef = useRef(new Map<string, Promise<SessionLoad>>());
   // Latest settled view state, readable from the unmount cleanup without
   // re-subscribing it. Assigned every render like sessionPropIdRef below.
   const dataRef = useRef<SessionData | null>(null);
@@ -828,6 +837,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
     step();
   }, [scrollToBottom]);
+
+  /** The "scroll to latest" button: back to the tail, following what streams there from now on. */
+  const scrollToLatest = useCallback(() => {
+    // The reader asked for the tail, so the follow attaches now: left to the scroll events it
+    // would not, since a smooth scroll ends where the bottom was when it started, and a reply
+    // that grew meanwhile leaves it short of the reattach tolerance.
+    isNearBottomRef.current = true;
+    followTail();
+  }, [followTail]);
 
   const currentModel = currentModelOverride ?? liveModel ?? data?.context.model ?? pendingModel ?? null;
   const displayModel = isNew
@@ -969,7 +987,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const flightKey = options?.force ? `force:${sid}` : sid;
     const inflight = options?.force ? undefined : loadFlightsRef.current.get(flightKey);
     if (inflight) return inflight;
-  const flight = (async (): Promise<unknown> => {
+  const flight = (async (): Promise<SessionLoad> => {
     let messagesLoaded = false;
     const readSeq = ++sessionReadSeqRef.current;
     // pi writes a `!` result held during a run before the run settles: a read
@@ -991,11 +1009,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           shownRevisionRef.current = null;
         }
         deleteSessionViewSnapshot(sid);
-        return null;
+        return { status: "missing" };
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json() as SessionData;
-      if (sessionIdRef.current !== sid) return null;
+      if (sessionIdRef.current !== sid) return { status: "stale" };
       if ((lastReadContextRef.current?.seq ?? 0) < readSeq) {
         lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       }
@@ -1095,15 +1113,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       messagesLoaded = true;
       if (afterRun && readSeq > deferredBashReadSeqRef.current) setPendingBash((pending) => (pending?.result ? null : pending));
       if (showLoading) setLoading(false);
-      if (!includeState) return null;
+      if (!includeState) return { status: "loaded", agentState: null };
 
       try {
         const runId = promptRunIdRef.current;
         const usageRequestId = ++contextUsageRequestIdRef.current;
         const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
-        const agentState = await stateRes.json() as { running: boolean; state?: AgentStateResponse };
-        if (sessionIdRef.current !== sid) return null;
+        const agentState = await stateRes.json() as LoadedAgentState;
+        if (sessionIdRef.current !== sid) return { status: "stale" };
 
         const liveState = agentState.state;
         syncLiveModel(liveState);
@@ -1117,14 +1135,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } else if (!agentState.running) {
           setQueuedMessages({ steering: [], followUp: [] });
         }
-        return agentState;
+        return { status: "loaded", agentState };
       } catch (e) {
         console.error("Failed to load agent state:", e);
-        return null;
+        return { status: "loaded", agentState: null };
       }
     } catch (e) {
       setError(String(e));
-      return "error";
+      return { status: "error" };
     } finally {
       if (showLoading && !messagesLoaded) setLoading(false);
     }
@@ -2688,7 +2706,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate]);
+  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
@@ -3006,7 +3024,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setCompactResult(readCompactResult(result, "manual"));
       // Keep the composer mounted: a loading screen would discard its focus
       // and selection while the user is writing the next prompt.
-      if (await loadSession(sid)) promoteNewSession();
+      if ((await loadSession(sid)).status === "loaded") promoteNewSession();
       return true;
     } catch (e) {
       setCompactError(e instanceof Error ? e.message : String(e));
@@ -3264,7 +3282,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (!sid) return complete({ handled: true, error: "No active session to name" });
           if (!args) return complete({ handled: true, error: "Usage: /name <name>" });
           await sendAgentCommand(sid, { type: "set_session_name", name: args });
-          if (await loadSession(sid)) promoteNewSession();
+          if ((await loadSession(sid)).status === "loaded") promoteNewSession();
           return complete({ handled: true, message: `Session renamed to ${args}` });
         }
 
@@ -3605,8 +3623,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // What a session read with its state (`loadSession(…, includeState)`) says is
   // under way on the server: a run or command, a `!` command, a compaction. The
   // mount and a hidden page's return show it the same way.
-  const applyLoadedAgentState = useCallback((sid: string, loadedAgentState: unknown) => {
-    const agentState = loadedAgentState as { running: boolean; state?: AgentStateResponse } | null;
+  const applyLoadedAgentState = useCallback((sid: string, agentState: LoadedAgentState | null) => {
     if (agentState?.running) {
       loadTools(sid);
       if (agentState.state?.isStreaming || agentState.state?.isPromptRunning) {
@@ -3647,9 +3664,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setEventStreamReattachCount((count) => count + 1);
     if (!sessionHookMountedRef.current || sessionIdRef.current !== sid || sessionPropIdRef.current !== sid) return;
     maintainEventsConnected(sid);
-    void loadSession(sid, false, true).then((loadedAgentState) => {
+    void loadSession(sid, false, true).then((load) => {
       if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
-      applyLoadedAgentState(sid, loadedAgentState);
+      applyLoadedAgentState(sid, load.status === "loaded" ? load.agentState : null);
     });
   };
 
@@ -3744,8 +3761,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     contextUsageAppliedIdRef.current = contextUsageRequestIdRef.current;
     if (session) {
       sessionIdRef.current = session.id;
-      loadSession(session.id, !restoredFromCacheRef.current, true, { force: true }).then((loadedAgentState) => {
-        applyLoadedAgentState(session.id, loadedAgentState);
+      loadSession(session.id, !restoredFromCacheRef.current, true, { force: true }).then((load) => {
+        applyLoadedAgentState(session.id, load.status === "loaded" ? load.agentState : null);
       });
     }
     return () => {
@@ -3790,10 +3807,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       // After the snapshot above, so the bubble of a send given back leaves it.
       releaseUnconfirmedSendRef.current();
-      if (liveFollowFrameRef.current !== null) {
-        cancelAnimationFrame(liveFollowFrameRef.current);
-        liveFollowFrameRef.current = null;
-      }
       bashRecoveryIdRef.current += 1;
       cancelEventStreamGrace();
       closeEvents();
@@ -4011,11 +4024,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentPhase,
     isNew,
     editEntryId,
-    promptAnchorActive,
     showScrollToBottom,
     // Refs
-    sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef,
+    sessionIdRef, agentRunningRef, scrollContainerRef,
+    lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef, promptAnchorActive,
     // Actions
     handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
@@ -4028,8 +4040,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     addNotice,
     setNoticePaused: setPausedNoticeId,
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext,
-    scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
+    scrollToBottom, scrollToLatest, scrollUserMsgToTop, scrollToMessage,
     bashRunning, pendingBash, railReports,
     // Subscriptions
     handleAgentEventRef,

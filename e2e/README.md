@@ -82,6 +82,11 @@ Coverage:
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
 - Unknown sessions and paths outside the fixture project are rejected.
+- Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
+  widths, each in its own context): every theme applies its palette, class and
+  `color-scheme`, is stored, and its name fits its swatch. The desktop run also
+  checks each palette's text contrast (WCAG AA), a reload keeping the choice,
+  System following the browser's scheme, and the arrow keys.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   WebKit, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click and the row
@@ -120,6 +125,14 @@ Coverage:
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
+- A new session never starts in a folder the sidebar knows is gone
+  (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
+  `<repo>-worktrees/` worktree's session, New starts in the repository at
+  once; from a removed plain project folder's session, New (its tooltip says
+  the folder is gone), the project's "+" and Ctrl+Alt+N open "Select
+  directory". Cancel keeps the session selected and gives focus back; the
+  chosen folder gets the fresh composer. Another project's "+" and New in a
+  folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.

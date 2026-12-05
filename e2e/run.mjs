@@ -29,6 +29,8 @@ import { checkFoldingRowsLeavesTheViewStill } from "./offscreen-rows.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
+import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
+import { checkThemes } from "./themes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -272,6 +274,7 @@ try {
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
+  const missingCwdNewSession = createMissingCwdNewSessionFixtures({ agentDir, sessionDir, timestamp });
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -695,6 +698,8 @@ try {
   await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+  await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
+  await checkThemes({ browser, base, artifacts });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

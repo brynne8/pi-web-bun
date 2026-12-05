@@ -94,14 +94,8 @@ test("opening System or Tools lazily starts a dormant session without sending a 
   assert.match(loaderEffectSource, /onSystemInfoLoaderChange\?\.\(null\)/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("system", mobile\)\}/);
   assert.match(appShellSource, /onClick=\{\(\) => handleSystemInfoToggle\("tools", mobile\)\}/);
-  assert.match(appShellSource, /systemInfoLoaderRef\.current/);
+  assert.match(appShellSource, /toolbarFeedRef\.current\?\.loadSystemInfo\(\)/);
   assert.doesNotMatch(appShellSource, /systemPrompt !== null \|\| systemInfoLoading/);
-  assert.match(appShellSource, /const loadId = \+\+systemInfoLoadIdRef\.current/);
-  assert.match(appShellSource, /systemInfoLoadIdRef\.current === loadId/);
-  assert.match(
-    appShellSource,
-    /handleSystemInfoLoaderChange[\s\S]*?systemInfoLoadIdRef\.current \+= 1;[\s\S]*?setSystemInfoLoading\(false\)/,
-  );
 });
 
 test("new-session promotion rekeys drafts before publishing the real session", () => {
@@ -236,7 +230,7 @@ test("forking stays available during a run while in-session branch switches wait
   assert.match(leafChangeSource, /if \(bashRunningRef\.current \|\| agentRunningRef\.current \|\| isCompacting\) return;/);
   assert.match(source, /const branchSwitchLocked = agentRunning \|\| bashRunning \|\| isCompacting;/);
   assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked\)/);
-  assert.match(appShellSource, /setBranchSwitchLocked\(locked\)/);
+  assert.doesNotMatch(appShellSource, /setBranchSwitchLocked/);
   assert.equal((appShellSource.match(/locked=\{branchSwitchLocked\}/g) ?? []).length, 2);
 });
 

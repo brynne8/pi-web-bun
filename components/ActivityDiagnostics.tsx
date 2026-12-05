@@ -1997,16 +1997,4 @@ export const DIAGNOSTICS_CSS = `
     }
   }
 
-  /* app/debug-panel.css styles .debug-panel for the standalone Debug panel: a white
-     slab with a 28px drop shadow and a 80dvh clamp. The read-out shares that class
-     name, so the activity view undoes it and draws the blocks as it did before that
-     sheet existed. */
-  .activity-panel .debug-panel {
-    max-height: none;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
 `;

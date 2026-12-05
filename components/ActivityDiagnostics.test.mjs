@@ -809,10 +809,9 @@ test("the narrow phone's more overlay scrolls the buttons it cannot fit instead 
 });
 
 test("AppShell keeps the chat's reader in a ref, and the debug tab follows the chat", () => {
-  const register = between(shellSource, "const handleDebugSnapshotReaderChange = useCallback(", "}, []);");
-  assert.match(register, /debugSnapshotReaderRef\.current = reader;/);
-  assert.doesNotMatch(register, /\bset[A-Z]\w*\(/, "registering renders nothing");
-  assert.match(shellSource, /onDebugSnapshotReaderChange=\{handleDebugSnapshotReaderChange\}/);
+  assert.match(shellSource, /onToolbarFeed=\{handleToolbarFeed\}/);
+  assert.match(shellSource, /toolbarFeedRef\.current\?\.debugSnapshotReader/);
+  assert.doesNotMatch(shellSource, /onDebugSnapshotReaderChange=/);
   assert.match(activitySource, /<DiagnosticsSessions\s/);
   assert.match(shellSource, /useEffect\(\(\) => \{\s*startPageVisibilityTracking\(\);\s*\}, \[\]\);/);
 });

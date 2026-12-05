@@ -16,12 +16,11 @@ const browser = await launchBrowser();
 
 function contrast(a, b) {
   const luminance = (hex) => {
-    const digits = hex.length === 4 ? [...hex.slice(1)].map((digit) => digit + digit).join("") : hex.slice(1);
-    const channels = digits.match(/../g).map((part) => {
+    const [red, green, blue] = channels(hex).map((part) => {
       const value = parseInt(part, 16) / 255;
       return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
     });
-    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    return red * 0.2126 + green * 0.7152 + blue * 0.0722;
   };
   const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (values[0] + 0.05) / (values[1] + 0.05);
@@ -48,6 +47,7 @@ try {
   for (const width of [1440, 390, 320]) {
     const context = await newTestContext(browser, { viewport: { width, height: 900 }, locale: "en-US", colorScheme: "light", reducedMotion: "reduce" });
     const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => noteBrowserError(errors, error.message));
     // Keep the check independent of the user's session catalogue.

@@ -113,7 +113,7 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
 
   // The wrap control is offered for the diff as well as the source, never for a
   // rendered preview (markdown, HTML, table), where there are no lines to wrap.
-  assert.match(source, /\(effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
+  assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
   assert.match(source, /<DisplayModeSwitch\n\s*modes=\{displayModes\}/);
   assert.match(source, /export function DisplayModeSwitch/);
   assert.match(source, /export function WrapToggleButton/);
@@ -277,12 +277,15 @@ test("the Prism themes are imported where a default import is the theme itself",
 
 test("the split diff sets each old line beside the line that replaced it", async () => {
   const { parseUnifiedPatch } = await import("../lib/patch.ts");
+  const splitStart = source.indexOf("export function SplitDiffView");
+  const splitSource = source.slice(splitStart, source.indexOf("\nexport ", splitStart + 1)).replace("export function", "function");
   const { outputText } = ts.transpileModule(`
-    ${declarations("diffRows", "DIFF_CONTEXT", "collapseDiff", "DIFF_ADDED_BACKGROUND", "DIFF_REMOVED_BACKGROUND", "diffChangeBackground", "diffChangeBorder", "SplitDiffView")}
+    ${declarations("diffRows", "DIFF_CONTEXT", "collapseDiff", "DIFF_ADDED_BACKGROUND", "DIFF_REMOVED_BACKGROUND", "diffChangeBackground", "diffChangeBorder")}
+    ${splitSource}
     return SplitDiffView;
   `, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } });
-  const SplitDiffView = new Function("React", "useI18n", "parseUnifiedPatch", "DiffGapMarker", "DiffLineCode", "SOURCE_HIGHLIGHT_MAX_LINES", "FILE_CODE_STYLE", "FILE_LINE_NUMBER_STYLE", outputText)(
-    React, () => ({ t: (key) => key }), parseUnifiedPatch, "gap", "code", 1_000, {}, {},
+  const SplitDiffView = new Function("React", "memo", "useI18n", "parseUnifiedPatch", "DiffGapMarker", "DiffLineCode", "DiffView", "SOURCE_HIGHLIGHT_MAX_LINES", "FILE_CODE_STYLE", "FILE_LINE_NUMBER_STYLE", outputText)(
+    React, React.memo, () => ({ t: (key) => key }), parseUnifiedPatch, "gap", "code", () => null, 1_000, {}, {},
   );
   const patch = [
     "--- a/app.ts",

@@ -37,6 +37,8 @@ import {
   type SubagentRunInfo,
 } from "./subagents.ts";
 import type { SessionEntry, SessionInfo } from "./types.ts";
+import { refusal } from "./errors.ts";
+import { readSessionToolSelection } from "./session-tool-selection.ts";
 import type { DebugParentNotification, DebugSubagentRun } from "./debug-types.ts";
 import { buildSubagentPromptPlan } from "./subagent-prompt.ts";
 import { appendSystemPromptSources } from "./append-system-prompt.ts";
@@ -44,7 +46,7 @@ import { createSubagentSkillsBinding } from "./subagent-skills.ts";
 import { getProjectTrustStatus } from "./project-trust.ts";
 import { createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions.ts";
 import type { McpHost } from "./mcp-host.ts";
-import { createSubagentMcpPolicyExtension } from "./mcp-read-only-policy.ts";
+import { createSubagentMcpPolicyExtension, isReadOnlySelection, isWriteCapableTool } from "./mcp-read-only-policy.ts";
 import { createOmitEmptyToolsExtension } from "./omit-empty-tools.ts";
 import { createBashCommandNormalizeExtension } from "./bash-command-normalize.ts";
 import { createShellFrameCollapseExtension } from "./shell-frame-collapse.ts";
@@ -701,6 +703,7 @@ export function createSubagentController(
     try {
       const profile = resolveSubagentProfile(parent.cwd, request.profile);
       if (!profile) throw new Error(`Unknown or disabled subagent profile: ${request.profile}`);
+      refuseWriteCapableChild(request.parentContext, profile.name, () => profile.tools);
 
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
@@ -1124,6 +1127,11 @@ export function createSubagentController(
     }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
+    // Checked again after the awaits above: two parallel `resume` calls of one child both read it
+    // settled, and the second would replace the first's stored run and prompt the session twice.
+    // Nothing below awaits before dispatchRun() stores this run.
+    if (getSubagentRuns().has(request.sessionId)) throw new Error("Subagent is already running");
+    refuseWriteCapableChild(request.parentContext, existing.profile, () => wrapper.inner.getActiveToolNames());
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
     // `send()` does: an isolated child's worktree is removed when its run ends, and a run in the
     // missing folder would only let the model's tools fail (and `write` recreate it outside git).
@@ -1405,7 +1413,7 @@ export function createSubagentController(
     const wrapper = dependencies.getSession(sessionId);
     if (wrapper?.isAlive()) {
       const run = readSubagentRun(
-        wrapper.inner.sessionManager.getEntries() as unknown as SessionEntry[],
+        wrapper.inner.sessionManager.getEntries(),
         sessionId,
         wrapper.sessionFile,
       );
@@ -1415,7 +1423,7 @@ export function createSubagentController(
     const sessionPath = await dependencies.resolveSessionPath(sessionId);
     if (!sessionPath) return null;
     const manager = SessionManager.open(sessionPath);
-    const run = readSubagentRun(manager.getEntries() as unknown as SessionEntry[], sessionId, sessionPath);
+    const run = readSubagentRun(manager.getEntries(), sessionId, sessionPath);
     return run && settleOrphanedRun(run);
   }
 
@@ -1465,12 +1473,22 @@ export function createSubagentController(
     return `Subagent ${short} is not running (${run.status}). Continue it with Agent: { resume: "${short}", prompt: "<instruction>", description: "<label>" }.`;
   }
 
-  async function steer(sessionId: string, message: string): Promise<void> {
+  function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentContext"], name: string, tools: () => readonly string[]): void {
+  const selection = readSessionToolSelection(parentContext.sessionManager.getEntries());
+  if (!isReadOnlySelection(selection)) return;
+  // Looked up only under a read-only pin, so other parents never ask a reopened child for its tools.
+  const writing = tools().filter(isWriteCapableTool);
+  if (writing.length === 0) return;
+  throw new Error(`This session uses a read-only tool selection, so it cannot run the "${name}" subagent, whose tools can change files or run commands (${writing.join(", ")}). Use a read-only profile such as "explore" or "plan", or switch the session to a preset that allows changes.`);
+}
+
+
+async function steer(sessionId: string, message: string): Promise<void> {
     sessionId = await resolveSessionId(sessionId);
     const wrapper = dependencies.getSession(sessionId);
-    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw new Error(await steerRefusal(sessionId));
-    if (getSubagentRuns().get(sessionId)?.turnLimitReached) throw new Error("Subagent reached its turn limit and is stopping; resume it to continue");
-    if (!message.trim()) throw new Error("Steering message is required");
+    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal(await steerRefusal(sessionId), 409);
+    if (getSubagentRuns().get(sessionId)?.turnLimitReached) throw refusal("Subagent reached its turn limit and is stopping; resume it to continue", 409);
+    if (!message.trim()) throw refusal("Steering message is required", 400);
     await wrapper.inner.steer(message.trim());
   }
 
@@ -1559,7 +1577,7 @@ export function createSubagentController(
     const stored = getSubagentRuns().get(sessionId);
     if (stored?.run.status === "queued") {
       stored.abortRequested = true;
-      if (!stored.cancelQueued?.()) throw new Error("Subagent is no longer queued");
+      if (!stored.cancelQueued?.()) throw refusal("Subagent is no longer queued", 409);
       return;
     }
     // Still connecting its MCP servers: no run to stop yet, so the wait ends instead.
@@ -1568,7 +1586,7 @@ export function createSubagentController(
       stored.mcpWait.abort();
       return;
     }
-    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw new Error("Subagent is not running");
+    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal("Subagent is not running", 409);
     if (stored) stored.abortRequested = true;
     await wrapper.inner.abort();
   }
@@ -1593,7 +1611,7 @@ export function createSubagentController(
     const wrapper = dependencies.getSession(sessionId);
     if (!wrapper?.isAlive()) return;
     const manager = wrapper.inner.sessionManager;
-    const run = readSubagentRun(manager.getEntries() as unknown as SessionEntry[], sessionId, wrapper.sessionFile);
+    const run = readSubagentRun(manager.getEntries(), sessionId, wrapper.sessionFile);
     if (!run || (run.status !== "running" && run.status !== "queued")) return;
     const text = wrapper.inner.getLastAssistantText()?.trim();
     const stop = aborted ? undefined : lastAssistantStop(manager);

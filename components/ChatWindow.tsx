@@ -19,9 +19,8 @@ import { getTurnPart, type TurnPartCache } from "@/lib/turn-views";
 import { getTurnUsage } from "@/lib/turn-usage";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
 import { TurnFooter } from "./TurnFooter";
-import { collectDroppedItems, dropMentionText, MAX_UPLOAD_TOTAL_BYTES, splitDroppedItems, summarizeNames, uploadFiles, uploadTotalBytes, type DroppedItem } from "@/lib/file-upload-client";
-import { formatImageBytes } from "@/lib/model-image-limits";
-import { errorMessage } from "@/lib/errors";
+import type { DroppedItem } from "@/lib/file-upload-client";
+import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { AssistantNotice, MessageView } from "./MessageView";
@@ -35,6 +34,7 @@ import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
 import { createLongLivedUiFeed, type LongLivedUiFeed } from "@/lib/long-lived-ui-feed";
+import { createChatToolbarFeed, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { PluginUiCard, showsPluginUiCard } from "./PluginUiCard";
 import { useI18n } from "@/hooks/useI18n";
 import type { Locale } from "@/lib/i18n/types";
@@ -48,7 +48,6 @@ import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
-import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
@@ -100,21 +99,21 @@ interface Props {
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
-  onSystemPromptChange?: (prompt: string | null) => void;
-  onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
-  /** Registers the debug panel's read-only reader of this chat's stream and lease. */
-  onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
-  onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
+  /**
+   * The main chat's side of the page's toolbar (branches, system prompt and tools, session info
+   * and usage, the debug panel's reader); null once this chat unmounts.
+   */
+  onToolbarFeed?: (feed: ChatToolbarFeed | null) => void;
   /** The background results this transcript holds, for the rail's Notifications section. */
   onNotificationsChange?: (notifications: RailNotification[]) => void;
-  /** The main chat's long-lived custom UIs, for the right panel's tabs. */
+  /**
+   * The main chat's long-lived custom UIs (a game a command opened), for the right panel's tabs;
+   * null once this chat unmounts. A panel chat keeps its own in the floating extension panel.
+   */
   onLongLivedUiFeed?: (feed: LongLivedUiFeed | null) => void;
   onSessionStatsPanelOpen?: () => void;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
-  onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Opens the turn's own diff for one of the files its footer lists. */
   onOpenTurnChanges?: (tab: { id: string; filePath: string; diffs: SplitDiffFile[]; content?: string }) => void;
@@ -293,6 +292,10 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   );
 }
 
+let composerFocusedOnPageLoad = false;
+
+/** Whether this page has already put the caret in the main composer once (#1973). */
+
 /**
  * The family a part's calls could merge into, or null when they cannot.
  *
@@ -435,10 +438,25 @@ function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], t: (k
   return out;
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onNotificationsChange, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onOpenTurnChanges, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onNotificationsChange, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onOpenTurnChanges, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t, locale } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
+
+  // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
+  // the keys from the start (#1973). Once per page: a session opened later from the sidebar
+  // leaves focus where it was, and a new session focuses its own composer (#1313). Not on a
+  // phone or tablet, whose keyboard would cover the page, nor over focus already moved.
+  useEffect(() => {
+    if (panel || composerFocusedOnPageLoad || !chatInputRef?.current) return;
+    composerFocusedOnPageLoad = true;
+    if (isMobile || window.matchMedia?.("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      chatInputRef.current?.focus();
+    });
+  });
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
@@ -467,6 +485,24 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return position && !position.atBottom ? position : null;
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
+  // The page's toolbar reads this chat through one feed (lib/chat-toolbar-feed.ts): the session
+  // hook's reports go into it, and AppShell subscribes to it.
+  const [toolbarFeed] = useState(createChatToolbarFeed);
+  const [toolbarReports] = useState(() => ({
+    onBranchDataChange: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
+      toolbarFeed.setActions({ changeLeaf: onLeafChange });
+      toolbarFeed.set({ branchTree: tree, branchActiveLeafId: activeLeafId, branchSwitchLocked: locked });
+    },
+    onSystemPromptChange: (prompt: string | null) => toolbarFeed.set({ systemPrompt: prompt }),
+    onSystemToolsChange: (tools: ToolEntry[] | null) => toolbarFeed.set({ systemTools: tools }),
+    onSystemInfoLoaderChange: (loader: (() => Promise<void>) | null) => toolbarFeed.setActions({ loadSystemInfo: loader ?? undefined }),
+    onDebugSnapshotReaderChange: (reader: (() => DebugClientSession) | null) => toolbarFeed.setActions({ readDebugSnapshot: reader ?? undefined }),
+  }));
+  useEffect(() => {
+    if (!onToolbarFeed) return;
+    onToolbarFeed(toolbarFeed);
+    return () => onToolbarFeed(null);
+  }, [toolbarFeed, onToolbarFeed]);
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
@@ -491,12 +527,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
-    loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
+    loadContext, activeLeafId,
+    scrollUserMsgToTop, scrollToBottom, scrollToMessage, scrollToLatest,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
-    modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
-    onOpenSettings, onDebugSnapshotReaderChange, t,
+    modelsRefreshKey, chatInputRef, onSessionStatsPanelOpen, onOpenSettings, t,
+    ...toolbarReports,
     deferInitialScroll: Boolean(pendingScrollRestore),
   });
   // Only whether a reply is streaming and has content yet: the chunks themselves
@@ -623,8 +660,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const searchHistoryRef = useRef({ entryIds, historyCursor, hasEarlierMessages });
   searchHistoryRef.current = { entryIds, historyCursor, hasEarlierMessages };
   // The cursor of the older page asked for last, kept until the next cursor
-  // renders: the page lands, and loadingOlderRef clears, a moment before that
-  // render, and an observer report in between still holds this cursor.
+  // renders (loadOlderHistoryPage() in lib/chat-lazy-load.ts).
   const requestedCursorRef = useRef<string | null>(null);
   const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => {
     requestedCursorRef.current = before;
@@ -632,10 +668,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     requestedCursorRef.current = nextRequestedCursor({ before, landed: context, requestedCursor: requestedCursorRef.current });
     return context;
   }, [activeLeafId, loadContext]);
-  useEffect(() => {
-    // A reloaded history can come back to a cursor asked for before.
-    if (historyCursor !== requestedCursorRef.current) requestedCursorRef.current = null;
-  }, [historyCursor]);
 
   useLayoutEffect(() => {
     const sessionId = session?.id;
@@ -862,7 +894,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
-  // Push session stats up to AppShell for the top bar.
+  // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
     ? [
@@ -886,103 +918,37 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const sessionStatsRef = useRef(sessionStats);
   sessionStatsRef.current = sessionStats;
   useEffect(() => {
-    onSessionStatsChange?.(sessionStatsRef.current);
-  }, [statsKey, onSessionStatsChange]);
-  useEffect(() => () => { onSessionStatsChange?.(null); }, [onSessionStatsChange]);
+    toolbarFeed.set({ sessionStats: sessionStatsRef.current });
+  }, [statsKey, toolbarFeed]);
 
-  // Push the rail's notifications up: the reports this transcript already holds, the ones the
-  // server pushed as they settled (no message yet, so nothing in the transcript can name them), and
-  // the results the model took instead of receiving them — a fallback that knows nothing but the id,
-  // which the pushed row wins over: it carries the command's first line and outcome word. Compared
-  // by a key, so a reply streaming in does not hand a new array up on every chunk.
-  const delivered = settledNotificationsFromMessages(messages, entryIds);
-  const notifications = mergeRailNotifications(delivered, [...railReports, ...fetchedNotifications(messages, delivered)]);
-  const notificationsKey = notifications
-    .map((entry) => `${entry.kind}:${entry.id}:${entry.entryId ?? ""}:${entry.consumed ? entry.consumedAtMs : ""}`)
-    .join("|");
-  const notificationsRef = useRef(notifications);
-  notificationsRef.current = notifications;
-  useEffect(() => {
-    onNotificationsChange?.(notificationsRef.current);
-  }, [notificationsKey, onNotificationsChange]);
-  useEffect(() => () => { onNotificationsChange?.([]); }, [onNotificationsChange]);
-
-  // Push context usage up to AppShell as well.
+  // Context usage, for the toolbar as well.
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`
     : null;
   const contextUsageRef = useRef(contextUsage);
   contextUsageRef.current = contextUsage;
   useEffect(() => {
-    onContextUsageChange?.(contextUsageRef.current);
-  }, [ctxKey, onContextUsageChange]);
-  useEffect(() => () => { onContextUsageChange?.(null); }, [onContextUsageChange]);
+    toolbarFeed.set({ contextUsage: contextUsageRef.current });
+  }, [ctxKey, toolbarFeed]);
 
-  // Images attach to the prompt. Other files and folders go through the file
-  // explorer's upload into the working directory, never replacing a file
-  // already there, and come back as @mentions (a folder as `@folder/`). The
-  // composer's attach button takes the same path, for phones that cannot drop files.
-  const uploadDroppedItems = useCallback(async (dropped: DroppedItem[]) => {
-    const cwd = session?.cwd ?? newSessionCwd;
-    if (!cwd) {
-      addNotice({ type: "warning", message: t("chat.dropNeedsCwd") });
-      return;
-    }
-    const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
-    try {
-      const { items, empty, failed } = await collectDroppedItems(dropped);
-      if (failed.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(failed.map((item) => `${item.name}: ${item.error}`)) }) });
-      }
-      if (empty.length > 0) addNotice({ type: "warning", message: t("files.folderEmpty", { names: empty.join(", ") }) });
-      if (items.length === 0) return;
-      const total = uploadTotalBytes(items);
-      if (total > MAX_UPLOAD_TOTAL_BYTES) {
-        addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
-        return;
-      }
-      const { status, data } = await uploadFiles(cwd, items, "skip");
-      if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
-      const uploaded = data.uploaded ?? [];
-      const skipped = data.skipped ?? [];
-      const mentions = dropMentionText(items, [...uploaded, ...skipped]);
-      if (mentions) chatInputRef?.current?.insertText(mentions);
-      if (uploaded.length > 0) {
-        addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
-        onFilesUploaded?.();
-      }
-      if (skipped.length > 0) {
-        addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: names(skipped) }) });
-      }
-      const errors = data.errors ?? [];
-      if (errors.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(errors.map((failure) => `${failure.name}: ${failure.error}`)) }) });
-      }
-    } catch (uploadError) {
-      addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });
-    }
-  }, [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
+  // Images attach to the prompt; other files and folders are uploaded into the
+  // working directory and mentioned (lib/chat-drop.ts). The composer's attach
+  // button takes the same path, for phones that cannot drop files.
+  const dropTarget = useMemo<ChatDropTarget>(() => ({
+    cwd: session?.cwd ?? newSessionCwd,
+    composerRef: chatInputRef,
+    addNotice,
+    t,
+    onFilesUploaded,
+  }), [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
 
   const onDrop = useCallback((items: DroppedItem[], session?: SessionReferenceTarget, mention?: string) => {
-    // A dragged session row quotes it: it joins the composer as a chip and its
-    // token is written when the message is sent (#1716).
-    if (session) {
-      chatInputRef?.current?.addSessionReference(session);
-      return;
-    }
-    // A dragged explorer row: its @ mention, as the row's Mention button inserts it.
-    if (mention) {
-      chatInputRef?.current?.insertText(mention);
-      return;
-    }
-    const { images, uploads } = splitDroppedItems(items);
-    if (images.length > 0) chatInputRef?.current?.addImages(images);
-    if (uploads.length > 0) void uploadDroppedItems(uploads);
-  }, [chatInputRef, uploadDroppedItems]);
+    dropIntoChat(items, dropTarget, session, mention);
+  }, [dropTarget]);
 
   const onAttachFiles = useCallback((files: File[]) => {
-    onDrop(files.map((file) => ({ kind: "file", file })));
-  }, [onDrop]);
+    attachFilesToChat(files, dropTarget);
+  }, [dropTarget]);
 
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
 
@@ -1827,7 +1793,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
-              onClick={() => scrollToBottom("smooth")}
+              onClick={scrollToLatest}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12l7 7 7-7" />
@@ -1954,11 +1920,11 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
     >
       {notices.map((notice, index) => {
         const color = notice.type === "error"
-          ? "#ef4444"
+          ? "var(--danger)"
           : notice.type === "warning"
-            ? "#d97706"
+            ? "var(--warning)"
             : notice.type === "success"
-              ? "#10b981"
+              ? "var(--success)"
               : "var(--accent)";
         return (
           <div
@@ -2623,8 +2589,17 @@ function ExtensionCustomPanel({
               </svg>
             </button>
             <button
-              // A card closes as its own cancel() would; a TUI component gets Ctrl+C, as before.
-              onClick={() => card ? card.onAnswer(request.id, undefined) : onInput(request, "\x03")}
+              // A card closes as its own cancel() would. A TUI component gets Esc: pi's cancel key,
+              // the one extensions listen for (pi-system-prompt closes on Esc or q, not Ctrl+C).
+              // One that ignores it stays open, so its keys go back to it.
+              onClick={() => {
+                if (card) {
+                  card.onAnswer(request.id, undefined);
+                  return;
+                }
+                onInput(request, "\x1b");
+                inputRef.current?.focus();
+              }}
               style={{
                 padding: "5px 9px",
                 borderRadius: 6,

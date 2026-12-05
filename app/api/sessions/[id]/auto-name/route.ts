@@ -5,7 +5,7 @@ import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 import { autoNameDeclines, appendSessionNameSource, readSessionNameRecord } from "@/lib/session-name-source";
 import { invalidateSessionListCache, openSessionManager, resolveSessionPath } from "@/lib/session-reader";
 import type { SessionEntry } from "@/lib/types";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, httpErrorStatus } from "@/lib/errors";
 
 export async function POST(
   _req: Request,
@@ -57,7 +57,7 @@ export async function POST(
   } catch (error) {
     return NextResponse.json(
       { error: errorMessage(error) },
-      { status: 500 },
+      { status: httpErrorStatus(error) },
     );
   }
 }

@@ -13,6 +13,7 @@ import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
+import { imageSrc } from "@/lib/image-content";
 import { stripAnsi } from "@/lib/ansi";
 import { collapseTerminalOverwrites } from "@/lib/ansi-overwrite";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock } from "@/lib/message-display";
@@ -432,16 +433,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const imageBlocksNode = imageBlocks.length > 0 && (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {imageBlocks.map((img, i) => {
-        // lib/types.ts ImageContent uses {source:{type,data,media_type,url}}
-        // pi-ai on-disk format uses flat {data, mimeType} — handle both
-        const flat = img as unknown as { data?: string; mimeType?: string };
-        const src = img.source
-          ? img.source.type === "base64"
-            ? `data:${img.source.media_type};base64,${img.source.data}`
-            : img.source.url ?? ""
-          : flat.data
-            ? `data:${flat.mimeType};base64,${flat.data}`
-            : "";
+        const src = imageSrc(img);
         return (
           <ImagePreview key={i} src={src}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -676,7 +668,7 @@ export function AssistantNotice({ message, isStreaming, onCompact, isCompacting,
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {providerError && (
-        <div role="alert" style={{ ...alert, borderColor: "rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.07)", color: "#ef4444" }}>
+        <div role="alert" style={{ ...alert, borderColor: "rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.07)", color: "var(--danger)" }}>
           Error: {providerError}
         </div>
       )}
@@ -704,7 +696,7 @@ export function AssistantNotice({ message, isStreaming, onCompact, isCompacting,
             </button>
           )}
           {unansweredTruncation && compactError && (
-            <div style={{ marginTop: 8, color: "#ef4444", whiteSpace: "pre-wrap" }}>{compactError}</div>
+            <div style={{ marginTop: 8, color: "var(--danger)", whiteSpace: "pre-wrap" }}>{compactError}</div>
           )}
         </div>
       )}
@@ -1180,7 +1172,7 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
           style={{
             flex: 1,
             minWidth: 0,
-            color: error ? "#f87171" : "var(--text-muted)",
+            color: error ? "var(--danger)" : "var(--text-muted)",
             overflowWrap: "anywhere",
           }}
         >
@@ -1396,7 +1388,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           {shellCommand === null && (
             <span
               title={mcpLabel ? block.toolName : undefined}
-              style={{ color: isError ? "#f87171" : "#16a34a", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+              style={{ color: isError ? "var(--danger)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
             >
               {mcpLabel ? (
                 <>
@@ -1790,7 +1782,7 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
   const marker =
     cell.type === "added" ? "+" : cell.type === "removed" ? "-" : " ";
   const markerColor =
-    cell.type === "added" ? "#22c55e" : cell.type === "removed" ? "#f87171" : "var(--text-dim)";
+    cell.type === "added" ? "#22c55e" : cell.type === "removed" ? "var(--danger)" : "var(--text-dim)";
 
   return (
     <div
@@ -1861,7 +1853,7 @@ function PatchTextView({ text }: { text: string }) {
           "transparent";
         const color =
           kind === "added" ? "#22c55e" :
-          kind === "removed" ? "#f87171" :
+          kind === "removed" ? "var(--danger)" :
           kind === "hunk" ? "var(--accent)" :
           "var(--text)";
 
@@ -1976,7 +1968,7 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
       }}
     >
       {images.map((image, index) => {
-        const src = imageSource(image);
+        const src = imageSrc(image);
         if (!src) return null;
         return (
           <ImagePreview
@@ -2027,7 +2019,7 @@ function MarkdownResult({ text, isError, cwd, onOpenFile }: {
         maxHeight: 400,
         overflow: "auto",
         // A failed run's report keeps the card's error colour: the class sets the muted one.
-        color: isError ? "#f87171" : undefined,
+        color: isError ? "var(--danger)" : undefined,
       }}
     >
       <SafeMarkdownBody className="markdown-tool-result" cwd={cwd} onOpenFile={onOpenFile}>{text}</SafeMarkdownBody>
@@ -2086,7 +2078,7 @@ function PairedResult({ text, isEmpty, isError, shell, powershell }: {
             padding: "8px 10px",
             color: powershell
               ? (isEmpty ? "var(--text-dim)" : "var(--text-muted)")
-              : isError ? "#f87171" : (isEmpty ? "var(--text-dim)" : "var(--text-muted)"),
+              : isError ? "var(--danger)" : (isEmpty ? "var(--text-dim)" : "var(--text-muted)"),
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,
             overflow: "auto",
@@ -2106,7 +2098,7 @@ function PairedResult({ text, isEmpty, isError, shell, powershell }: {
           style={{
             padding: showPre ? "0 10px 8px" : "8px 10px",
             background: "var(--bg)",
-            color: "#f87171",
+            color: "var(--danger)",
             fontFamily: "var(--font-mono)",
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,
@@ -2379,7 +2371,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
               {images.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: text ? 8 : 0 }}>
                   {images.map((img, i) => {
-                    const src = imageSource(img);
+                    const src = imageSrc(img);
                     if (!src) return null;
                     return (
                       <ImagePreview key={i} src={src}>
@@ -2485,16 +2477,6 @@ function getMessageText(content: CustomMessage["content"] | UserMessage["content
 function getMessageImages(content: CustomMessage["content"] | UserMessage["content"]): ImageContent[] {
   if (typeof content === "string") return [];
   return content.filter((b): b is ImageContent => b.type === "image");
-}
-
-function imageSource(img: ImageContent): string {
-  const flat = img as unknown as { data?: string; mimeType?: string };
-  if (img.source) {
-    return img.source.type === "base64"
-      ? `data:${img.source.media_type};base64,${img.source.data}`
-      : img.source.url ?? "";
-  }
-  return flat.data ? `data:${flat.mimeType};base64,${flat.data}` : "";
 }
 
 function safeJson(value: unknown): string {

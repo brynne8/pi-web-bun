@@ -1,5 +1,6 @@
 import fs from "fs";
 import { TEXT_PREVIEW_MAX_BYTES } from "./file-types.ts";
+import { textEditInfo, type TextEditInfo } from "./text-edit.ts";
 
 export interface TextPreviewChunk {
   content: string;
@@ -13,6 +14,9 @@ export interface TextPreviewChunk {
   size?: number;
   // No text preview: the viewer offers the download instead of decoded bytes.
   binary: boolean;
+  // Only on a first chunk shown as text: whether the viewer may edit the file
+  // (ADR 0009), which needs it whole. The route adds its own access check.
+  edit?: TextEditInfo;
 }
 
 // Git's own test (buffer_is_binary): a NUL byte among the first 8000 bytes.
@@ -85,6 +89,10 @@ export function readTextPreviewChunk(
     }
   }
   const nextOffset = offset + end;
+  const truncated = nextOffset < fileSize;
+  const edit: TextEditInfo | undefined = offset !== 0 ? undefined
+    : truncated ? { editable: false, reason: "size" }
+    : textEditInfo(buffer.subarray(0, end));
 
   return {
     content: utf16
@@ -94,6 +102,7 @@ export function readTextPreviewChunk(
     truncated: !atEof && nextOffset < fileSize,
     size: atEof ? nextOffset : fileSize,
     binary: false,
+    ...(edit ? { edit } : {}),
   };
 }
 

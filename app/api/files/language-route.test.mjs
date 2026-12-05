@@ -21,9 +21,10 @@ const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
 const { textPreviewExtensions } = await jiti.import("../../../lib/file-types.ts");
 allowFileRoot(root);
 
-// The map lives in lib/file-types.ts, not beside the route: the read panel
-// works a slice's language out in the browser without the file ever being read.
-const textExtensions = textPreviewExtensions();
+const { EXT_TO_LANGUAGE: extensionMap } = await jiti.import("../../../lib/file-languages.ts");
+// PDF and Word files are streamed by ?type=read, never shown as source.
+const textExtensions = Object.keys(extensionMap)
+  .filter((ext) => ext !== "pdf" && ext !== "docx");
 assert.ok(textExtensions.includes("ts") && textExtensions.every(Boolean), "EXT_TO_LANGUAGE keys not read");
 
 async function languageOf(name) {

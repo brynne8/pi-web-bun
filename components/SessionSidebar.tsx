@@ -364,7 +364,7 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   /** A row of the file tree or the changed list, opened at the pointer by a right-click. */
   | { kind: "file"; target: FileRowTarget; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askRevert?: boolean; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
@@ -2562,16 +2562,25 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
     const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now()).length;
-    setMenu({ kind: "group", project, olderCount, anchor: buttonAnchor(opener, "end"), opener });
+    const allCount = familiesToArchive(treeSelectionInput, project.key, "all", Date.now()).length;
+    setMenu({ kind: "group", project, olderCount, allCount, anchor: buttonAnchor(opener, "end"), opener });
   }, [treeSelectionInput]);
 
-  const archiveOlderSessions = useCallback((project: SidebarProject) => {
-    const ids = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now());
+  const archiveProjectSessions = useCallback((project: SidebarProject, olderThanMs: number | "all") => {
+    const ids = familiesToArchive(treeSelectionInput, project.key, olderThanMs, Date.now());
     archiveFamilies(ids.flatMap((id) => {
       const family = familyByRootId.get(id);
       return family ? [family] : [];
     }));
   }, [archiveFamilies, familyByRootId, treeSelectionInput]);
+
+  const archiveOlderSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, ARCHIVE_OLDER_THAN_MS);
+  }, [archiveProjectSessions]);
+
+  const archiveAllSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, "all");
+  }, [archiveProjectSessions]);
 
   // A project's "Delete all sessions…" (and the archive's deletes): the menu
   // turns into its question, focus on Cancel (the sheet's on a phone), so
@@ -2855,7 +2864,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     };
   });
 
-  const groupMenuItems = (project: SidebarProject, olderCount: number): SidebarMenuItem[] => {
+  const groupMenuItems = (project: SidebarProject, olderCount: number, allCount: number): SidebarMenuItem[] => {
     const archivedCount = archiveIndex.countByProject.get(project.key) ?? 0;
     const deletable = familiesToDelete(treeSelectionInput, project.key);
     // Within the project's band; disabled at its edges.
@@ -2953,6 +2962,14 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         icon: <ArchiveIcon />,
         disabled: olderCount === 0,
         onSelect: () => archiveOlderSessions(project),
+      },
+      {
+        type: "item",
+        id: "archive-all",
+        label: t("sidebar.archiveAllSessions", { count: allCount }),
+        icon: <ArchiveIcon />,
+        disabled: allCount === 0,
+        onSelect: () => archiveAllSessions(project),
       },
       {
         type: "item",
@@ -3300,7 +3317,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const project = projectByKey.get(menu.project.key) ?? menu.project;
     menuTitle = project.name;
     menuLabel = t("sidebar.projectActions", { name: project.name });
-    menuItems = groupMenuItems(project, menu.olderCount);
+    menuItems = groupMenuItems(project, menu.olderCount, menu.allCount);
     if (menu.askDelete) menuBody = projectDeleteBody(project);
     menuWidth = 264;
   } else if (menu?.kind === "file") {

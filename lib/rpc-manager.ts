@@ -1,3 +1,4 @@
+import { refusal } from "./errors.ts";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { createAgentSessionFromServices, createAgentSessionServices, createEventBus, getAgentDir, initTheme, SessionManager, SettingsManager, Theme, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
@@ -115,10 +116,7 @@ import { isThinkingLevel } from "./thinking-levels.ts";
 // Types
 // ============================================================================
 
-export interface AgentEvent {
-  type: string;
-  [key: string]: unknown;
-}
+export type AgentEvent = import("./agent-events.ts").ServerAgentEvent | import("./agent-events.ts").PiWebAgentEvent;
 
 type EventListener = (event: AgentEvent) => void;
 
@@ -896,8 +894,8 @@ export class AgentSessionWrapper {
    * `notices.*` settings (#1265), as `transcriptNotices` beside the message.
    * The message itself is left alone: pi writes that object to the file.
    */
-  private withTranscriptNotices(event: AgentEvent): AgentEvent {
-    const message = event.message as { role?: unknown } | undefined;
+  private withTranscriptNotices(event: AgentEvent): any {
+    const message = (event as { message?: { role?: unknown } }).message;
     if (this.listeners.size === 0 || message?.role !== "assistant") return event;
     try {
       const manager = this.inner.sessionManager;
@@ -934,7 +932,7 @@ export class AgentSessionWrapper {
       }
       return;
     }
-    const toolCallId = event.toolCallId;
+    const toolCallId = (event as { toolCallId?: string }).toolCallId;
     if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return;
     if (event.type === "tool_execution_start") {
       this.activeToolEvents.set(toolCallId, { start: event, startedAt: performance.now() });
@@ -981,7 +979,7 @@ export class AgentSessionWrapper {
   }
 
   /** The end of a run of this session's, marked when its subagents keep the task going: no chime yet. */
-  private withSubagentsActive(event: AgentEvent): AgentEvent {
+  private withSubagentsActive<E extends AgentEvent>(event: E): E & { subagentsActive?: true } {
     return hasUnsettledSubagentRun(this.sessionId) ? { ...event, subagentsActive: true } : event;
   }
 
@@ -1482,7 +1480,7 @@ export class AgentSessionWrapper {
   /** A copy of a side chat would be read as one, or show its parent's history as a new session. */
   private refuseForkOfSideChat(): void {
     if (hasSideMetadata(this.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("A side chat cannot be forked");
+      throw refusal("A side chat cannot be forked", 409);
     }
   }
 
@@ -1494,6 +1492,18 @@ export class AgentSessionWrapper {
       console.warn(`[pi-web] session ${this.sessionId}: ${message}`);
       this.notifyIssue({ type: "error", message });
       return;
+    }
+    // An extension's first-run hint is shown by pi's TUI as the session opens, before a page
+    // subscribes here, so keep it with the other startup notices.
+    if (
+      event.type === "extension_ui_request"
+      && event.method === "notify"
+      && this.startupNotices
+      && !this.extensionsBound
+      && this.startupNotices.length < STARTUP_NOTICE_LIMIT
+      && !this.startupNotices.includes(event)
+    ) {
+      this.startupNotices.push(event);
     }
     if (
       event.type === "extension_ui_request"
@@ -1603,7 +1613,7 @@ export class AgentSessionWrapper {
     // page's live elapsed time on its card counts from the start it saw, which a reload missed.
     const now = performance.now();
     for (const { start, startedAt, update } of this.activeToolEvents.values()) {
-      listener({ ...start, elapsedMs: Math.max(0, Math.round(now - startedAt)) });
+      listener({ ...start, elapsedMs: Math.max(0, Math.round(now - startedAt)) } as AgentEvent);
       if (update) listener(update);
     }
     for (const event of this.completedToolEvents.values()) listener(event);
@@ -1634,7 +1644,7 @@ export class AgentSessionWrapper {
     replacement: "fork" | "clone",
     operation: () => Promise<T>,
   ): Promise<T> {
-    if (this.sessionReplacement) throw new Error("Session is already being copied");
+    if (this.sessionReplacement) throw refusal("Session is already being copied", 409);
     this.sessionReplacement = replacement;
     try {
       return await operation();
@@ -1708,10 +1718,10 @@ export class AgentSessionWrapper {
     }
     const allowedDuringReplacement = COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
     if (this.sessionReplacement && !allowedDuringReplacement) {
-      throw new Error("Session is being copied to a new session");
+      throw refusal("Session is being copied to a new session", 409);
     }
     if (SESSION_REPLACEMENT_COMMAND_TYPES.has(type) && this.activeMutatingCommands > 0) {
-      throw new Error(`Cannot ${type} while another session command is running`);
+      throw refusal(`Cannot ${type} while another session command is running`, 409);
     }
 
     const tracksMutation = !allowedDuringReplacement;
@@ -1732,12 +1742,12 @@ export class AgentSessionWrapper {
       if (this.shouldWaitForExtensions(type)) await this.waitForExtensionsBound();
       else if (type === "get_state") await this.waitForStateRead();
       if (this.sessionReplacement && !allowedDuringReplacement) {
-        throw new Error("Session is being copied to a new session");
+        throw refusal("Session is being copied to a new session", 409);
       }
 
       if (type === "prompt" || type === "steer" || type === "follow_up") {
         const imageError = validateAgentImages(command.images);
-        if (imageError) throw new Error(imageError);
+        if (imageError) throw refusal(imageError, 400);
       }
       // A session whose folder was deleted outside pi-web stays readable, but a
       // run there would reach the model only for its tools to fail (and `write`
@@ -1877,7 +1887,7 @@ export class AgentSessionWrapper {
                 // returns it to the composer.
                 if (!controller.signal.aborted) return;
                 finishPrompt();
-                throw new Error(MCP_WAIT_STOPPED_MESSAGE);
+                throw refusal(MCP_WAIT_STOPPED_MESSAGE, 409);
               });
             const wait = { controller, done: waited.then(() => undefined, () => undefined) };
             this.mcpPromptWait = wait;
@@ -2108,7 +2118,7 @@ export class AgentSessionWrapper {
         if (!model) {
           throw this.chatOnly && findDeferredModel(this.inner.modelRuntime as ModelRuntime, provider, modelId)
             ? chatOnlyExtensionModelError(provider, modelId)
-            : new Error(`Model not found: ${provider}/${modelId}`);
+            : refusal(`Model not found: ${provider}/${modelId}`, 400);
         }
         const previous = this.inner.model;
         // Reselecting an unchanged model writes nothing.
@@ -2125,7 +2135,7 @@ export class AgentSessionWrapper {
 
       case "fork": {
         if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
+          throw refusal("Cannot fork while a shell command is running", 409);
         }
         this.refuseForkOfSideChat();
         const entryId = command.entryId as string;
@@ -2137,7 +2147,7 @@ export class AgentSessionWrapper {
           return { cancelled: true };
         }
         if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
+          throw refusal("Cannot fork while a shell command is running", 409);
         }
         // Forking copies finished entries from disk into a new file and never
         // touches this AgentSession, so a running source keeps its run. Only an
@@ -2151,7 +2161,7 @@ export class AgentSessionWrapper {
           if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
 
           const entry = sessionManager.getEntry(entryId);
-          if (!entry) throw new Error("Invalid entry ID for forking");
+          if (!entry) throw refusal("Invalid entry ID for forking", 400);
 
           const sessionDir = sessionManager.getSessionDir();
           let newSessionFile: string;
@@ -2165,7 +2175,7 @@ export class AgentSessionWrapper {
             newSessionFile = forkedManager.getSessionFile() as string;
           } else {
             // Fork after some history: copy path up to (but not including) the fork point
-            if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+            if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
             forkedManager = SessionManager.open(currentSessionFile, sessionDir);
             const forkedPath = forkedManager.createBranchedSession(entry.parentId);
             if (!forkedPath) throw new Error("Failed to create forked session");
@@ -2188,7 +2198,7 @@ export class AgentSessionWrapper {
 
       case "fork_branch": {
         if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
+          throw refusal("Cannot fork while a shell command is running", 409);
         }
         this.refuseForkOfSideChat();
         const entryId = command.entryId as string;
@@ -2196,8 +2206,8 @@ export class AgentSessionWrapper {
         const currentSessionFile = this.inner.sessionFile;
         if (!sessionManager.isPersisted()) return { cancelled: true };
         if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-        if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
-        if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+        if (!sessionManager.getEntry(entryId)) throw refusal("Invalid entry ID for forking", 400);
+        if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
 
         const sessionDir = sessionManager.getSessionDir();
         const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
@@ -2212,7 +2222,7 @@ export class AgentSessionWrapper {
 
       case "clone": {
         if (this.isSessionRunningForReplacement()) {
-          throw new Error("Cannot clone while the session is running");
+          throw refusal("Cannot clone while the session is running", 409);
         }
         this.refuseForkOfSideChat();
         const sessionManager = this.inner.sessionManager;
@@ -2230,7 +2240,7 @@ export class AgentSessionWrapper {
         // from the one above, which it reports as an empty or unsaved session.
         if (await this.forkCancelledByExtension(leafId, "at")) return { cancelled: true, byExtension: true };
         if (this.isSessionRunningForReplacement()) {
-          throw new Error("Cannot clone while the session is running");
+          throw refusal("Cannot clone while the session is running", 409);
         }
 
         return await this.withSessionReplacement("clone", async () => {
@@ -2249,7 +2259,7 @@ export class AgentSessionWrapper {
 
       case "navigate_tree": {
         if (this.shellRunning) {
-          throw new Error("Cannot navigate while a shell command is running");
+          throw refusal("Cannot navigate while a shell command is running", 409);
         }
         // pi's navigateTree() asks `session_before_tree` handlers first: an earlier Stop
         // must not close their dialog before it shows. A Stop while it waits still lets the
@@ -2286,7 +2296,7 @@ export class AgentSessionWrapper {
 
       case "set_session_name": {
         const name = (command.name as string | undefined)?.trim();
-        if (!name) throw new Error("Session name cannot be empty");
+        if (!name) throw refusal("Session name cannot be empty", 400);
         this.inner.setSessionName(name);
         appendSessionNameSource(this.inner.sessionManager, name, "user");
         invalidateSessionListCache();
@@ -2358,7 +2368,7 @@ export class AgentSessionWrapper {
         const name = command.name;
         const prefix = command.prefix;
         if (typeof name !== "string" || typeof prefix !== "string") {
-          throw new Error("name and prefix must be strings");
+          throw refusal("name and prefix must be strings", 400);
         }
         const registered = this.inner.extensionRunner.getCommand(name);
         const getCompletions = registered?.getArgumentCompletions;
@@ -2404,7 +2414,7 @@ export class AgentSessionWrapper {
         // A reload invalidates the extension ctx the running turn still holds,
         // and the turn dies at its next extension hook (#1172). pi refuses too.
         if (this.isSessionRunningForReplacement()) {
-          throw new Error("Wait for the current response to finish before reloading.");
+          throw refusal("Wait for the current response to finish before reloading.", 409);
         }
         this.renewExtensionUiStop();
         const activeToolNames = this.inner.getActiveToolNames();
@@ -2463,7 +2473,7 @@ export class AgentSessionWrapper {
         // A prompt on its way to a run (arrived, admitted, not streaming yet), or a
         // compaction, still refuses it.
         if ((this.pendingPromptCount + this.arrivingPromptCount > 0 && !this.inner.isStreaming) || this.inner.isCompacting || this.shellRunning) {
-          throw new Error("Cannot run a shell command while the session is busy");
+          throw refusal("Cannot run a shell command while the session is busy", 409);
         }
         const bashCommand = command.command as string;
         const excludeFromContext = command.excludeFromContext === true;
@@ -2519,7 +2529,7 @@ export class AgentSessionWrapper {
       }
 
         default:
-          throw new Error(`Unsupported command: ${type}`);
+          throw refusal(`Unsupported command: ${type}`, 400);
       }
     } finally {
       promptCounted();
@@ -3821,7 +3831,7 @@ export async function setRpcSessionTools(
   const existing = getRpcSession(sessionId);
 
   if (!existing?.isAlive()) {
-    if (!sessionFile) throw new Error("Session not found");
+    if (!sessionFile) throw refusal("Session not found", 404);
     // A wrapper still closing, or a start already under way, owns the file: wait for it and
     // apply the selection to whatever it left, or a start that opened the file first would
     // come up without the selection while this call reported success.
@@ -3833,14 +3843,14 @@ export async function setRpcSessionTools(
     if (!existsSync(sessionFile)) {
       invalidateSessionPathCache(sessionId);
       invalidateSessionListCache();
-      throw Object.assign(new Error("Session not found"), { status: 404 });
+      throw refusal("Session not found", 404);
     }
     const manager = SessionManager.open(sessionFile, undefined);
-    if (readSubagentSessionResources(manager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("Subagent tool selection is fixed by its profile");
+    if (readSubagentSessionResources(manager.getEntries())) {
+      throw refusal("Subagent tool selection is fixed by its profile", 409);
     }
     if (hasSideMetadata(manager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("A side chat never has tools");
+      throw refusal("A side chat never has tools", 409);
     }
     if (toolNames === undefined) appendClearedSessionToolSelection(manager);
     else appendSessionToolSelection(manager, toolNames);
@@ -3849,12 +3859,12 @@ export async function setRpcSessionTools(
     return { session: started.session, sessionId: started.realSessionId, recreated: false };
   }
 
-  if (existing.isRunning()) throw new Error("Cannot change tools while the session is running");
-  if (readSubagentSessionResources(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-    throw new Error("Subagent tool selection is fixed by its profile");
+  if (existing.isRunning()) throw refusal("Cannot change tools while the session is running", 409);
+  if (readSubagentSessionResources(existing.inner.sessionManager.getEntries())) {
+    throw refusal("Subagent tool selection is fixed by its profile", 409);
   }
   if (hasSideMetadata(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-    throw new Error("A side chat never has tools");
+    throw refusal("A side chat never has tools", 409);
   }
 
   const hasCurrentResourcePolicy = typeof existing.isChatOnly === "function"
@@ -3900,7 +3910,8 @@ export async function setRpcSessionTools(
 }
 
 function runtimeMessageText(entry: SessionMessageEntry): string {
-  if (entry.message.role === "bashExecution") return "";
+  // A `!` command and the summaries pi keeps as entries of their own carry no message text.
+  if (!("content" in entry.message)) return "";
   const content = entry.message.content;
   if (typeof content === "string") return content;
   return content
@@ -3949,9 +3960,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
     const manager = session.inner?.sessionManager;
     if (!manager) continue;
     const header = manager.getHeader();
-    const entries = manager.getEntries() as unknown as Array<
-      { type: string; timestamp: string } | SessionMessageEntry
-    >;
+    const entries = manager.getEntries();
     const messages = entries.filter((entry): entry is SessionMessageEntry => entry.type === "message");
     const firstUserMessage = messages.find((entry) => entry.message.role === "user");
     const sessionFile = manager.getSessionFile() ?? session.sessionFile;
@@ -4175,6 +4184,13 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
   return [...ids];
 }
 
+/** The model runtime of a subagent child's parent, while the parent's session is open here. */
+function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
+  const parentId = readSubagentParentSessionId(entries);
+  const parent = parentId ? getRegistry().get(parentId) : undefined;
+  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
+}
+
 /**
  * Get or create an AgentSession for the given session.
  * For new sessions (sessionFile === ""), pi generates its own id.
@@ -4182,12 +4198,6 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
  * thinking pin, and SDK scopedModels share one settings snapshot.
  * Pass options.toolNames to pre-configure active tools (empty = all disabled).
  */
-/** The model runtime of a subagent child's parent, while the parent's session is open here. */
-function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
-  const parentId = readSubagentParentSessionId(entries);
-  const parent = parentId ? getRegistry().get(parentId) : undefined;
-  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
-}
 
 export async function startRpcSession(
   sessionId: string,
@@ -4225,7 +4235,7 @@ export async function startRpcSession(
     if (!existsSync(sessionFile)) {
       invalidateSessionPathCache(sessionId);
       invalidateSessionListCache();
-      throw Object.assign(new Error("Session not found"), { status: 404 });
+      throw refusal("Session not found", 404);
     }
     sessionManager = SessionManager.open(sessionFile, undefined);
   } else {
@@ -4233,7 +4243,7 @@ export async function startRpcSession(
     sessionManager = SessionManager.create(cwd, undefined);
   }
   const sessionCwd = sessionManager.getCwd();
-  const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
+  const sessionEntries = sessionManager.getEntries();
   const hasPersistedSubagentSnapshot = sessionFile && hasSubagentResourceSnapshot(sessionEntries);
   const subagentResources = sessionFile
     ? readSubagentSessionResources(sessionEntries)
@@ -4475,7 +4485,7 @@ export async function startRpcSession(
     // System messages carry the prompt and tool loadout, not a conversation.
     const hasExistingMessages = branch.some((entry) => entry.type === "message" && entry.message.role !== "system");
     const savedModel = hasExistingMessages
-      ? getLatestModelChange(branch as unknown as SessionEntry[])
+      ? getLatestModelChange(branch)
       : null;
     const restoredModel = savedModel
       ? services.modelRuntime.getModel(savedModel.provider, savedModel.modelId)
