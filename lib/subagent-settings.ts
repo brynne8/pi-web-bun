@@ -84,6 +84,20 @@ export function readSubagentSettings(
 }
 
 /**
+ * The concurrency limit alone, for a reader that must not fail on a damaged file: a prompt
+ * states the limit, and an unreadable settings file falls back to the default.
+ */
+export function readSubagentMaxConcurrent(
+  settingsPath = getSubagentSettingsPath(),
+): number {
+  try {
+    return readSubagentSettings(settingsPath).maxConcurrent;
+  } catch {
+    return DEFAULT_SUBAGENT_MAX_CONCURRENT;
+  }
+}
+
+/**
  * Lowercased names of the built-in profiles switched off.
  *
  * Damaged settings fail *open* here, unlike `isBuiltInSubagentsEnabled`: an

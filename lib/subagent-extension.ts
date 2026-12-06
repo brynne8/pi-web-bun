@@ -10,6 +10,7 @@ import {
   SUBAGENT_NOTIFICATION_CUSTOM_TYPE,
   SUBAGENT_NOTIFICATION_PREFIX,
 } from "./subagent-notification.ts";
+import { DEFAULT_SUBAGENT_MAX_CONCURRENT } from "./subagent-settings.ts";
 import {
   SUBAGENT_CONTROL_TOOL_NAMES,
   type SubagentListEntry,
@@ -153,8 +154,20 @@ const DELEGATION_RULES = [
   "Do not duplicate work already delegated.",
 ];
 
-/** The policy block, with the enabled subagents the model can choose from (`[]` lists none). */
-export function subagentDelegationBlock(profiles: readonly SubagentProfile[]): string {
+/** How many runs the session's queue lets through at once, stated beside the rule that splits work. */
+function delegationConcurrencyRule(maxConcurrent: number): string {
+  const runs = maxConcurrent === 1 ? "subagent run" : "subagent runs";
+  return `At most ${maxConcurrent} ${runs} at a time in this session; a call beyond that waits in the queue and starts when one finishes.`;
+}
+
+/**
+ * The policy block, with the enabled subagents the model can choose from (`[]` lists none) and
+ * the session's concurrency limit.
+ */
+export function subagentDelegationBlock(
+  profiles: readonly SubagentProfile[],
+  maxConcurrent: number = DEFAULT_SUBAGENT_MAX_CONCURRENT,
+): string {
   const available = profiles.filter((profile) => profile.enabled);
   const named = new Set(available.map((profile) => profile.name));
   const rules = [DELEGATION_INTRO, ...DELEGATION_BRIEF_RULES];
@@ -164,6 +177,7 @@ export function subagentDelegationBlock(profiles: readonly SubagentProfile[]): s
   if (named.has("plan")) {
     rules.push("Use `plan` for a large, complex task whose steps need thought before work starts. Never use it for a change a few steps already describe, however many files it touches. Never set `run_in_background` for it, and never run it alongside the work it plans.");
   }
+  rules.push(delegationConcurrencyRule(maxConcurrent));
   rules.push(...DELEGATION_RULES);
   const others = available.filter((profile) => profile.name !== "explore" && profile.name !== "plan");
   if (others.length > 0) {
@@ -181,8 +195,12 @@ export const SUBAGENT_DELEGATION_BLOCK = subagentDelegationBlock([]);
  * order; only an extension composing from `systemPromptOptions` rather than reading
  * `event.systemPrompt` drops it.
  */
-export function withSubagentDelegationPrompt(prompt: string, profiles: readonly SubagentProfile[] = []): string {
-  return `${prompt}\n\n${subagentDelegationBlock(profiles)}`;
+export function withSubagentDelegationPrompt(
+  prompt: string,
+  profiles: readonly SubagentProfile[] = [],
+  maxConcurrent: number = DEFAULT_SUBAGENT_MAX_CONCURRENT,
+): string {
+  return `${prompt}\n\n${subagentDelegationBlock(profiles, maxConcurrent)}`;
 }
 
 export interface SubagentToolDetails {
@@ -517,6 +535,7 @@ export function createSubagentExtension(
   runtime: SubagentExtensionRuntime,
   getProfiles: SubagentProfileProvider,
   isEnabled: SubagentEnabledProvider = () => true,
+  getMaxConcurrent: () => number = () => DEFAULT_SUBAGENT_MAX_CONCURRENT,
 ): InlineExtension {
   return {
     name: HOST_SUBAGENT_EXTENSION_NAME,
@@ -736,7 +755,7 @@ export function createSubagentExtension(
       // The delegation policy and the profiles it can pick ride on every run's prompt; see
       // subagentDelegationBlock().
       pi.on?.("before_agent_start", (event) => {
-        return { systemPrompt: withSubagentDelegationPrompt(event.systemPrompt, profiles) };
+        return { systemPrompt: withSubagentDelegationPrompt(event.systemPrompt, profiles, getMaxConcurrent()) };
       });
     },
   };

@@ -75,7 +75,7 @@ import {
 import { hasSideMetadata, hasSideNoToolsNotice, readSideRelation, SIDE_NO_TOOLS_TEXT } from "./side-session.ts";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family.ts";
 import { createSubagentController, getLiveSubagentStatus, hasUnsettledSubagentRun, type DirectSubagentPromptRun } from "./subagent-runtime.ts";
-import { isBuiltInSubagentsEnabled } from "./subagent-settings.ts";
+import { isBuiltInSubagentsEnabled, readSubagentMaxConcurrent } from "./subagent-settings.ts";
 import { isBgTasksEnabled } from "./bg-tasks-settings.ts";
 import { createBgTaskNotifier, hasLiveBgTasks, killBgTasksForSession } from "./bash-bg-tasks.ts";
 import { resolveShellTools } from "./powershell-settings.ts";
@@ -4434,6 +4434,7 @@ export async function startRpcSession(
                 SUBAGENT_CONTROLLER.extensionRuntime,
                 () => listSubagentProfiles(sessionCwd),
                 isBuiltInSubagentsEnabled,
+                readSubagentMaxConcurrent,
               ),
               createGetResultExtension({
                 withdraw: (sessionId, kind, id) => SETTLED_REPORT_SINK.withdraw(sessionId, kind, id),
