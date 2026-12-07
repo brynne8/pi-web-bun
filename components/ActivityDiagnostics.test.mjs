@@ -721,7 +721,12 @@ test("the panel keeps to the theme and to Safari 16.2: tokens, the three state c
   // The host owns the scroll, the padding, the background and the heading: the read-out takes
   // none of them, so a section of the rail and a wide read-out are drawn by the same rules.
   assert.match(css, /\.debug-panel \{\s*--dbg-ok: var\(--act-ok, #16a34a\);\s*--dbg-warn: var\(--act-warn, #d97706\);\s*--dbg-err: var\(--act-err, #ef4444\);\s*container-type: inline-size;\s*container-name: debug-panel;\s*display: flex;\s*min-width: 0;\s*flex-direction: column;\s*gap: 10px;/);
-  assert.doesNotMatch(css, /max-height|box-shadow: 0 |overflow: auto|position: fixed|is-embedded|debug-panel-header|debug-panel-copy/);
+  // app/debug-panel.css draws the standalone Debug panel's .debug-panel as a white slab with a
+  // drop shadow and an 80dvh clamp. The rail undoes it in one block of its own, which names those
+  // properties, so the read-out's own rules are checked without it.
+  const undo = /\.activity-panel \.debug-panel \{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(undo, /max-height: none;\s*padding: 0;\s*border: 0;\s*border-radius: 0;\s*background: transparent;\s*box-shadow: none;/, "the rail undoes the debug panel's slab");
+  assert.doesNotMatch(css.replace(undo, ""), /max-height|box-shadow: 0 |overflow: auto|position: fixed|is-embedded|debug-panel-header|debug-panel-copy/);
   assert.match(css, /@container debug-panel \(max-width: 520px\)/);
   // A rail tab has no Escape: it closes like every other tab. Nothing keeps a session alive.
   assert.doesNotMatch(panelSource, /addEventListener\("keydown"/);
