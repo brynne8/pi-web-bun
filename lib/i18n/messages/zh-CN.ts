@@ -539,6 +539,7 @@ export const zhCNLocale: LocalePlugin = {
     "bgTasks.empty": "没有后台 bash 任务。",
     "bgTasks.unnamed": "（无命令）",
     "bgTasks.session": "会话 {id}",
+    "bgTasks.sessionLabel": "会话",
     "bgTasks.elapsed": "已运行 {duration}",
     "bgTasks.idle": "已 {duration} 无输出",
     "bgTasks.finished": "已完成",

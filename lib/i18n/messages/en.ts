@@ -1895,6 +1895,7 @@ export const enMessages = {
   "bgTasks.empty": "No background bash tasks.",
   "bgTasks.unnamed": "(no command)",
   "bgTasks.session": "session {id}",
+  "bgTasks.sessionLabel": "Session",
   "bgTasks.elapsed": "ran {duration}",
   "bgTasks.idle": "no output for {duration}",
   "bgTasks.finished": "finished",

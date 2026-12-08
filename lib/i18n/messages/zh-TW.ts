@@ -539,6 +539,7 @@ export const zhTWLocale: LocalePlugin = {
     "bgTasks.empty": "沒有背景 bash 任務。",
     "bgTasks.unnamed": "（無命令）",
     "bgTasks.session": "工作階段 {id}",
+    "bgTasks.sessionLabel": "工作階段",
     "bgTasks.elapsed": "已執行 {duration}",
     "bgTasks.idle": "已 {duration} 無輸出",
     "bgTasks.finished": "已完成",
