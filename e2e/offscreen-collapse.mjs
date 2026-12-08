@@ -80,12 +80,11 @@ export async function checkOffscreenCollapse(page, url) {
       return { supported: true, opened: false, expanded: expandedIds(), cards: cards.length };
     }
     // Park from the measured layout, so each state a fold answers for is present
-    // by construction rather than by luck: the card a few pixels below the top
-    // edge is the hard case of the rule that a card the reader can still see keeps
-    // its state, the cards above it are the fold's subjects, and the cards below
-    // are the ones the fold must not touch. A view that is not held exactly still
-    // moves by whatever a fold above left uncorrected, and three cards' worth of
-    // height is something to see.
+    // by construction rather than by luck: one card left poking a sliver above the
+    // top edge is the hard case of the rule that a card the reader can still see
+    // keeps its state; the three cards above it are the fold's subjects, the height
+    // a view that is not held exactly still moves by; and the cards below are the
+    // ones the fold must not touch.
     const sliver = 12;
     const subject = cards[3];
     const edge = scroller.getBoundingClientRect();
