@@ -26,6 +26,7 @@ import { checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkFoldingRowsLeavesTheViewStill } from "./offscreen-rows.mjs";
+import { checkOffscreenCollapse } from "./offscreen-collapse.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
@@ -269,6 +270,23 @@ try {
     message("answer2", "write-result", "assistant", "E2E turn changes second answer"),
   ]);
   writeFileSync(turnWriteFile, "E2E written head\nE2E written tail\na line no turn here wrote\n");
+  // Eight bash calls with tall results in one turn: every card of the process
+  // details folds away once it leaves the screen (e2e/offscreen-collapse.mjs).
+  const COLLAPSE = "e2e-offscreen-collapse-session";
+  const collapseEntries = [message("root", null, "user", "E2E offscreen collapse")];
+  for (let i = 0; i < 8; i++) {
+    collapseEntries.push(message(`call${i}`, collapseEntries.at(-1).id, "assistant", [
+      { type: "toolCall", id: `c${i}`, name: "bash", arguments: { command: `echo step${i}` } },
+    ]));
+    const result = message(`result${i}`, `call${i}`, "toolResult", [{
+      type: "text",
+      text: Array.from({ length: 40 }, (_, line) => `step${i} output line ${line}`).join("\n"),
+    }]);
+    Object.assign(result.message, { toolCallId: `c${i}`, toolName: "bash", isError: false });
+    collapseEntries.push(result);
+  }
+  collapseEntries.push(message("answer", "result7", "assistant", "E2E offscreen collapse answer"));
+  writeSession(COLLAPSE, collapseEntries);
 
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
@@ -328,7 +346,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, TURN_CHANGES, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -446,6 +464,9 @@ try {
     // scrolls (hooks/useSkipOffscreenRows.ts).
     await checkFoldingRowsLeavesTheViewStill(page);
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
+    // A card the reader opened is folded once it leaves the screen; folding it must
+    // not move the row they are on (hooks/useOffscreenCollapse.ts).
+    await checkOffscreenCollapse(page, `${base}/?session=${COLLAPSE}`);
 
     await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
     await page.getByText("Active branch answer", { exact: true }).waitFor();

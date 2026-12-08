@@ -12,6 +12,7 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useOffscreenCollapse } from "@/hooks/useOffscreenCollapse";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { imageSrc } from "@/lib/image-content";
 import { stripAnsi } from "@/lib/ansi";
@@ -26,7 +27,7 @@ import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatc
 import { isApplyPatchToolName, isEditToolName, isPowerShellToolName, isShellToolName } from "@/lib/tool-names";
 import { readSnapshotOfCall, type ReadSnapshot } from "@/lib/read-snapshot";
 import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
-import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
+import { isThinkingExpandedByDefault, isThinkingFolded, setThinkingFolded, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
 import { resolveThinkingVisibleText, type ThinkingFlushCheckpoint } from "@/lib/thinking-flush";
 import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
@@ -1059,7 +1060,19 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
   blockIndex: number;
 }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(isThinkingExpandedByDefault);
+  // A block the fold has already put away opens folded again: the preference is how it starts.
+  const foldKey = `${sessionId ?? ""}:${entryId ?? ""}:${blockIndex}`;
+  const [expanded, setExpanded] = useState(() => isThinkingExpandedByDefault() && !isThinkingFolded(foldKey));
+  const toggle = () => {
+    // A block the reader opens is theirs until it leaves the screen again.
+    setThinkingFolded(foldKey, false);
+    setExpanded(!expanded);
+  };
+  const fold = useCallback(() => {
+    setThinkingFolded(foldKey, true);
+    setExpanded(false);
+  }, [foldKey]);
+  const attachFolding = useOffscreenCollapse(expanded, fold);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1127,7 +1140,7 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
   }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
 
   return (
-    <div style={{
+    <div ref={attachFolding} style={{
       display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
       border: "1px solid var(--border)",
       borderRadius: 7,
@@ -1142,7 +1155,7 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
         aria-expanded={expanded}
         aria-label={`${t("i18n.thinking")}${preview ? `: ${preview}` : ""}`}
         title={t("i18n.thinking")}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -1353,9 +1366,19 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
     : null;
   // The body a snapshot replaces: what the read returned is what the panel shows.
   const showBody = readSnapshot === null && expanded;
+  // A card the reader opened, folded once the whole card has left the screen. A
+  // card whose content lives in the right panel, and one a web card is waiting
+  // on an answer for, is never folded.
+  const foldCard = useCallback(() => {
+    setToolCallExpanded(block.toolCallId, false);
+    setExpanded(false);
+  }, [block.toolCallId]);
+  const attachFolding = useOffscreenCollapse(expanded && readSnapshot === null && webCard?.requestId == null, foldCard);
 
   return (
     <div
+      ref={attachFolding}
+      data-tool-call-id={block.toolCallId}
       style={{
         borderRadius: 7,
         overflow: "hidden",
@@ -1370,6 +1393,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           onClick={readSnapshot ? () => onOpenReadSnapshot?.(block.toolCallId, readSnapshot) : toggleExpanded}
           title={shellCommand ?? (readSnapshot ? t("readPanel.open") : undefined)}
           aria-label={shellCommand ?? undefined}
+          aria-expanded={readSnapshot ? undefined : expanded}
           style={{
             display: "flex",
             alignItems: "center",
