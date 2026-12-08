@@ -115,3 +115,30 @@ test("a project switch still drops subagent tabs but saves the current side tabs
   assert.deepEqual(Array.from(store.get("main-a"), (tab) => tab.sessionId), ["side-a"]);
   assert.equal(context.sideTabsSavedOnWorkspaceSwitchRef.current, true);
 });
+
+test("closing a tab never folds the panel; only its hide control folds it", () => {
+  // Source text, on purpose: these are `AppShell`'s own handlers, and reaching one means
+  // mounting the app — the tree carries no DOM harness, and `renderToStaticMarkup` fires no
+  // click. The promise is an invariant the rail depends on: its first tab is the activity
+  // view, never closable, so a close that folded the panel would hide a panel holding a tab
+  // (docs/agents/sessions.md § the panel's tabs). Deleting a file from the explorer is the
+  // neighbour that does fold once nothing is left, which is why the slice stops at each
+  // handler's own end instead of scanning the file.
+  const handlers = [
+    ["handleTerminalClosed", "\n  };\n"],
+    ["handleCloseFileTab", "\n  }, ["],
+  ];
+  for (const [name, terminator] of handlers) {
+    const start = source.indexOf(`  const ${name} =`);
+    assert.ok(start !== -1, `${name} is there to read`);
+    const stop = source.indexOf(terminator, start);
+    assert.ok(stop > start, `${name} is sliced to its end`);
+    assert.doesNotMatch(source.slice(start, stop), /setRightPanelOpen\(/, `${name} leaves the panel open`);
+  }
+
+  // The other half: folding is a deliberate act, on a control that says what it hides.
+  assert.match(
+    source,
+    /onClick=\{\(\) => setRightPanelOpen\(false\)\}[\s\S]{0,200}title=\{translate\("files\.hidePanel"\)\}/,
+  );
+});
