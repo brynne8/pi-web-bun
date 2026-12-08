@@ -1073,8 +1073,9 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
   const foldKey = `${sessionId ?? ""}:${messageKey ?? entryId ?? ""}:${blockIndex}`;
   const [expanded, setExpanded] = useState(() => isThinkingExpandedByDefault() && !isThinkingFolded(foldKey));
   const toggle = () => {
-    // A block the reader opens is theirs until it leaves the screen again.
-    setThinkingFolded(foldKey, false);
+    // A block the reader opens is theirs again until it leaves the screen; one
+    // they close by hand keeps whatever the fold remembered for it.
+    if (!expanded) setThinkingFolded(foldKey, false);
     setExpanded(!expanded);
   };
   const fold = useCallback(() => {
