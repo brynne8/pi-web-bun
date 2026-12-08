@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import { createRequire } from "node:module";
@@ -16,6 +16,11 @@ const { useCustomProjectPath } = await jiti.import("./useCustomProjectPath.ts");
 
 const answers = [];
 const requests = [];
+// Page globals are borrowed, so they go back when this file ends: `window` here is a bare
+// object with no `addEventListener`, and a later file in the same `bun test` process that
+// adds a listener to the page would throw on this one.
+const originalFetch = globalThis.fetch;
+const originalWindow = globalThis.window;
 globalThis.fetch = async (url, init = {}) => {
   requests.push({ url, method: init.method ?? "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
   const answer = answers.shift();
@@ -37,6 +42,12 @@ globalThis.window = {
     removeItem: (key) => storage.delete(key),
   },
 };
+
+after(() => {
+  globalThis.fetch = originalFetch;
+  if (originalWindow === undefined) delete globalThis.window;
+  else globalThis.window = originalWindow;
+});
 
 /** Lets the scripted fetches and their JSON bodies resolve, then renders what they set. */
 async function settle(hook) {
