@@ -44,6 +44,24 @@ export interface PendingNotification {
 /** The tool the model calls to read this registry: it waits for one, and the reminder names it. */
 export const PENDING_TOOL_NAME = "await_results";
 
+/** How long one call holds while background work is still running, when it asks for nothing. */
+export const PENDING_WAIT_TIMEOUT_MS = 10 * 60_000;
+
+/** The longest wait a call can ask for. A larger `timeout` is clamped to it, never refused. */
+export const PENDING_WAIT_MAX_SECONDS = 3600;
+
+/**
+ * The budget a call's `timeout` asks for, in milliseconds: the default when it names none, and
+ * otherwise its seconds clamped into one second to one hour, so a larger number is answered with
+ * the cap instead of an error.
+ */
+export function pendingWaitTimeoutMs(seconds?: number): number {
+  if (seconds === undefined) return PENDING_WAIT_TIMEOUT_MS;
+  const asked = Math.trunc(seconds) * 1000;
+  if (!Number.isFinite(asked) || asked < 1000) return 1000;
+  return Math.min(asked, PENDING_WAIT_MAX_SECONDS * 1000);
+}
+
 /** The custom message type the reminder is steered under. */
 export const PENDING_POINTER_CUSTOM_TYPE = "pi-web:pending-pointer";
 
@@ -170,6 +188,16 @@ export function formatPendingNotifications(
   if (hidden > 0) lines.push(`  +${hidden} more, listed on request by kind.`);
   lines.push("Fetch one with its hint — fetching counts as reading, so its report is not delivered again — or leave it: reports you have not seen yet arrive on their own.");
   return lines.join("\n");
+}
+
+/**
+ * The answer when a call's budget ran out with background work still running: an empty index here
+ * means "not yet", not "nothing is left", so it says which one it is and what the budget was.
+ */
+export function formatPendingWaitExpired(timeoutMs: number): string {
+  return `No result arrived while waiting. Wait budget exhausted (${timeoutMs / 1000} seconds); `
+    + "background work is still running. Consider whether something has gone wrong; "
+    + "if a longer run is expected, set a larger `timeout` yourself so the budget is not hit repeatedly.";
 }
 
 /**

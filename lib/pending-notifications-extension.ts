@@ -7,9 +7,13 @@ import {
 import {
   PENDING_POINTER_CUSTOM_TYPE,
   PENDING_TOOL_NAME,
+  PENDING_WAIT_MAX_SECONDS,
+  PENDING_WAIT_TIMEOUT_MS,
   formatPendingNotifications,
   formatPendingPointer,
+  formatPendingWaitExpired,
   pendingNotificationsFor,
+  pendingWaitTimeoutMs,
   type PendingNotification,
 } from "./pending-notifications.ts";
 
@@ -33,6 +37,15 @@ const PENDING_TOOL_EXPOSURE = "model-only" satisfies ToolExposure;
 
 /** How often the wait re-reads the index; the same interval `get_result`'s wait uses. */
 const PENDING_WAIT_POLL_MS = 500;
+
+/**
+ * How long a call may hold, in seconds. The schema caps nothing: pi would refuse a larger value
+ * before the tool could clamp it, so the parameter only says what is offered.
+ */
+const PENDING_TIMEOUT_PARAMETER = Type.Optional(Type.Integer({
+  minimum: 1,
+  description: `Seconds to hold while background work is still running. Default: ${PENDING_WAIT_TIMEOUT_MS / 60_000} minutes. A larger value is capped at ${PENDING_WAIT_MAX_SECONDS}.`,
+}));
 
 /**
  * The index of background results that finished before the conversation had room for them.
@@ -84,16 +97,23 @@ export function createPendingNotificationsExtension(options: PendingNotification
           "Read background results that finished but have not reached this conversation. "
           + "Call this only when all the work you have left needs a result that has not arrived yet. "
           + "Otherwise keep working: reports reach you on their own when your run ends. "
-          + "The call is blocking: it returns only when a result arrives.",
+          + "The call is blocking: it returns when a result arrives or its wait budget ends.",
         exposure: PENDING_TOOL_EXPOSURE,
-        parameters: Type.Object({}),
-        async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
+        parameters: Type.Object({ timeout: PENDING_TIMEOUT_PARAMETER }),
+        async execute(_toolCallId, params, signal, _onUpdate, ctx) {
           const sessionId = ctx?.sessionManager?.getSessionId?.();
           if (!sessionId) return { content: [{ type: "text", text: "No session to read." }], details: undefined };
-          const pending = await waitForPending(sessionId, ctx, signal, hasLiveBackgroundWork);
+          const timeoutMs = pendingWaitTimeoutMs((params as { timeout?: number }).timeout);
+          const answer = await waitForPending(sessionId, ctx, signal, hasLiveBackgroundWork, timeoutMs);
+          // A result that arrived as the budget ran out is the result: no word about the budget.
+          const expired = answer.timedOut && answer.pending.length === 0;
           return {
-            content: [{ type: "text", text: formatPendingNotifications(pending) }],
-            details: { kind: "pi-web-pending", count: pending.length },
+            content: [{ type: "text", text: expired ? formatPendingWaitExpired(timeoutMs) : formatPendingNotifications(answer.pending) }],
+            details: {
+              kind: "pi-web-pending",
+              count: answer.pending.length,
+              ...(expired ? { timedOut: true, timeoutSeconds: timeoutMs / 1000 } : {}),
+            },
           };
         },
       }));
@@ -107,31 +127,36 @@ export function createPendingNotificationsExtension(options: PendingNotification
  * A report waits for its run to end, which is the whole run, so a model that wants a finished
  * result mid-run has no way to yield to it. Waiting here is that yield: the call holds until a
  * report settles, and the model reads it instead of polling a reminder. The wait ends when
- * nothing is left that could produce a result, so an idle session never hangs on this tool.
+ * nothing is left that could produce a result, so an idle session never hangs on this tool, and
+ * in any case at the budget's end: that ends the wait, never the work it was waiting on.
  */
 async function waitForPending(
   sessionId: string,
   ctx: { sessionManager?: { getEntries?: () => unknown } } | undefined,
   signal: AbortSignal | undefined,
   hasLiveBackgroundWork: PendingNotificationsOptions["hasLiveBackgroundWork"],
-): Promise<PendingNotification[]> {
+  timeoutMs: number,
+): Promise<{ pending: PendingNotification[]; timedOut: boolean }> {
   const read = () => pendingNotificationsFor(sessionId, (ctx?.sessionManager?.getEntries?.() ?? []) as readonly unknown[]);
   const pending = read();
-  if (pending.length > 0 || !hasLiveBackgroundWork?.(sessionId)) return pending;
+  if (pending.length > 0 || !hasLiveBackgroundWork?.(sessionId)) return { pending, timedOut: false };
+  const deadline = Date.now() + timeoutMs;
+  const poll = () => pollDelay(signal, Math.max(0, Math.min(PENDING_WAIT_POLL_MS, deadline - Date.now())));
   while (true) {
-    await pollDelay(signal);
+    if (Date.now() >= deadline) return { pending: read(), timedOut: true };
+    await poll();
     const settled = read();
-    if (settled.length > 0) return settled;
+    if (settled.length > 0) return { pending: settled, timedOut: false };
     if (hasLiveBackgroundWork(sessionId)) continue;
     // A run leaves its live registry the moment it settles, before its report reaches the index:
     // one more poll catches a report being written right now instead of answering "nothing".
-    await pollDelay(signal);
-    return read();
+    await poll();
+    return { pending: read(), timedOut: Date.now() >= deadline };
   }
 }
 
 /** One poll interval, ended early when the run is stopped. */
-function pollDelay(signal: AbortSignal | undefined): Promise<void> {
+function pollDelay(signal: AbortSignal | undefined, ms: number = PENDING_WAIT_POLL_MS): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
@@ -140,7 +165,7 @@ function pollDelay(signal: AbortSignal | undefined): Promise<void> {
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
-    }, PENDING_WAIT_POLL_MS);
+    }, ms);
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort, { once: true });
   });
