@@ -37,6 +37,8 @@ const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { splitTurnSegments } = await jiti.import("@/lib/turn-segments");
 const { clearExpandedToolCalls, setToolCallExpanded } = await jiti.import("@/lib/tool-call-expansion");
 const { parseUnifiedPatch } = await jiti.import("@/lib/patch");
+// The same module MessageView.tsx imports, so the context its card reads is the one supplied here.
+const { WebCardContext } = await jiti.import("./web-card-context.ts");
 
 function renderMessage(message, props = {}) {
   return renderToStaticMarkup(
@@ -1927,4 +1929,274 @@ test("readImageUnsupportedModel reads only a read result's model name", () => {
   assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: "" }), null);
   assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: 3 }), null);
   assert.equal(readImageUnsupportedModel("read", undefined), null);
+});
+
+// ── A read card hands its slice to the right panel ──────────────────────────────
+
+/** pi's own continuation note, the one `lib/read-snapshot.ts` cuts out of the slice. */
+const READ_NOTE = "\n\n[Showing lines 40-41 of 90. Call read with path \"src/parser.ts\" and offset 42 to continue.]";
+
+/** The handler AppShell hands the card. Which call it is handed is a click's business. */
+const openReadPanel = () => {};
+
+function renderToolCard(block, result, props) {
+  return renderMessage(
+    { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] },
+    {
+      toolResults: result ? new Map([[block.toolCallId, { role: "toolResult", toolCallId: block.toolCallId, ...result }]]) : new Map(),
+      ...props,
+    },
+  );
+}
+
+/** The card's own header button: the thing a reader clicks, before any of its body. */
+function cardHeader(html, toolCallId) {
+  const start = html.indexOf(`data-tool-call-id="${toolCallId}"`);
+  assert.notEqual(start, -1, "the card is on the page");
+  return html.slice(start, html.indexOf("</button>", start));
+}
+
+/** A chevron unfolds the card; the panel's outline says its content moves sideways. */
+const unfoldsCard = (header) => header.includes('points="2 3.5 5 6.5 8 3.5"');
+const opensPanel = (header) => header.includes('viewBox="0 0 24 24"');
+
+test("a read card hands its slice to the panel and keeps no body, unfolded or not", (t) => {
+  const block = { type: "toolCall", toolCallId: "call-read-panel", toolName: "read", input: { path: "src/parser.ts", offset: 40 } };
+  const result = { content: [{ type: "text", text: `const parse = (src: string) => src.length;\n${READ_NOTE}` }] };
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+
+  for (const expanded of [false, true]) {
+    setToolCallExpanded(block.toolCallId, expanded);
+    const where = expanded ? "unfolded" : "folded";
+    const html = renderToolCard(block, result, { onOpenReadSnapshot: openReadPanel });
+    const text = textOf(html);
+    const header = cardHeader(html, block.toolCallId);
+
+    // What the panel shows is the panel's now: the card keeps neither the slice nor
+    // the note pi wrote under it, nor the argument rows it would table beside them.
+    assert.ok(!text.includes("const parse = (src"), `the slice stays out of the card, ${where}`);
+    assert.ok(!text.includes("to continue"), `pi's note goes with it, ${where}`);
+    assert.ok(!html.includes("<table"), `no argument rows either, ${where}`);
+    // The header folds nothing, so it neither has a chevron to turn nor a state to report.
+    assert.ok(opensPanel(header) && !unfoldsCard(header), `the panel's outline, not a chevron, ${where}`);
+    assert.ok(!header.includes("aria-expanded"), `nothing unfolds here, ${where}`);
+    assert.ok(header.includes('title="Open this read result in the panel"'), `its title says where it goes, ${where}`);
+  }
+
+  // The same card with no panel to hand it to: the read is still a read, and every
+  // part of the card that a snapshot replaced is back.
+  setToolCallExpanded(block.toolCallId, true);
+  const card = renderToolCard(block, result);
+  const header = cardHeader(card, block.toolCallId);
+  assert.ok(textOf(card).includes("const parse = (src"), "the whole slice, as before");
+  assert.ok(textOf(card).includes("to continue"), "and pi's note under it");
+  assert.ok(card.includes("<table"), "with the read's own arguments above it");
+  assert.ok(unfoldsCard(header) && !opensPanel(header), "the chevron is back");
+  assert.match(header, /aria-expanded="true"/);
+});
+
+test("a read the panel cannot show keeps the card it always had", (t) => {
+  // `lib/read-snapshot.ts` owns these refusals; what the card has to keep is the fold:
+  // the chevron, the unfolded body, and the image a snapshot has no room for.
+  const cases = [
+    {
+      name: "not a read at all",
+      block: { toolName: "bash", input: { command: "cat parser.ts" } },
+      result: { content: [{ type: "text", text: "NOT-A-READ-BODY" }] },
+      shown: (html) => textOf(html).includes("NOT-A-READ-BODY"),
+    },
+    {
+      name: "a read that failed",
+      block: { toolName: "read", input: { path: "gone.ts" } },
+      result: { content: [{ type: "text", text: "File not found: gone.ts" }], isError: true },
+      shown: (html) => textOf(html).includes("File not found: gone.ts"),
+    },
+    {
+      name: "a read with no result yet",
+      block: { toolName: "read", input: { path: "src/parser.ts" } },
+      result: null,
+      shown: (html) => html.includes("<table"),
+    },
+    {
+      // Incomplete JSON, so there is no path to name a snapshot by and nothing to show.
+      name: "input still streaming",
+      block: { toolName: "read", input: {}, rawInput: "{\"path\":\"src/par" },
+      result: null,
+      shown: (html) => textOf(html).includes("src/par"),
+    },
+    {
+      // An empty file read as nothing: an empty tab would say nothing at all.
+      name: "an empty file",
+      block: { toolName: "read", input: { path: "empty.txt" } },
+      result: { content: [{ type: "text", text: "" }] },
+      shown: (html) => textOf(html).includes("(no output)"),
+    },
+    {
+      name: "a read whose result is an image",
+      block: { toolName: "read", input: { path: "diagram.png" } },
+      result: { content: [{ type: "text", text: "Read image file [image/png]" }, { type: "image", mimeType: "image/png", data: "YWJj" }] },
+      shown: (html) => /<img[^>]+src="data:image\/png;base64,YWJj"/.test(html),
+    },
+  ];
+
+  for (const [index, { name, block, result, shown }] of cases.entries()) {
+    const call = { type: "toolCall", toolCallId: `call-read-fallback-${index}`, ...block };
+    setToolCallExpanded(call.toolCallId, true);
+    t.after(() => setToolCallExpanded(call.toolCallId, false));
+    const html = renderToolCard(call, result, { onOpenReadSnapshot: openReadPanel });
+    const header = cardHeader(html, call.toolCallId);
+    assert.ok(unfoldsCard(header) && !opensPanel(header), `${name}: still a fold, not the panel`);
+    assert.match(header, /aria-expanded="true"/, `${name}: unfolded`);
+    assert.ok(shown(html), `${name}: its own body is what the fold reveals`);
+  }
+});
+
+test("a card's body waits for its fold, and a card the panel holds has none", (t) => {
+  // The shapes a tool card unfolds to — its arguments as rows or as JSON, a script's
+  // calls, the patch a call applied, a result's own patch, a result's words, and the
+  // words with which it failed — each waits for the fold. A read that handed its
+  // slice to the right panel has no body at all, folded open or not.
+  const EDIT_RESULT_PATCH = `--- a/src/demo.ts\n+++ b/src/demo.ts\n@@ -10,3 +10,3 @@\n const keep = true;\n-const value = "old";\n+const RESULT-PATCH-MARKER;\ndone();\n`;
+  const PATCH_CALL_INPUT = "*** Begin Patch\n*** Update File: src/a.ts\n-const old = 1;\n+const APPLIED-PATCH-MARKER;\n*** End Patch";
+  const shapes = [
+    {
+      name: "arguments as rows",
+      block: { toolName: "write", input: { path: "src/a.ts", content: "ROWS-BODY-MARKER" } },
+      result: null,
+      shown: (html) => html.includes("<table"),
+    },
+    {
+      name: "arguments as JSON",
+      block: { toolName: "mcp__issues__search", input: { query: "bugs", filter: { labels: ["bug"] } } },
+      result: null,
+      shown: (html) => textOf(html).includes('"filter"'),
+    },
+    {
+      name: "the calls a script made",
+      block: { toolName: "codemode", input: { code: "await tools.read({ path: \"a\" })" } },
+      result: {
+        content: [{ type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n" }, { type: "text", text: "3" }],
+        details: { calls: [{ id: "call-fold-gate-code/1", name: "read", args: "{}", status: "ok", durationMs: 4 }] },
+      },
+      shown: (html) => textOf(html).includes("Tool calls"),
+    },
+    {
+      name: "the patch a call applied",
+      block: { toolName: "apply_patch", input: { input: PATCH_CALL_INPUT } },
+      result: { content: [{ type: "text", text: "ok" }] },
+      shown: (html) => html.includes(TWO_COLUMN_GRID),
+    },
+    {
+      name: "the words a failed patch answers with",
+      block: { toolName: "apply_patch", input: { input: PATCH_CALL_INPUT } },
+      result: {
+        content: [{ type: "text", text: "apply_patch failed.\nRecovery: MUST-READ-AGAIN src/a.ts before retrying." }],
+        details: { result: { appliedFiles: [], failures: [{ filePath: "src/a.ts", message: "context mismatch" }] } },
+      },
+      shown: (html) => textOf(html).includes("MUST-READ-AGAIN"),
+    },
+    {
+      name: "a result's own patch",
+      block: { toolName: "edit", input: { path: "src/demo.ts" } },
+      result: { content: [{ type: "text", text: "ok" }], details: { patch: EDIT_RESULT_PATCH } },
+      shown: (html) => html.includes("RESULT-PATCH-MARKER"),
+    },
+    {
+      name: "a result's words",
+      block: { toolName: "bash", input: { command: "ls" } },
+      result: { content: [{ type: "text", text: "RESULT-TEXT-MARKER" }] },
+      shown: (html) => textOf(html).includes("RESULT-TEXT-MARKER"),
+    },
+    {
+      name: "the words a call failed with",
+      block: { toolName: "bash", input: { command: "make" } },
+      result: { content: [{ type: "text", text: "BUILD-FAILURE-MARKER" }], isError: true },
+      shown: (html) => textOf(html).includes("BUILD-FAILURE-MARKER"),
+    },
+    {
+      name: "a read's slice",
+      block: { toolName: "read", input: { path: "src/parser.ts", offset: 40 } },
+      result: { content: [{ type: "text", text: `READ-SLICE-MARKER\n${READ_NOTE}` }] },
+      shown: (html) => textOf(html).includes("READ-SLICE-MARKER"),
+      snapshot: true,
+    },
+  ];
+
+  for (const { name, block, result, shown, snapshot = false } of shapes) {
+    const call = { type: "toolCall", toolCallId: `call-fold-gate-${name.replace(/[^a-z]+/g, "-")}`, ...block };
+    for (const expanded of [false, true]) {
+      setToolCallExpanded(call.toolCallId, expanded);
+      const where = `${name}, ${expanded ? "unfolded" : "folded"}`;
+      assert.equal(shown(renderToolCard(call, result)), expanded, `${where}: the body waits for the fold`);
+      // The panel takes the body off a read card and off nothing else: a write, a
+      // script and a patch are not reads, so their card is untouched by it.
+      const withPanel = shown(renderToolCard(call, result, { onOpenReadSnapshot: openReadPanel }));
+      assert.equal(withPanel, expanded && !snapshot, `${where}: ${snapshot ? "the panel holds that body now" : "the panel changes nothing"}`);
+    }
+    t.after(() => setToolCallExpanded(call.toolCallId, false));
+  }
+});
+
+/**
+ * A card's frame reads the page's theme while it renders, so the two globals it reads
+ * are stood in for the length of the render and taken back afterwards. What the
+ * sandboxed frame does with the theme it is handed is a browser's business; none of
+ * that is asserted here, and nothing is fetched (the module arrives in an effect).
+ */
+function withCardHost(renderCard) {
+  const restore = new Map();
+  const stub = (name, value) => {
+    restore.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
+  };
+  stub("document", { documentElement: { style: {} } });
+  stub("getComputedStyle", () => ({ getPropertyValue: () => "", colorScheme: "light" }));
+  try {
+    return renderCard();
+  } finally {
+    for (const [name, descriptor] of restore) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+}
+
+test("a web card shows when the call is unfolded, and while it waits on an answer", (t) => {
+  const block = { type: "toolCall", toolCallId: "call-ask-web", toolName: "ask_user", input: { question: "Which one?" } };
+  const result = { content: [{ type: "text", text: "ANSWERED: the second one" }] };
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+
+  const render = (cards, waits) => withCardHost(() => renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(
+        WebCardContext.Provider,
+        { value: { sessionId: "s-1", cwd: "/p", cards, waits, answer: () => {}, fallBack: () => {} } },
+        React.createElement(MessageView, {
+          message: { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] },
+          toolResults: new Map([[block.toolCallId, { role: "toolResult", toolCallId: block.toolCallId, ...result }]]),
+        }),
+      ),
+    ),
+  ));
+  const cardsFor = (waits) => render(new Set(["ask_user"]), waits);
+  const frame = (html) => /<iframe[^>]*data-web-card="ask_user"/.test(html);
+
+  setToolCallExpanded(block.toolCallId, false);
+  assert.ok(!frame(cardsFor(new Map())), "a folded call mounts no card");
+
+  // A call the plugin is waiting on cannot be folded away: the answer has to have a
+  // place to come from, so the card is up before anyone clicks.
+  assert.ok(frame(cardsFor(new Map([[block.toolCallId, "req-1"]]))), "a call waiting on the person shows its card although nothing was unfolded");
+
+  setToolCallExpanded(block.toolCallId, true);
+  const open = cardsFor(new Map());
+  assert.ok(frame(open), "the unfolded call shows its card");
+  assert.ok(!textOf(open).includes("ANSWERED: the second one"), "the card takes the body's place");
+
+  // A tool no plugin has a card for is an ordinary tool card, body and all.
+  const plain = render(new Set(), new Map());
+  assert.ok(!frame(plain), "no card for a tool none claims");
+  assert.ok(textOf(plain).includes("ANSWERED: the second one"), "and its result is its own again");
 });

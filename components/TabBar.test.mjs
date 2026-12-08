@@ -18,6 +18,26 @@ function renderTabBar(count, onReorderTab) {
     React.createElement(TabBar, { tabs, activeTabId: "t0", onSelectTab() {}, onCloseTab() {}, onReorderTab })));
 }
 
+// One tab of every kind the rail holds, each named the way AppShell names it there.
+const PANEL_TABS = [
+  { id: "bg-tasks", label: "Activity", filePath: "Activity", kind: "bg-tasks" },
+  { id: "bg:task-1", label: "npm-run-dev", filePath: "npm-run-dev", kind: "bg-output" },
+  { id: "term:/p/pi-web", label: "pi-web", filePath: "/p/pi-web", kind: "terminal" },
+  { id: "agent:s-1", label: "Explore the parser", filePath: "Explore the parser", kind: "agent" },
+  { id: "agent:s-2", label: "Reader notes", filePath: "Reader notes", kind: "side" },
+  { id: "read:call-1", label: "parser.ts", filePath: "/p/src/parser.ts", kind: "read-snapshot" },
+  { id: "turn:call-2", label: "reader.ts", filePath: "/p/src/reader.ts", kind: "turn-changes" },
+  { id: "extension:ask", label: "ask_user", filePath: "ask_user", kind: "extension" },
+  { id: "file:/p/src/a.ts", label: "a.ts", filePath: "/p/src/a.ts" },
+];
+
+const panelTab = (kind) => PANEL_TABS.find((tab) => (tab.kind ?? "file") === kind);
+
+function renderPanelTabs(tabs = PANEL_TABS) {
+  return renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(TabBar, { tabs, activeTabId: tabs[0].id, onSelectTab() {}, onCloseTab() {} })));
+}
+
 /** The inline style of every element with that role, as property maps. */
 function styles(html, role) {
   return [...html.matchAll(new RegExp(`<div role="${role}"[^>]* style="([^"]*)"`, "g"))].map(([, style]) =>
@@ -52,4 +72,67 @@ test("overflowing tabs keep the whole bar: the strip has no scrollbar", () => {
     assert.equal(tab.height, undefined);
     assert.equal(tab["align-items"], "center");
   }
+});
+
+/** Every tab's accessible name, in bar order: what each row reads as. */
+function tabNames(html) {
+  return [...html.matchAll(/<div role="tab"[^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+}
+
+/** Every tab's close key's accessible name, in bar order. */
+function closeNames(html) {
+  return [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+}
+
+test("each kind of panel tab reads as what it is", () => {
+  // `kind` is a type, so the union is no behaviour to assert; the name the bar draws
+  // for each member is. A sub-agent's tab, a terminal's, one read's snapshot, and the
+  // file the panel is showing all read differently, and two of them read as their file.
+  const names = Object.fromEntries(PANEL_TABS.map((tab) => [
+    tab.kind ?? "file",
+    tabNames(renderPanelTabs([tab]))[0],
+  ]));
+  assert.deepEqual(names, {
+    "bg-tasks": "Activity",
+    "bg-output": "npm-run-dev",
+    "terminal": "Terminal: pi-web",
+    "agent": "Sub-agent Explore the parser",
+    // A side chat's tab is not named by its title: the row says what it is and nothing else.
+    "side": "Side chat",
+    "read-snapshot": "Read snapshot parser.ts",
+    // A turn's tab is the file it changed, so it is read by that file's name.
+    "turn-changes": "reader.ts",
+    "extension": "ask_user",
+    "file": "a.ts",
+  });
+});
+
+test("a read snapshot's tab shows the file and says it is that read's slice", () => {
+  const html = renderPanelTabs([panelTab("read-snapshot")]);
+  // The words on the tab stay the file's; the phrase that says where they came from
+  // is the accessible name, which is what a screen reader gets and what a tab elided
+  // to 180px still says.
+  assert.match(html, /title="\/p\/src\/parser\.ts">parser\.ts</);
+  assert.match(html, /aria-label="Read snapshot parser\.ts"/);
+});
+
+test("a turn's changed-file tab is the file itself, not a snapshot of a read", () => {
+  const html = renderPanelTabs([panelTab("turn-changes")]);
+  assert.match(html, /aria-label="reader\.ts"/);
+  assert.ok(!html.includes("Read snapshot"), "the panel's two slice tabs do not share a label");
+  assert.match(html, /title="\/p\/src\/reader\.ts">reader\.ts</);
+});
+
+test("closing a terminal ends the shell; closing any other tab only takes the tab", () => {
+  assert.deepEqual(closeNames(renderPanelTabs()), [
+    "Close Activity",
+    "Close npm-run-dev",
+    "Terminate terminal pi-web",
+    "Close Explore the parser",
+    "Close Reader notes",
+    "Close parser.ts",
+    "Close reader.ts",
+    "Close ask_user",
+    "Close a.ts",
+  ]);
 });
