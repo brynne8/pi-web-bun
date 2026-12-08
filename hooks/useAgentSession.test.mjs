@@ -1006,28 +1006,6 @@ test("stale fresh-session completion cannot replace the active composer", () => 
   );
 });
 
-/** Settle until `condition` holds: a read that a stream event started lands a few macrotasks later. */
-async function settleUntil(env, condition, what) {
-  for (let round = 0; round < 50 && !condition(); round++) await env.settle();
-  assert.ok(condition(), what);
-}
-
-// The streaming follow asks for a frame, and only a painted page has one. The stub hands out ids
-// and runs nothing, so a test reads what the run did before any follow; the arithmetic a frame
-// would run is `lib/chat-lazy-load.test.mjs`'.
-function stubAnimationFrames() {
-  const saved = { request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
-  let next = 0;
-  globalThis.requestAnimationFrame = () => ++next;
-  globalThis.cancelAnimationFrame = () => {};
-  return () => {
-    if (saved.request === undefined) delete globalThis.requestAnimationFrame;
-    else globalThis.requestAnimationFrame = saved.request;
-    if (saved.cancel === undefined) delete globalThis.cancelAnimationFrame;
-    else globalThis.cancelAnimationFrame = saved.cancel;
-  };
-}
-
 // A fresh composer's draft belongs to a page that is still there: leaving before the session
 // existed takes the text with it, and a refusal that lands afterwards has no composer to hand it
 // back to. The composer that became a session keeps its draft, under the session's own key — the
