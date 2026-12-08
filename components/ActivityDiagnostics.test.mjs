@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { realpathSync } from "node:fs";
+import test, { after, mock } from "node:test";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { createJiti } from "jiti";
+import { runStripped } from "../lib/__fixtures__/strip-types.mjs";
 
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
@@ -11,18 +16,19 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const {
+  DIAGNOSTICS_CSS,
   DiagnosticsNumbers,
   DiagnosticsSessions,
   IssueList,
   debugFaults,
   debugTitleOf,
 } = await jiti.import("./ActivityDiagnostics.tsx");
-const { EMPTY_DEBUG_SERVER_READING } = await jiti.import("./debug-panel-state.ts");
+const { ActivityPanel } = await jiti.import("./ActivityPanel.tsx");
+const { DEBUG_POLL_MS, DEBUG_TICK_MS, EMPTY_DEBUG_SERVER_READING } = await jiti.import("./debug-panel-state.ts");
 const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
 const { zhCNLocale } = await jiti.import("@/lib/i18n/messages/zh-CN.ts");
 const { interpolateMessage } = await jiti.import("@/lib/i18n/format.ts");
 const panelSource = await readFile(new URL("./ActivityDiagnostics.tsx", import.meta.url), "utf8");
-const readoutSource = await readFile(new URL("./debug-readout.ts", import.meta.url), "utf8");
 const shellSource = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 const sidebarSource = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const activitySource = await readFile(new URL("./ActivityPanel.tsx", import.meta.url), "utf8");
@@ -81,11 +87,12 @@ function pageList(html) {
   return html.slice(from, html.indexOf('<div class="debug-list">', from));
 }
 
-/** The server's sessions, below its head, without the stylesheet. */
+/** The server's sessions, below its head and above any stylesheet the page brings. */
 function sessionList(html) {
   const from = html.indexOf('<div class="debug-list">');
   assert.notEqual(from, -1);
-  return html.slice(from, html.indexOf("<style>", from));
+  const style = html.indexOf("<style>", from);
+  return html.slice(from, style === -1 ? html.length : style);
 }
 
 /** The chat's details under its row, up to the next row. */
@@ -282,6 +289,189 @@ function render(props = {}) {
     issues.length > 0 ? h(IssueList, { issues }) : null,
     h(DiagnosticsSessions, view),
     h(DiagnosticsNumbers, view))));
+}
+
+/**
+ * The rail's activity view as one panel, the read-out inside its sections. The page's own
+ * reading comes from an effect, so a static render is the panel before its first tick: the
+ * fold's numbers are empty here, and the faults a reading would raise are not raised.
+ */
+function renderPanel(extra = {}) {
+  return decode(renderToStaticMarkup(h(I18nProvider, null, h(ActivityPanel, {
+    tasks: [],
+    sessionTitles: new Map(),
+    onOpenTask: () => {},
+    onRefresh: () => {},
+    readerRef: { current: null },
+    selectedSessionId: "s1",
+    sessions: catalog,
+    agents: {
+      rootSession: catalog[0],
+      subagents: [catalog[1]],
+      selectedSessionId: "s1",
+      runningSessionIds: new Set(["sub-xyz-789"]),
+      onSelectSession: () => {},
+      openSubagentTabIds: new Set(),
+      onToggleSubagentTab: () => {},
+    },
+    notifications: [],
+    onOpenNotification: () => {},
+    ...extra,
+  }))));
+}
+
+/** The panel's section titles, in the order a reader meets them. */
+function panelSections(html) {
+  return [...html.matchAll(/class="activity-section-title">([^<]*)</g)].map((match) => match[1]);
+}
+
+// ── The read-out's own clocks, run as the hook they are ──
+// components/debug-readout.ts sets its 1 s tick, its poll and the listener that holds a tooltip
+// still inside effects, which no static render runs. The hook shim this suite already uses for
+// hooks — React aliased to it in a jiti graph of its own — runs one hook without a renderer.
+const shimPath = fileURLToPath(new URL("../hooks/__fixtures__/react-hook-shim.mjs", import.meta.url));
+// tryNative: false, because Bun imports a .ts natively and answers its `react` import out of its
+// own registry, where the alias never applies and every hook call is invalid. The suite is one
+// process with one module registry, so the copy another file loaded with the real React is dropped
+// before this file loads its own, and that shim-backed copy again in after().
+const nodeRequire = createRequire(import.meta.url);
+function dropReadoutCopy() {
+  const file = realpathSync(fileURLToPath(new URL("./debug-readout.ts", import.meta.url)));
+  delete nodeRequire.cache[file];
+  delete nodeRequire.cache[file.replaceAll("\\", "/")];
+}
+dropReadoutCopy();
+after(dropReadoutCopy);
+const hookJiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
+const { renderHook } = await import(pathToFileURL(shimPath).href);
+const { useDebugReadout } = await hookJiti.import("./debug-readout.ts");
+
+const settle = async () => {
+  for (let index = 0; index < 10; index++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+/** A server answer the poller accepts; which session it describes is not what these read. */
+const SNAPSHOT = {
+  now: 1_000,
+  server: { startedAt: 0, wrappers: {}, eventStreams: { total: 0 }, sseTotal: 0, pages: [], terminals: {} },
+  sessions: [],
+  session: null,
+};
+
+/** An element with a tooltip, as a pointer event names it. `outside` ones the panel does not hold. */
+class TitledElement {
+  constructor(outside = false) { this.outside = outside; }
+  closest(selector) { return selector === "[title]" ? this : null; }
+}
+class UntitledElement extends TitledElement {
+  closest() { return null; }
+}
+
+/** The read-out's element: the pointer events it is given, and which of its rows are under it. */
+function readoutElement() {
+  const handlers = {};
+  return {
+    listening: () => Object.keys(handlers).filter((type) => handlers[type].length > 0),
+    fire(type, event) {
+      for (const handler of handlers[type] ?? []) handler(event);
+    },
+    addEventListener(type, handler) { (handlers[type] ??= []).push(handler); },
+    removeEventListener(type, handler) { handlers[type] = (handlers[type] ?? []).filter((other) => other !== handler); },
+    contains(node) { return node?.outside !== true; },
+  };
+}
+
+/**
+ * The read-out with the page and the network a browser would give it: a page that can be hidden,
+ * a server that answers, a reader whose every call is one more reading. The clock is a mock's, so
+ * a tick is exactly the milliseconds the test says.
+ */
+async function startReadout({ pollingMs = DEBUG_POLL_MS } = {}) {
+  const saved = {
+    document: globalThis.document,
+    window: globalThis.window,
+    Element: globalThis.Element,
+    fetch: globalThis.fetch,
+    EventSource: globalThis.EventSource,
+  };
+  const listened = [];
+  const page = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    addEventListener(type, handler) {
+      listened.push(type);
+      EventTarget.prototype.addEventListener.call(this, type, handler);
+    },
+  });
+  globalThis.document = page;
+  // The hook sets its tick through window.setInterval; one object keeps the mock's timers in reach.
+  globalThis.window = globalThis;
+  globalThis.Element = TitledElement;
+  const asked = [];
+  const streams = [];
+  globalThis.fetch = async (url, init = {}) => {
+    asked.push({ url, method: init.method ?? "GET" });
+    return { ok: true, status: 200, json: async () => SNAPSHOT };
+  };
+  // An event stream would be the read-out reconnecting to the chat, or keeping it open.
+  globalThis.EventSource = class {
+    constructor(url) { streams.push(url); }
+    close() {}
+  };
+  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const element = readoutElement();
+  let readings = 0;
+  const readerRef = { current: () => ({ pageId: "p1", sessionId: "s1", lease: { requests: (readings += 1) } }) };
+  const hook = renderHook((props) => {
+    const readout = useDebugReadout(props);
+    // A commit hands the element to the ref before the effects run; the shim runs them as the
+    // render returns, so handing it over here is the order the browser sees.
+    readout.panelRef.current = props.element;
+    return readout;
+  }, { readerRef, selectedSessionId: "s1", pollingMs, element });
+
+  const view = {
+    detach: () => hook.unmount(),
+    element,
+    asked: () => asked.length,
+    requested: () => asked.slice(),
+    askedUrl: () => asked[asked.length - 1].url,
+    streams: () => streams.slice(),
+    listened: () => listened.slice(),
+    reading: () => hook.result.page,
+    shown: () => hook.result.shown.page,
+    async tick(ms) {
+      mock.timers.tick(ms);
+      await settle();
+      hook.flush();
+    },
+    async hide() {
+      page.visibilityState = "hidden";
+      page.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      hook.flush();
+    },
+    async show() {
+      page.visibilityState = "visible";
+      page.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      hook.flush();
+    },
+    async pointer(type, event) {
+      element.fire(type, event);
+      await settle();
+      hook.flush();
+    },
+    async close() {
+      hook.unmount();
+      mock.timers.reset();
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete globalThis[key];
+        else globalThis[key] = value;
+      }
+    },
+  };
+  await view.tick(0);
+  return view;
 }
 
 test("a quiet page: no issue list, the meter's scale in its label, every section", () => {
@@ -508,21 +698,95 @@ test("sessions on the server: grouped by project, the chat's first, and a subage
   assert.match(list, /^<div class="debug-list"><div class="debug-row debug-list-head" aria-hidden="true"><span><\/span><span>Session<\/span><span class="debug-list-head-holders">Held by<\/span><span class="debug-list-head-idle">Reap countdown<\/span><\/div><div class="debug-group">/);
 });
 
-test("a chat that moved on waits for its own answer; a hidden page reads nothing", () => {
+test("a chat that moved on waits for its own answer", () => {
   // The chat moved to s2: the answer about s1 still on screen is not s2's.
   const moved = render({ page: page({ client: client({ sessionId: "s2" }) }), selectedSessionId: "s2" });
   const list = sessionList(moved);
   assert.ok(list.startsWith(`<div class="debug-list"><div class="debug-empty">${t("debug.poll.waiting")}</div>`));
   assert.doesNotMatch(list, /debug-detail/);
+});
 
-  // A hidden page is not judged: it shows nothing, and the poll pauses to match (components/
-  // debug-readout.ts skips the tick and the poll while the page is hidden).
+test("a hidden page reads nothing and asks nothing; coming back does both at once", async () => {
+  const view = await startReadout();
+  try {
+    const opened = view.reading();
+    assert.ok(opened, "the page is read as the read-out opens");
+    assert.equal(view.asked(), 1, "and the server asked once");
 
-  // Nor does a hidden page read or render each second; it reads again as it comes back.
-  const tick = readoutSource.slice(readoutSource.indexOf("const tick = window.setInterval("), readoutSource.indexOf("}, DEBUG_TICK_MS);"));
-  assert.match(tick, /^const tick = window\.setInterval\(\(\) => \{\s*\/\/[^\n]*\n\s*if \(document\.visibilityState !== "visible"\) return;\s*read\(\);/);
-  const back = readoutSource.slice(readoutSource.indexOf("const onVisibilityChange = () => {"), readoutSource.indexOf("document.addEventListener(\"visibilitychange\", onVisibilityChange)"));
-  assert.match(back, /if \(document\.visibilityState !== "visible"\) return;\s*read\(\);\s*poller\.poll\(\);/);
+    // Four of the page's own ticks and two of the server's beats, all of them spent hidden.
+    await view.hide();
+    await view.tick(2 * DEBUG_POLL_MS);
+    assert.equal(view.reading(), opened, "a page that shows nothing is not read or drawn each second");
+    assert.equal(view.asked(), 1, "and its beat on the server asks nothing while it stays hidden");
+
+    await view.show();
+    assert.notEqual(view.reading(), opened, "the page's return reads at once");
+    assert.equal(view.asked(), 2, "and asks now, not at the next beat");
+    const returned = view.reading();
+
+    await view.tick(DEBUG_TICK_MS);
+    assert.notEqual(view.reading(), returned, "a visible page is read on every tick");
+
+    // A visibilitychange that leaves the page hidden (a tab switched away and back, another window
+    // taking focus) is not a return, and reads or asks nothing.
+    const still = view.reading();
+    const asked = view.asked();
+    await view.hide();
+    assert.equal(view.reading(), still, "still hidden: nothing read");
+    assert.equal(view.asked(), asked, "nothing asked");
+  } finally {
+    await view.close();
+  }
+});
+
+test("the read-out only reads: no stream of its own, no lease, nothing it writes", async () => {
+  // "Read-only: nothing here starts, keeps alive or reconnects" is what the fold's tooltip promises.
+  // The read-out's effects run here, so every request it ever made is one this test can name.
+  const view = await startReadout();
+  try {
+    await view.hide();
+    await view.tick(4 * DEBUG_POLL_MS);
+    await view.show();
+    await view.tick(DEBUG_POLL_MS);
+    assert.ok(view.asked() >= 3, "it asked the server more than once over the run");
+    assert.deepEqual([...new Set(view.requested().map((request) => request.url))], ["/api/agent/debug?session=s1"], JSON.stringify(view.requested()));
+    assert.deepEqual([...new Set(view.requested().map((request) => request.method))], ["GET"], "no POST, and no DELETE to stop anything");
+    assert.deepEqual(view.streams(), [], "no event stream: the chat's own is the chat's");
+    assert.deepEqual(view.listened(), ["visibilitychange"], "and the one page event it watches");
+  } finally {
+    await view.close();
+  }
+});
+
+test("the read-out asks the server on the beat it is given, faster while its numbers are open", async () => {
+  // The four seconds the read-out's numbers are open to be read hold a request every 2 s, and the
+  // five-second beat a folded read-out asks for holds only the first. The page's own readings run on
+  // their own tick either way, so folding slows the asking, never the countdowns.
+  const open = await startReadout({ pollingMs: DEBUG_POLL_MS });
+  try {
+    assert.equal(open.asked(), 1, "asked as the read-out opens");
+    await open.tick(DEBUG_POLL_MS - 1);
+    assert.equal(open.asked(), 1, "nothing before the beat is due");
+    await open.tick(1);
+    assert.equal(open.asked(), 2, `one more at ${DEBUG_POLL_MS}ms`);
+    await open.tick(DEBUG_POLL_MS);
+    assert.equal(open.asked(), 3, "then one per beat");
+    assert.equal(open.askedUrl(), "/api/agent/debug?session=s1", "about the session on screen");
+  } finally {
+    await open.close();
+  }
+
+  // ActivityPanel's SLOW_POLL_MS: what the fold asks for once its numbers are out of the way.
+  const folded = await startReadout({ pollingMs: 5 * SECOND });
+  try {
+    await folded.tick(4 * SECOND);
+    assert.equal(folded.asked(), 1, "the folded beat asked nothing while the open one asked twice");
+    assert.ok(folded.reading(), "while the page kept being read on its own tick");
+    await folded.tick(SECOND);
+    assert.equal(folded.asked(), 2, "and one at its own 5s");
+  } finally {
+    await folded.close();
+  }
 });
 
 test("server states, run statuses and close reasons read as words, not codes", () => {
@@ -704,7 +968,11 @@ test("without a chat or with a reader that throws, the panel says so and still s
 test("the panel keeps to the theme and to Safari 16.2: tokens, the three state colors, no :has or nesting", () => {
   const colors = new Set((panelSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).map((color) => color.toLowerCase()));
   assert.deepEqual([...colors].sort(), ["#16a34a", "#d97706", "#ef4444"]);
-  assert.doesNotMatch(panelSource, /AbortSignal\.(any|timeout)|\(\?<[=!]/, "Safari 16.2");
+  // The API floor, not the syntax floor: `components/client-syntax.test.mjs` walks every
+  // component and hook for a RegExp lookbehind, which Safari parses only from 16.4, so that
+  // half is not this file's to repeat. `AbortSignal.any` / `.timeout` are the same class of
+  // promise and no tree-wide scan covers them.
+  assert.doesNotMatch(panelSource, /AbortSignal\.(any|timeout)/, "Safari 16.2 has no AbortSignal.any / .timeout");
   const css = panelSource.slice(panelSource.indexOf("export const DIAGNOSTICS_CSS"));
   assert.doesNotMatch(css, /:has\(|&|transition/);
   // Rules are flat: only the container queries hold rules inside braces.
@@ -728,9 +996,11 @@ test("the panel keeps to the theme and to Safari 16.2: tokens, the three state c
   assert.match(undo, /max-height: none;\s*padding: 0;\s*border: 0;\s*border-radius: 0;\s*background: transparent;\s*box-shadow: none;/, "the rail undoes the debug panel's slab");
   assert.doesNotMatch(css.replace(undo, ""), /max-height|box-shadow: 0 |overflow: auto|position: fixed|is-embedded|debug-panel-header|debug-panel-copy/);
   assert.match(css, /@container debug-panel \(max-width: 520px\)/);
-  // A rail tab has no Escape: it closes like every other tab. Nothing keeps a session alive.
+  // A rail tab has no Escape: it closes like every other tab. The handler it would need is an
+  // effect's keydown listener, and a static render runs no effects, so the source is where this can
+  // be read without a browser. That the read-out also keeps nothing alive is measured instead: see
+  // "the read-out only reads", where its effects run.
   assert.doesNotMatch(panelSource, /addEventListener\("keydown"/);
-  assert.doesNotMatch(panelSource, /\/lease|\/events|EventSource|sendAgentCommand|method: "POST"/);
 });
 
 function between(source, start, end) {
@@ -741,77 +1011,248 @@ function between(source, start, end) {
   return source.slice(from, to);
 }
 
-test("a tooltip holds the view still: the mouse on a titled element freezes what the panel shows", () => {
-  const hold = between(readoutSource, "const [held, setHeld] = useState<DebugReadoutReading | null>(null);", "useEffect(() => {\n    disposedRef.current = false;");
-  assert.match(hold, /if \(event\.pointerType !== "mouse"\) return;/, "touch shows no tooltips");
-  assert.match(hold, /event\.target\.closest\("\[title\]"\)/);
-  assert.match(hold, /setHeld\(target \? liveRef\.current : null\);/);
-  assert.match(hold, /section\.addEventListener\("pointerleave", onPointerLeave\);/);
-  assert.match(readoutSource, /shown: held \?\? \{ page, server, samples \}/);
+test("a tooltip holds the view still: the mouse on a titled element freezes what the panel shows", async () => {
+  const view = await startReadout();
+  try {
+    assert.deepEqual(view.element.listening(), ["pointerover", "pointerleave"], "the read-out listens on its own element");
+    const opened = view.reading();
+    assert.equal(view.shown(), opened, "with the mouse resting nowhere the view shows the newest reading");
+
+    // The mouse comes to rest on a row's tooltip. Every tick would rewrite the words under it, and
+    // the browser hides and shows again a tooltip whose text changed, so the view keeps the reading
+    // it had and catches up once the mouse is off.
+    await view.pointer("pointerover", { pointerType: "mouse", target: new TitledElement() });
+    const held = view.shown();
+    await view.tick(DEBUG_TICK_MS);
+    assert.notEqual(view.reading(), held, "readings go on underneath");
+    assert.equal(view.shown(), held, "while the view holds the one the open tooltip names");
+
+    await view.pointer("pointerleave", {});
+    assert.equal(view.shown(), view.reading(), "the mouse moving off shows the newest reading again");
+
+    // A touch shows no tooltips, so there is nothing to hold still.
+    await view.pointer("pointerover", { pointerType: "touch", target: new TitledElement() });
+    await view.tick(DEBUG_TICK_MS);
+    assert.equal(view.shown(), view.reading(), "a finger holds nothing");
+
+    // Nor does a row without a tooltip, nor a tooltip outside the read-out's element.
+    await view.pointer("pointerover", { pointerType: "mouse", target: new UntitledElement() });
+    await view.tick(DEBUG_TICK_MS);
+    assert.equal(view.shown(), view.reading(), "no tooltip, nothing held");
+    await view.pointer("pointerover", { pointerType: "mouse", target: new TitledElement(true) });
+    await view.tick(DEBUG_TICK_MS);
+    assert.equal(view.shown(), view.reading(), "a tooltip the read-out does not hold");
+
+    // Closed, the listeners go with it: a panel no longer on screen holds no tooltip.
+    view.detach();
+    assert.deepEqual(view.element.listening(), []);
+  } finally {
+    await view.close();
+  }
 });
 
 test("the activity view is one panel: faults, agents, commands, sessions, then one fold", () => {
+  // AppShell cannot be rendered here: it imports next/navigation, which resolves only inside a
+  // Next server, so the tab the rail is opened from is read off its source. What the panel itself
+  // shows is rendered below.
   // One tab the rail always carries, without a close button, first in the default order.
   assert.match(shellSource, /const panelTabs: Tab\[\] = orderPanelTabs\(\[\s*\{\s*id: "bg-tasks",[^]*?kind: "bg-tasks" as const,\s*closable: false,\s*\},/);
   // Its count, and the button's badge, say what runs inside: the session's commands and its subagents.
   assert.match(shellSource, /const runningSubagents = activeSessionFamily\n\s*\? countRunningSubagents\(activeSessionFamily\.subagents, runningSessionIds\)/);
   assert.match(shellSource, /const activityRunningCount = bgTaskRunningCount \+ runningSubagents;/);
   assert.match(shellSource, /label: activityRunningCount > 0\n\s*\? translate\("activity\.tabCount", \{ count: activityRunningCount \}\)\n\s*: translate\("activity\.tab"\),/);
-  // The section order is the order of what a reader can do about each of them.
-  const body = between(activitySource, "return (\n    <div className=\"activity-panel\">", "const ACTIVITY_PANEL_CSS");
-  for (const [before, after] of [
-    ['t("activity.problems")', "<ActivityAgents {...agents} />"],
-    ["<ActivityAgents {...agents} />", 't("bgTasks.title")}'],
-    ['t("bgTasks.title")}', 't("activity.sessions")}'],
-    ['t("activity.sessions")}', 't("activity.diagnostics")}'],
-  ]) {
-    const at = body.indexOf(before);
-    const next = body.indexOf(after, at + 1);
-    assert.ok(at !== -1 && next > at, `${after.slice(0, 28)} comes after ${before.slice(0, 28)}`);
-  }
-  // Only the numbers are foldable, and only they wait for the fold: mounted on opening, and the
-  // slower beat asked for while they are closed. They start open, so the fold is a way to get them
-  // out of the way rather than a door that has to be opened to see them.
-  assert.match(activitySource, /const \[detailsOpen, setDetailsOpen\] = useState\(true\);/, "open by default");
+
+  // The faults a reading raises head the panel, above the agents at work. What a reader sees below
+  // them is the rendered order; the faults need a page reading an effect takes, so only their place
+  // in the source says they come first.
+  assert.match(activitySource, /\{issues\.length > 0 && \([\s\S]*?<ActivityAgents \{\.\.\.agents\} \/>/);
+  const panel = renderPanel();
+  assert.deepEqual(panelSections(panel), [
+    t("agentSwitcher.title"),
+    t("activity.notifications"),
+    t("bgTasks.title"),
+    t("activity.sessions"),
+    t("activity.diagnostics"),
+  ], panelSections(panel).join(", "));
+  // The fold starts open, so it is a way to get the numbers out of the way rather than a door that
+  // has to be opened to see them: the disclosure says open, and the Copy button only an open fold
+  // carries sits beside it.
+  assert.match(panel, /<button type="button" class="activity-disclosure" aria-expanded="true"/);
+  assert.match(panel, /<button type="button" class="activity-copy"/);
+  // The sessions the server holds are what is running: a section of their own above the fold, saying
+  // what they hold before the server has answered.
+  const fold = panel.indexOf('class="activity-disclosure"');
+  const list = panel.indexOf('<div class="debug-panel debug-sessions">');
+  assert.ok(fold !== -1 && list !== -1 && list < fold, "the server's sessions sit outside the fold");
+  assert.ok(panel.slice(list, fold).includes(t("debug.poll.waiting")), "the list is the read-out's own");
+  // Only the numbers are foldable, and only they wait for the fold: mounted on opening, and on the
+  // slower beat while they are closed. Which beat the closed fold asks for takes a click on the
+  // disclosure and the poll timer the hook sets from it, neither of which a static render reaches;
+  // what the hook does with the beat it is given is measured in the read-out's own tests below.
   assert.match(activitySource, /\{detailsOpen && \(\s*<DiagnosticsBoundary fallback=\{t\("debug\.failed"\)\}>\s*<DiagnosticsNumbers/);
   assert.match(activitySource, /pollingMs: detailsOpen \? DEBUG_POLL_MS : SLOW_POLL_MS/);
-  // The sessions the server holds are what is running: they are not behind the fold.
-  assert.match(activitySource, /<DiagnosticsSessions\b/);
   // One host sheet plus the read-out's own, injected once for the panel rather than per part.
-  assert.match(activitySource, /<style>\{ACTIVITY_PANEL_CSS\}<\/style>\s*<style>\{DIAGNOSTICS_CSS\}<\/style>/);
-  assert.doesNotMatch(panelSource, /<style>/);
+  assert.equal((panel.match(/<style>/g) ?? []).length, 2, "two sheets, once each");
+  assert.equal(panel.split(`<style>${DIAGNOSTICS_CSS}</style>`).length - 1, 1, "the read-out's sheet, once");
+  // The read-out's parts bring no stylesheet with them, so a page showing only them prints none.
+  assert.doesNotMatch(render(), /<style>/);
 
+  // Which handler a task card's button reaches, the tab it opens for the log, and the view that
+  // tab shows: a prop and a callback inside AppShell, which nothing here can render.
   assert.match(shellSource, /onOpenTask=\{handleOpenBgOutputTab\}/);
   assert.match(shellSource, /const \[bgOutputTabs, setBgOutputTabs\] = useState<\{ taskId: string; label: string \}\[\]>\(\[\]\);/);
   assert.match(shellSource, /id: `bg:\$\{tab\.taskId\}`,[^]*?kind: "bg-output" as const,/);
   assert.match(shellSource, /<BgTaskOutputView\s+key=\{activeBgOutputTab\.taskId\}/);
-  // No top-bar panel is left to hold open across a switch.
+  // No top-bar panel is left to hold open across a switch: what each of these handlers does with
+  // it is read where it is written, since the component that holds the state cannot be rendered.
   for (const [name, next] of [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "hydrateSelectedSession"], ["handleSessionDeleted", "handleOpenFile"]]) {
     const panel = between(shellSource, `const ${name} = useCallback`, `const ${next} = useCallback`);
     assert.match(panel, /setActiveTopPanel\(null\);/, name);
   }
 });
 
-test("the sidebar's running poll records its request alone, not the session-list reload after it", () => {
-  const poll = between(sidebarSource, "const poll = async () => {", "const onVisibilityChange = () => {");
-  const json = poll.indexOf("await res.json()");
-  const answered = poll.indexOf("answeredAt = Date.now();");
-  assert.ok(json !== -1 && answered > json, "after the answer is read");
-  assert.ok(answered < poll.indexOf("if (stopped || controller !== current) return;"), "before a poll that lost the race returns");
-  const reload = poll.indexOf("await loadSessions(");
-  assert.ok(reload !== -1 && answered < reload, "before the reload");
-  assert.match(poll, /\} finally \{[^]*?noteRunningPoll\(startedAt, outcome, httpStatus, answeredAt\);\s*\}/);
+// ── The sidebar's running poll ──
+// One `GET /api/agent/running` poll, lifted out of the sidebar and run, to see what it tells the
+// read-out about itself. Its clock is the test's own, moved only by the answer and by the session-
+// list reload a newer list makes the poll wait for, so a duration is a number the test wrote rather
+// than one the machine happened to take.
+const runningPollCode = between(sidebarSource, "const clearTimer = () => {", "const onVisibilityChange = () => {");
+
+function startRunningPoll({ answerMs = 50, bodyMs = 150, reloadMs = 3000, fails = false } = {}) {
+  const opened = Date.now();
+  let now = opened;
+  const requests = [];
+  const loaded = [];
+  const notes = [];
+  const context = vm.createContext({
+    // The page's clock, moved only by the two waits below.
+    Date: { now: () => now },
+    AbortController, Promise, Set, Math, JSON, Error, TypeError, console,
+    document: { visibilityState: "visible" },
+    // When the next poll is due is the scheduling's own claim, not one poll's.
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    fetch: async (url) => {
+      const request = { url };
+      const index = requests.push(request) - 1;
+      // Held until the test answers it, so two polls can be on their way at once.
+      await new Promise((resolve) => { requests[index].resolve = resolve; });
+      now += answerMs;
+      if (fails) throw new TypeError("Failed to fetch");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          now += bodyMs;
+          return { sessionListVersion: 8, runningSessionIds: [], awaitingInputSessionIds: [], serverNow: now };
+        },
+      };
+    },
+    // The session list moved on while the poll was out: the poll waits for this reload, and the
+    // running sets come with it.
+    loadSessions: async (_keep, _scan, _force, applyRunning) => {
+      now += reloadMs;
+      loaded.push("list");
+      applyRunning?.();
+    },
+    stopped: false,
+    timer: null,
+    controller: null,
+    runningPollAuthoritativeRef: { current: false },
+    serverClockRef: { current: { note: () => {} } },
+    runningObservedAtRef: { current: { latest: 0, before: 0 } },
+    currentSuppressedCompletionSessionIdsRef: { current: new Set() },
+    initialSummaryStartedAtRef: { current: null },
+    sessionListVersionRef: { current: 7 },
+    INITIAL_SUMMARY_WAIT_MS: 5000,
+    RUNNING_SESSIONS_POLL_MS: 2500,
+    sameIdsOr: (previous, next) => (previous.length === next.length ? previous : next),
+    setRunningSessionIds: () => {},
+    setAwaitingInputSessionIds: () => {},
+    setSubagentsActiveSessionIds: () => {},
+    noteUiRevision: () => {},
+    // What the sidebar hands the read-out's record; what the record makes of it is
+    // lib/page-debug.test.mjs' own claim.
+    noteRunningPoll: (startedAt, outcome, httpStatus, endedAt) => notes.push({ startedAt, outcome, httpStatus, endedAt }),
+  });
+  const poll = runStripped(`${runningPollCode}\npoll`, context);
+  const view = {
+    notes,
+    loaded,
+    asked: () => requests.length,
+    /** The clock as the poll sees it, from the moment the test started it. */
+    elapsed: () => now - opened,
+    poll: () => poll(),
+    /** Every request on its way, answered at once. */
+    async answerAll() { for (const request of requests) request.resolve(); },
+    /** The record's span: from the request's start to the answer the poll read. */
+    span: (note) => (note.endedAt === null ? null : note.endedAt - note.startedAt),
+  };
+  return view;
+}
+
+test("the sidebar's running poll records its request alone, not the session-list reload after it", async () => {
+  const view = startRunningPoll();
+  const running = view.poll();
+  await settle();
+  assert.equal(view.asked(), 1, "one request out");
+  view.answerAll();
+  await running;
+  assert.deepEqual(view.loaded, ["list"], "the newer list was reloaded inside the same poll");
+  assert.equal(view.elapsed(), 3200, "and took three seconds more than the request");
+
+  assert.equal(view.notes.length, 1, "one record of the poll");
+  const note = view.notes[0];
+  assert.equal(note.outcome, "ok");
+  assert.equal(note.httpStatus, 200);
+  // Headers at 50ms, the body read at 200ms, the reload done at 3200ms: the record is the request.
+  assert.equal(view.span(note), 200, view.span(note));
+});
+
+test("a running poll the network refused is recorded, with no answer to measure to", async () => {
+  const view = startRunningPoll({ fails: true });
+  const running = view.poll();
+  await settle();
+  view.answerAll();
+  await running;
+  assert.equal(view.notes.length, 1, "the poll the page cannot see is still recorded");
+  assert.deepEqual({ ...view.notes[0], startedAt: 0 }, { startedAt: 0, outcome: "error", httpStatus: null, endedAt: null }, "no answer read, so nothing to stop at");
+  assert.deepEqual(view.loaded, [], "and it loaded no list");
+});
+
+test("a running poll the next one replaced is recorded on its own answer's time", async () => {
+  // The poll runs on its own timer and on a visible tab's return; whichever starts the next one,
+  // the request it supersedes is still recorded, and stops at its own answer.
+  const view = startRunningPoll();
+  const first = view.poll();
+  const second = view.poll();
+  await settle();
+  assert.equal(view.asked(), 2, "two requests out");
+  view.answerAll();
+  await Promise.all([first, second]);
+
+  // Both answers came 400 ms from the start: two requests' headers at 50 ms each and two bodies at
+  // 150 ms each. The reload the one that kept the race waited for ran three seconds past them.
+  assert.deepEqual(view.notes.map((note) => [note.outcome, view.span(note)]), [["ok", 400], ["ok", 400]], JSON.stringify(view.notes));
+  assert.deepEqual(view.loaded, ["list"], "the list reloaded once, by the poll that kept the race");
+  assert.equal(view.elapsed(), 3400, "which is what the records do not count");
 });
 
 test("the narrow phone's more overlay scrolls the buttons it cannot fit instead of clipping the last", () => {
+  // The row's own inline styles, in AppShell: the box they are read from is one no test here can
+  // render, and whether it scrolls is a browser's answer in any case.
   const overlay = between(shellSource, 'data-mobile-toolbar-actions="true"', "{renderChatToolbarActions(true)}");
   assert.match(overlay, /overflowX: "auto",\s*overflowY: "hidden",\s*scrollbarWidth: "none",/);
 });
 
 test("AppShell keeps the chat's reader in a ref, and the debug tab follows the chat", () => {
+  // Which prop carries the chat's snapshot reader, and where the read-out reads it back, is wiring
+  // inside AppShell: it imports next/navigation, which resolves only inside a Next server, so no
+  // test here renders it. What the panel then shows is rendered in "the activity view is one panel".
   assert.match(shellSource, /onToolbarFeed=\{handleToolbarFeed\}/);
   assert.match(shellSource, /toolbarFeedRef\.current\?\.debugSnapshotReader/);
-  assert.doesNotMatch(shellSource, /onDebugSnapshotReaderChange=/);
-  assert.match(activitySource, /<DiagnosticsSessions\s/);
+  // The page starts watching its own visibility as it loads, before any read-out asks for it. Which
+  // component mounts that effect is AppShell's; that the read-out listens for it is measured in
+  // "the read-out only reads".
   assert.match(shellSource, /useEffect\(\(\) => \{\s*startPageVisibilityTracking\(\);\s*\}, \[\]\);/);
 });
