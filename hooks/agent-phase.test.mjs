@@ -44,7 +44,8 @@ after(() => {
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
 
-// useSessionEventStream's EVENT_STREAM_RECONNECT_DELAY_MS.
+// `EVENT_STREAM_RECONNECT_DELAY_MS` in `hooks/useAgentSession.ts`, the page's own stream —
+// not the unused `hooks/useSessionEventStream.ts` extract of the same code.
 const RECONNECT_DELAY_MS = 1_000;
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
