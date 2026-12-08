@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
+import { settle } from "../lib/__fixtures__/async-wait.mjs";
 import ts from "typescript";
 import vm from "node:vm";
 
@@ -10,7 +11,7 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { SessionSidebar, nearestEnabledKey, handOffDisabledKeyFocus, sameIdsOr } = await jiti.import("./SessionSidebar.tsx");
-const { buildSessionTree, getRowOffsets, getVisibleRowIndices } = await jiti.import("@/lib/session-tree.ts");
+const { buildSessionTree, getRowOffsets, getVisibleRowIndices, locateSessionRow } = await jiti.import("@/lib/session-tree.ts");
 const { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH } = await jiti.import("@/lib/panel-layout.ts");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
@@ -33,6 +34,118 @@ function between(startAnchor, endAnchor) {
 /** A sidebar callback's body: from its declaration to the next `const` of the component. */
 function callbackBody(name) {
   return between(`const ${name} = `, "\n  const ");
+}
+
+/**
+ * A sidebar callback, as a function to call: the arrow its `useCallback` wraps,
+ * with the sandbox standing in for the component's state and helpers.
+ */
+function callbackOf(name, sandbox) {
+  const code = ts.transpileModule(callbackBody(name).replace(/^const \w+ = /, ""), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  return vm.runInNewContext(code, { useCallback: (fn) => fn, ...sandbox });
+}
+
+/**
+ * One of the component's effects, as code that opens with this line: what runs
+ * on mount, with its dependency list left off (a test calls it as often as it
+ * needs to see what a re-run does with the state the previous run left).
+ */
+function effectCode(firstLine) {
+  const opening = `useEffect(() => {\n    ${firstLine}`;
+  const start = source.indexOf(opening);
+  assert.notEqual(start, -1, `no effect opens with ${firstLine}`);
+  const end = source.indexOf("\n  }, [", start);
+  assert.notEqual(end, -1, `the effect opening with ${firstLine} never closes`);
+  return ts.transpileModule(`(() => {${source.slice(start + "useEffect(() => {".length, end)}})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+}
+
+/**
+ * What a callback reported from its vm: that realm's objects and arrays carry
+ * that realm's prototypes, which deepEqual will not accept beside this realm's,
+ * so they are copied over (a function, such as a reveal's focus rule, stays itself).
+ */
+function copied(value) {
+  // Array.from, not .map: a sandbox array's own methods hand back a sandbox array.
+  if (Array.isArray(value)) return Array.from(value, copied);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copied(item)]));
+  }
+  return value;
+}
+
+/** An effect, run once with the sandbox standing in for the component's state; its cleanup is the return value. */
+function runEffect(firstLine, sandbox) {
+  return vm.runInNewContext(effectCode(firstLine), sandbox)();
+}
+
+/** Whether the main tree is the tree on the page, from the state the sidebar is in. */
+function mainTreeIsShown(state) {
+  const declaration = "const mainTreeShown = ";
+  const expression = between(declaration, "\n  // The selection still to reveal")
+    .slice(declaration.length)
+    .replace(/;\s*$/, "");
+  const code = ts.transpileModule(`(${expression})`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  return vm.runInNewContext(code, state);
+}
+
+/** A reveal's timestamp, so what the tree is asked for can be asserted whole. */
+const REVEAL_AT = Date.parse("2026-10-02T00:00:00.000Z");
+
+/**
+ * The open session's reveal effect, run against real rows: what it asks the
+ * tree for, and what it saves. Its refs are kept, so one harness shows what a
+ * re-run does with what the previous run left (React runs it again for a new
+ * list, a new ui state or a fold the reader changed).
+ */
+function revealHarness(over = {}) {
+  const asked = { reveal: [], pinned: [], pinnedSaved: [], recent: [], recentSaved: [], groupChoices: [] };
+  const sandbox = {
+    // What React keeps between renders.
+    openRevealRef: { current: null },
+    openRevealSessionIdRef: { current: null },
+    openRevealFocusRef: { current: null },
+    treeRevealIdRef: { current: 0 },
+    // The rows are the tree's own, so the row key and the folds come from them.
+    locateSessionRow,
+    Date: { now: () => REVEAL_AT },
+    allSessions: [session("main")],
+    uiState: treeInput().uiState,
+    runningSessionIds: new Set(),
+    shownGroupExpansion: {},
+    groupExpansion: {},
+    pinnedCollapsed: false,
+    listMode: "projects",
+    recentList: null,
+    recentCollapsed: [],
+    // The list, the ui state, the folds and the tree: ready unless a case says otherwise.
+    loading: false,
+    uiStateLoaded: true,
+    sidebarPrefsRestored: true,
+    mainTreeShown: true,
+    selectedSessionId: null,
+    setPinnedCollapsed: (value) => { asked.pinned.push(value); },
+    savePinnedCollapsed: (value) => { asked.pinnedSaved.push(value); },
+    setRecentCollapsed: (value) => { asked.recent.push(value); },
+    saveRecentCollapsed: (value) => { asked.recentSaved.push(value); },
+    saveGroupChoices: (choices, keys) => { asked.groupChoices.push([choices, keys]); },
+    setTreeReveal: (reveal) => { asked.reveal.push(reveal); },
+    ...over,
+  };
+  const look = vm.runInNewContext(effectCode("if (selectedSessionId !== openRevealSessionIdRef.current) {"), sandbox);
+  return {
+    asked,
+    sandbox,
+    /** One look at the sidebar's state: an effect run, or a re-run after a change. */
+    look(patch = {}) {
+      Object.assign(sandbox, patch);
+      look();
+      return asked;
+    },
+  };
 }
 
 function session(id, { project = "/work/alpha", modified = BASE, ...rest } = {}) {
@@ -133,15 +246,92 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
     assert.deepEqual(deleted, ["main"]);
   }
-  // A project's Delete all sessions clears what the server says it deleted.
-  assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);
+});
+
+test("a project's Delete all sessions clears the drafts of what the server says it deleted", async () => {
+  const { deleteProjectSessions } = await jiti.import("@/lib/sidebar-actions.ts");
+
+  /** One run of the project's delete against a server answering with this outcome. */
+  const deleteRun = ({ deleted, running = [], error = null }) => {
+    const cleared = [];
+    const told = [];
+    const toasts = [];
+    const settled = [];
+    const run = callbackOf("deleteFamilyIds", {
+      deleteProjectSessions,
+      fetch: async (url, request) => {
+        // The server is asked about one part of the ids at a time and answers
+        // for that part: two went, one it kept back.
+        assert.equal(url, "/api/sessions/delete");
+        const ids = JSON.parse(request.body).ids;
+        return {
+          ok: error === null,
+          status: error === null ? 200 : 500,
+          json: async () => (error === null
+            ? {
+              deleted: ids.filter((id) => deleted.includes(id)),
+              running: ids.filter((id) => running.includes(id)),
+            }
+            : { error }),
+        };
+      },
+      setMenu: () => {},
+      deletingRunsRef: { current: new Set() },
+      showToast: (message) => toasts.push(message),
+      t: (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key),
+      clearDraft: (id) => cleared.push(id),
+      onSessionDeleted: (id) => told.push(id),
+      loadSessions: async () => { settled.push("reload"); },
+      focusAfterCommit: () => { settled.push("focus"); },
+    });
+    return { run, cleared, told, toasts, settled };
+  };
+
+  // Two of the three go: only those two drafts follow the server's answer, and
+  // the toast says what was kept back.
+  const part = deleteRun({ deleted: ["main", "side"], running: ["busy"] });
+  await part.run("project:/work/alpha", ["main", "side", "busy"], () => null);
+  // The reload's follow-up (focus moving on) is queued, not awaited by the delete.
+  await settle();
+  assert.deepEqual(part.cleared, ["main", "side"], "a session the server kept back keeps its draft");
+  assert.deepEqual(part.told, ["main", "side"]);
+  assert.deepEqual(part.settled, ["reload", "focus"]);
+  assert.deepEqual(part.toasts, [
+    "sidebar.deletingSessions",
+    "sidebar.deletedManyToast {\"count\":2} · sidebar.keptRunningToast {\"count\":1}",
+  ]);
+
+  // Nothing went: no draft is cleared, whatever the confirmation counted at.
+  const refused = deleteRun({ deleted: [], error: "server said no" });
+  await refused.run("project:/work/alpha", ["main", "side"], () => null);
+  await settle();
+  assert.deepEqual(refused.cleared, []);
+  assert.deepEqual(refused.told, []);
+  assert.deepEqual(refused.toasts, ["sidebar.deletingSessions", "sidebar.deleteFailed {\"error\":\"server said no\"}"]);
 });
 
 test("only Shift skips the session deletion confirmation", () => {
-  assert.match(
-    callbackBody("requestDelete"),
-    /if \(shiftKey\) \{\s*void performDelete\(family\);\s*\} else \{[\s\S]*?setConfirmDeleteRootId\(family\.root\.id\);/,
-  );
+  const deleted = [];
+  const asking = [];
+  const renaming = [];
+  const requestDelete = callbackOf("requestDelete", {
+    performDelete: async (family) => { deleted.push(family.root.id); },
+    setRenamingRootId: (id) => renaming.push(id),
+    setConfirmDeleteRootId: (id) => asking.push(id),
+  });
+  const family = { root: session("main"), subagents: [session("worker")] };
+
+  // Shift+click, Shift+Enter or Shift+D in the menu: the family goes at once.
+  requestDelete(family, true);
+  assert.deepEqual(deleted, ["main"]);
+  assert.deepEqual(asking, [], "no confirmation asked for");
+  assert.deepEqual(renaming, []);
+
+  // The same click without Shift asks first and deletes nothing.
+  requestDelete(family, false);
+  assert.deepEqual(deleted, ["main"], "nothing deleted behind the question");
+  assert.deepEqual(asking, ["main"]);
+  assert.deepEqual(renaming, [null], "an inline rename is closed first");
 });
 
 test("on a desktop the files sit below the sessions by default, both in view", () => {
@@ -590,17 +780,23 @@ test("the running poll keeps the same Set while the running ids stay the same", 
 
 test("a read or a mark in another tab reaches this one: the storage handler adopts that tab's write", async () => {
   const { parseUnreadMarks, sameMarksOr } = await jiti.import("@/lib/unread-markers.ts");
-  const handler = between("const onStorage = (event: StorageEvent) => {", '\n    window.addEventListener("storage", onStorage);');
-  const code = ts.transpileModule(handler, {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText;
   const updaters = [];
-  const onStorage = vm.runInNewContext(`${code}\nonStorage`, {
+  const added = [];
+  const removed = [];
+  const cleanup = runEffect("const onStorage = (event: StorageEvent) => {", {
     UNREAD_SESSIONS_STORAGE_KEY: "pi-web:unread-session-ids",
     parseUnreadMarks,
     sameMarksOr,
     setUnreadMarks: (updater) => updaters.push(updater),
+    window: {
+      addEventListener: (type, handler) => added.push([type, handler]),
+      removeEventListener: (type, handler) => removed.push([type, handler]),
+    },
   });
+  // The listener is on the storage event, which the browser fires only in the
+  // tabs that did not write, and there is exactly one of it.
+  assert.deepEqual(added.map(([type]) => type), ["storage"]);
+  const onStorage = added[0][1];
   const marks = (entries) => new Map(entries);
 
   // Another key's write never touches the unread markers.
@@ -627,44 +823,250 @@ test("a read or a mark in another tab reaches this one: the storage handler adop
   onStorage({ key: "pi-web:unread-session-ids", newValue: "{not json" });
   assert.deepEqual([...updaters.pop()(marks([["a", 1]]))], []);
 
-  // The listener is registered for the storage event and taken off again.
-  assert.match(source, /window\.addEventListener\("storage", onStorage\);/);
-  assert.match(source, /window\.removeEventListener\("storage", onStorage\);/);
+  // The listener is registered for the storage event and taken off again, so a
+  // remounted sidebar has one handler and not two.
+  cleanup();
+  assert.deepEqual(removed, added);
 });
 
-test("the favicon counts sessions that finished while the tab was hidden (#1484)", () => {
+test("the favicon counts sessions that finished while the tab was hidden (#1484)", async () => {
+  const { countFaviconUnread } = await jiti.import("@/lib/favicon-badge.ts");
+
+  /** What the sidebar hands the tab's icon for one set of rows. */
+  const badge = (unread, hidden) => {
+    const synced = [];
+    runEffect("syncFaviconBadge({", {
+      syncFaviconBadge: (counts) => synced.push(counts),
+      countFaviconUnread,
+      awaitingInputSessionIds: new Set(["waiting"]),
+      unreadSessionIds: new Set(unread),
+      hiddenFinishedSessionIds: hidden,
+    });
+    assert.equal(synced.length, 1, "one badge per state change");
+    return copied(synced[0]);
+  };
+
   // The rows exclude the selected session ("already looking"), which is false
-  // while hidden: the badge takes those ids as a separate prop instead.
-  assert.match(source, /hiddenFinishedSessionIds\?: Set<string>;/);
-  assert.match(source, /countFaviconUnread\(unreadSessionIds, hiddenFinishedSessionIds\)/);
-  assert.match(
-    source,
-    /\}, \[awaitingInputSessionIds, unreadSessionIds, hiddenFinishedSessionIds\]\);/,
-  );
+  // while hidden, so those ids are counted beside the unread ones.
+  assert.deepEqual(badge(["read"], new Set(["read", "hidden"])), { awaiting: 1, unread: 2 });
+  // Nothing finished unseen: the unread rows alone are the badge, and a sidebar
+  // whose owner never reports hidden finishes (the prop is absent) is the same.
+  assert.deepEqual(badge(["read"], new Set()), { awaiting: 1, unread: 1 });
+  assert.deepEqual(badge(["read", "other"], undefined), { awaiting: 1, unread: 2 });
 });
 
 test("every way of opening a session reveals its row through one effect keyed on the selected id (#1595)", () => {
-  const effect = between("const mainTreeShown = ", "\n  // Fork (the row menu's F)");
-  // The tree is on the page: its tab (or no tabs), no archive view and no search results over it.
-  assert.match(effect, /\(stacked \|\| sidebarTab === "sessions"\)\s+&& !archiveView\s+&& !\(sessionSearchOpen && sessionSearchQuery\.trim\(\) !== ""\)/);
-  // A new selection is noted once, and revealed once when the tree can show it.
-  assert.match(effect, /if \(selectedSessionId !== openRevealSessionIdRef\.current\) \{/);
-  assert.match(effect, /if \(!sessionId \|\| loading \|\| !uiStateLoaded \|\| !sidebarPrefsRestored \|\| !mainTreeShown\) return;\n    openRevealRef\.current = null;/);
-  assert.match(effect, /locateSessionRow\(\{/);
-  // The folds are back first: the restore sets this flag in the same batch.
-  assert.match(source, /if \(loadShowIgnoredFiles\(\)\) setShowIgnoredFiles\(true\);\n    setSidebarPrefsRestored\(true\);/);
-  // It scrolls only as far as needed and moves focus only where a fork allows it.
-  assert.match(effect, /block: "nearest",/);
-  assert.match(effect, /focus\?\.sessionId === sessionId \? \{ takeFocusFrom: focus\.takeFocusFrom \} : \{\}/);
-  // A fold over the row is opened as the user's own choice would be.
-  assert.match(effect, /savePinnedCollapsed\(false\);/);
-  assert.match(effect, /saveGroupChoices\(next, \[location\.projectKey\]\);/);
+  // The list is still loading: the selection waits, it is not dropped.
+  const waiting = revealHarness();
+  waiting.look({ selectedSessionId: "main", loading: true });
+  assert.deepEqual(waiting.asked.reveal, []);
+  assert.equal(waiting.sandbox.openRevealRef.current, "main", "the row is still owed");
 
-  // The fork has no reveal of its own any more: it hands its focus rule to the effect.
-  const fork = callbackBody("openForked");
-  assert.doesNotMatch(fork, /setTreeReveal/);
-  assert.doesNotMatch(fork, /saveGroupChoices/);
-  assert.match(fork, /openRevealFocusRef\.current = \{\s+sessionId: forked\.id,/);
-  // Only the open session's effect and a moved group ask the main tree for a row.
-  assert.equal(source.match(/\bsetTreeReveal\(\{/g)?.length, 2);
+  // The list landed: the row is asked for, and scrolled only as far as needed.
+  waiting.look({ loading: false });
+  assert.deepEqual(copied(waiting.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:group:main", block: "nearest" }]);
+
+  // The same selection again — a run, the running poll, a list reload, another
+  // tab's change — moves nothing: the row was revealed once.
+  waiting.look({ allSessions: [session("main"), session("later", { modified: BASE + 60_000 })] });
+  assert.equal(waiting.asked.reveal.length, 1, "one reveal per selection");
+  assert.equal(waiting.sandbox.openRevealRef.current, null);
+
+  // A new selection is noted and revealed at once, and its row is the tree's own.
+  waiting.look({ selectedSessionId: "later" });
+  assert.deepEqual(copied(waiting.asked.reveal[1]), { id: 2, at: REVEAL_AT, rowKey: "session:group:later", block: "nearest" });
+
+  // The ui state is not read yet, or the browser's folds are not back: the row
+  // would be looked for in a tree that is not the one the reader is shown.
+  for (const gate of [{ uiStateLoaded: false }, { sidebarPrefsRestored: false }]) {
+    const held = revealHarness();
+    held.look({ selectedSessionId: "main", ...gate });
+    assert.deepEqual(held.asked.reveal, [], JSON.stringify(gate));
+    assert.equal(held.sandbox.openRevealRef.current, "main", "still owed once the gate opens");
+    held.look({ uiStateLoaded: true, sidebarPrefsRestored: true });
+    assert.equal(held.asked.reveal.length, 1);
+  }
+
+  // A session the rows do not hold (deleted meanwhile, or archived) asks for nothing.
+  const missing = revealHarness();
+  missing.look({ selectedSessionId: "gone" });
+  assert.deepEqual(missing.asked.reveal, []);
+  assert.deepEqual(missing.asked.pinnedSaved, []);
+});
+
+test("the row is revealed only while the main tree is the tree on the page", () => {
+  const onSessionsTab = { stacked: false, sidebarTab: "sessions", archiveView: false, sessionSearchOpen: false, sessionSearchQuery: "" };
+  assert.equal(mainTreeIsShown(onSessionsTab), true);
+  // No tabs at all (the files under the sessions): the tree is always there.
+  assert.equal(mainTreeIsShown({ ...onSessionsTab, stacked: true, sidebarTab: "files" }), true);
+  // The files tab in its place.
+  assert.equal(mainTreeIsShown({ ...onSessionsTab, sidebarTab: "files" }), false);
+  // The archive view, or search results laid over the tree.
+  assert.equal(mainTreeIsShown({ ...onSessionsTab, archiveView: true }), false);
+  assert.equal(mainTreeIsShown({ ...onSessionsTab, sessionSearchOpen: true, sessionSearchQuery: "note" }), false);
+  // The field is open but holds nothing: those are still the tree's rows.
+  assert.equal(mainTreeIsShown({ ...onSessionsTab, sessionSearchOpen: true, sessionSearchQuery: "   " }), true);
+
+  // A selection waiting behind that gate is revealed when the reader comes back.
+  const away = revealHarness();
+  away.look({ selectedSessionId: "main", mainTreeShown: false });
+  assert.deepEqual(away.asked.reveal, []);
+  away.look({ mainTreeShown: true });
+  assert.equal(away.asked.reveal.length, 1);
+});
+
+test("a fold over the row is opened the way the reader's own choice would open it", () => {
+  const pinned = { version: 1, revision: 0, sessions: { main: { pinnedAt: BASE } }, projects: {} };
+  const foldedPinned = revealHarness({ uiState: pinned, pinnedCollapsed: true });
+  foldedPinned.look({ selectedSessionId: "main" });
+  assert.deepEqual(foldedPinned.asked.pinned, [false]);
+  assert.deepEqual(foldedPinned.asked.pinnedSaved, [false], "the choice is saved, not only applied for this reveal");
+  assert.deepEqual(copied(foldedPinned.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:pinned:main", block: "nearest" }]);
+  // The section open already: nothing is written, the row is only scrolled to.
+  const openPinned = revealHarness({ uiState: pinned, pinnedCollapsed: false });
+  openPinned.look({ selectedSessionId: "main" });
+  assert.deepEqual(openPinned.asked.pinnedSaved, []);
+  assert.equal(openPinned.asked.reveal.length, 1);
+
+  // A group folded on purpose is opened, and counts as the newest choice.
+  const folded = revealHarness({
+    allSessions: [session("main"), session("other", { project: "/work/other" })],
+    groupExpansion: { "/work/alpha": false, "/work/other": true },
+    shownGroupExpansion: { "/work/alpha": false, "/work/other": true },
+  });
+  folded.look({ selectedSessionId: "main" });
+  assert.equal(folded.asked.groupChoices.length, 1);
+  const [choices, keys] = folded.asked.groupChoices[0];
+  assert.deepEqual(copied(keys), ["/work/alpha"]);
+  assert.equal(choices["/work/alpha"], true);
+  assert.deepEqual(Object.keys(choices), ["/work/other", "/work/alpha"], "the opened group is re-inserted, so it is the newest choice");
+  assert.deepEqual(copied(folded.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:group:main", block: "nearest" }]);
+
+  // The recent list's folded section holds the row: it opens, and the other
+  // folds the reader set stay folded.
+  const recent = revealHarness({
+    allSessions: [session("old", { modified: BASE - 30 * 86_400_000 })],
+    listMode: "recent",
+    recentList: { today: BASE, collapsed: new Set(["earlier", "yesterday"]) },
+    recentCollapsed: ["earlier", "yesterday"],
+  });
+  recent.look({ selectedSessionId: "old" });
+  assert.deepEqual(copied(recent.asked.recent), [["yesterday"]]);
+  assert.deepEqual(copied(recent.asked.recentSaved), [["yesterday"]]);
+  assert.deepEqual(copied(recent.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:recent:old", block: "nearest" }]);
+});
+
+test("the folds are back before the reveal is let go: the restore raises its flag last", () => {
+  const order = [];
+  const note = (what) => () => { order.push(what); };
+  runEffect("const tab = loadSidebarTab();", {
+    loadSidebarTab: () => "sessions",
+    loadGroupExpansion: () => ({ "/work/alpha": false }),
+    loadPinnedCollapsed: () => true,
+    loadListMode: () => "recent",
+    loadRecentCollapsed: () => ["yesterday"],
+    loadArchiveCollapsed: () => ["/work/alpha"],
+    loadFilesCollapsed: () => true,
+    loadShowIgnoredFiles: () => true,
+    forgetRetiredSidebarKeys: note("retired keys"),
+    setSidebarTab: note("tab"),
+    setGroupExpansion: note("groups"),
+    setPinnedCollapsed: note("pinned section"),
+    setListMode: note("list mode"),
+    setRecentCollapsed: note("recent folds"),
+    setArchiveCollapsed: note("archive folds"),
+    setFilesCollapsed: note("files section"),
+    setShowIgnoredFiles: note("ignored files"),
+    setSidebarPrefsRestored: note("prefs restored"),
+  });
+  // Every fold the reveal may have to open is restored in this one batch, and
+  // the flag the reveal waits on is raised after them (a group that reads as
+  // open and then folds comes back over the row). The tab the server rendered
+  // is never re-applied.
+  assert.deepEqual(order, [
+    "groups", "pinned section", "list mode", "recent folds", "archive folds", "files section", "ignored files",
+    "prefs restored", "retired keys",
+  ]);
+});
+
+test("a fork hands its focus rule to the open session's reveal and scrolls nothing itself", () => {
+  /** A fork, run: the sandbox is the component's state, the arrays its reports. */
+  const forkRun = ({ archiveView = false, panel = null } = {}) => {
+    const asked = { reveal: [], groupChoices: [], selected: [], views: [], loads: 0 };
+    const refs = {
+      archiveCloseFocusRef: { current: null },
+      openRevealFocusRef: { current: null },
+      panelScrollTopsRef: { current: new Map() },
+    };
+    if (panel) refs.panelScrollTopsRef.current.set(panel, 120);
+    const open = callbackOf("openForked", {
+      ...refs,
+      archiveView,
+      sessionsPanelRef: { current: { querySelector: () => panel } },
+      CSS: { escape: (value) => value },
+      setArchiveView: (value) => { asked.views.push(value); },
+      handleSelectSessionFromList: (info, _select, _reveal, options) => { asked.selected.push([info.id, options]); },
+      loadSessions: async () => { asked.loads += 1; },
+      // What the fork must not do: the open session's effect owns the reveal.
+      setTreeReveal: (reveal) => { asked.reveal.push(reveal); },
+      saveGroupChoices: (choices, keys) => { asked.groupChoices.push([choices, keys]); },
+    });
+    return { open, asked, refs };
+  };
+
+  /** An element the focus is on, answering `closest` for the rows it sits in. */
+  const inside = (rows) => ({
+    closest: (selector) => {
+      const key = rows.find((name) => selector.includes(name));
+      return key === undefined ? null : { name: key };
+    },
+  });
+
+  const copy = session("copy");
+  const fromRow = forkRun({ archiveView: true, panel: { name: "the main tree's scroller" } });
+  fromRow.open(copy, "session:group:main");
+  // Nothing is asked of the tree, and no fold choice is written: the reveal does both.
+  assert.deepEqual(fromRow.asked.reveal, [], "the fork reveals no row of its own");
+  assert.deepEqual(fromRow.asked.groupChoices, []);
+  // The archive view goes back (the copy has no pin or archive flag), with the
+  // main tree's saved scroll, which would be put back over the reveal.
+  assert.deepEqual(fromRow.asked.views, [false]);
+  assert.equal(fromRow.refs.panelScrollTopsRef.current.size, 0);
+  // The copy opens as a row click opens it, and the drawer stays out of the way.
+  assert.deepEqual(copied(fromRow.asked.selected), [["copy", { keepSidebarOpen: true }]]);
+  assert.equal(fromRow.asked.loads, 1, "the route invalidated the list, so the next load has the copy");
+
+  // Focus may move only from the row its Fork was clicked on, or the archive's Close.
+  const focus = fromRow.refs.openRevealFocusRef.current;
+  assert.equal(focus.sessionId, "copy");
+  assert.equal(focus.takeFocusFrom(inside(["session:group:main"])), true);
+  assert.equal(focus.takeFocusFrom(inside(["session:group:other"])), false);
+  const archiveClose = { ...inside([]), name: "the archive's Back" };
+  fromRow.refs.archiveCloseFocusRef.current = archiveClose;
+  assert.equal(focus.takeFocusFrom(archiveClose), true, "the focus that fell to the archive's Close");
+  assert.equal(focus.takeFocusFrom(inside(["session:group:copy"])), false, "anywhere else it stays put");
+
+  // The toast's Open opens the copy as a row click does: no row may lose its focus.
+  const fromToast = forkRun();
+  fromToast.open(copy, null);
+  assert.deepEqual(copied(fromToast.asked.selected), [["copy", { keepSidebarOpen: false }]]);
+  assert.equal(fromToast.refs.openRevealFocusRef.current.takeFocusFrom(inside(["session:group:main"])), false);
+
+  // The reveal carries that rule to the tree, for the copy's own session only.
+  const takeFocusFrom = () => true;
+  const carried = revealHarness({
+    allSessions: [session("main"), copy],
+    openRevealFocusRef: { current: { sessionId: "copy", takeFocusFrom } },
+  });
+  carried.look({ selectedSessionId: "copy" });
+  assert.deepEqual(copied(carried.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:group:copy", block: "nearest", takeFocusFrom }]);
+
+  // A rule left over for another session is dropped, not carried to this one.
+  const notYours = revealHarness({
+    allSessions: [session("main"), copy],
+    openRevealFocusRef: { current: { sessionId: "main", takeFocusFrom } },
+  });
+  notYours.look({ selectedSessionId: "copy" });
+  assert.deepEqual(copied(notYours.asked.reveal), [{ id: 1, at: REVEAL_AT, rowKey: "session:group:copy", block: "nearest" }]);
+  assert.equal(notYours.sandbox.openRevealFocusRef.current, null, "the rule is used or dropped, never kept");
 });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true, tryNative: false });
@@ -39,6 +41,16 @@ function render(props = {}) {
     onCreateWorktree: async () => ({ error: "unused" }),
     ...props,
   })));
+}
+
+/** An effect's body, as code: from its first line to the `}, […]);` that closes it. */
+function effectBody(text, firstLine) {
+  const opening = `useEffect(() => {\n    ${firstLine}`;
+  const start = text.indexOf(opening);
+  assert.notEqual(start, -1, `no effect opens with ${firstLine}`);
+  const end = text.indexOf("\n  }, [", start);
+  assert.notEqual(end, -1, `the effect opening with ${firstLine} never closes`);
+  return text.slice(start + "useEffect(() => {".length, end);
 }
 
 test("the bar shows the project's name and the worktree's branch as two menu buttons", () => {
@@ -87,11 +99,82 @@ test("the worktree button needs a worktree list: a non-git folder or a subdirect
   );
 });
 
+/**
+ * The bar's mount effect that hands focus to the control the move came from,
+ * run with a picker handle in place of the mounted one. A static render never
+ * runs an effect and never attaches the picker's imperative handle, so this is
+ * where the choice of control can be watched.
+ */
+function runFocusEffect({ initialFocus, shown = {} }) {
+  const effect = ts.transpileModule(`(() => {${effectBody(source, "const from = initialFocusRef.current;")}})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const asked = [];
+  const lookedUp = [];
+  const done = [];
+  const page = { name: "the page's document" };
+  const initialFocusRef = { current: initialFocus };
+  const run = vm.runInNewContext(effect, {
+    initialFocusRef,
+    onInitialFocusDoneRef: { current: () => done.push(1) },
+    pickerRef: { current: { button: (control) => { lookedUp.push(control); return shown[control] ?? null; } } },
+    focusIfLost: (document, element) => asked.push([document, element]),
+    document: page,
+  });
+  return { run, asked, lookedUp, done, initialFocusRef };
+}
+
 test("the control a move came from takes focus in the bar of the new composer", () => {
-  assert.match(source, /const from = initialFocusRef\.current;\s*if \(!from\) return;\s*initialFocusRef\.current = null;\s*onInitialFocusDoneRef\.current\(\);\s*const picker = pickerRef\.current;\s*focusIfLost\(document, \(from === "worktree" \? picker\?\.button\("worktree"\) : null\) \?\? picker\?\.button\("project"\) \?\? null\);/);
+  const worktree = { name: "the worktree button" };
+  const project = { name: "the project button" };
+
+  // A move from the worktree's menu goes back to the worktree's button.
+  const fromWorktree = runFocusEffect({ initialFocus: "worktree", shown: { worktree, project } });
+  fromWorktree.run();
+  assert.deepEqual(fromWorktree.asked, [[{ name: "the page's document" }, worktree]]);
+  assert.deepEqual(fromWorktree.lookedUp, ["worktree"], "the worktree's button is the one asked for");
+  assert.equal(fromWorktree.done.length, 1, "the composer is told the focus landed");
+
+  // A move from the project's menu never looks for a worktree button.
+  const fromProject = runFocusEffect({ initialFocus: "project", shown: { worktree, project } });
+  fromProject.run();
+  assert.deepEqual(fromProject.lookedUp, ["project"]);
+  assert.deepEqual(fromProject.asked.map(([, element]) => element), [project]);
+
+  // The worktree went away with the move that chose the project's own folder:
+  // the button the bar has is the one it takes.
+  const noWorktree = runFocusEffect({ initialFocus: "worktree", shown: { project } });
+  noWorktree.run();
+  assert.deepEqual(noWorktree.lookedUp, ["worktree", "project"]);
+  assert.deepEqual(noWorktree.asked.map(([, element]) => element), [project]);
+
+  // No picker at all: nothing is asked for, and the composer is still told.
+  const noButtons = runFocusEffect({ initialFocus: "worktree", shown: {} });
+  noButtons.run();
+  assert.deepEqual(noButtons.asked.map(([, element]) => element), [null]);
+
+  // A composer that did not come from a move leaves the focus where it is.
+  const noMove = runFocusEffect({ initialFocus: null, shown: { worktree, project } });
+  noMove.run();
+  assert.deepEqual(noMove.asked, []);
+  assert.deepEqual(noMove.lookedUp, []);
+  assert.deepEqual(noMove.done, []);
+
+  // Once: React's double-invoked mount effect finds the ref already cleared,
+  // so the same move does not report a second focus landing.
+  const twice = runFocusEffect({ initialFocus: "worktree", shown: { worktree, project } });
+  twice.run();
+  assert.equal(twice.initialFocusRef.current, null);
+  twice.run();
+  assert.equal(twice.done.length, 1);
+  assert.equal(twice.lookedUp.length, 1);
 });
 
 test("the header: the brand and its versions line, then the bar right above the composer, only while the page is empty", () => {
+  // Source text, on purpose: it is ChatWindow's own rendering, and no unit test can render
+  // it — the component mounts useAgentSession (a fetch and an EventSource graph) and imports
+  // next/image, which nothing here resolves (`next` is not installed; only `vinext` is).
+  // Exporting the hero, or a browser check, is what would be needed.
   const start = chatWindowSource.indexOf("{isEmptyNew && (\n          <div className=\"new-session-hero\"");
   assert.ok(start > 0);
   const hero = chatWindowSource.slice(start, chatWindowSource.indexOf("{chatInputElement}", start));
@@ -103,12 +186,14 @@ test("the header: the brand and its versions line, then the bar right above the 
   // The versions line: the version in use, the update link when there is
   // one (→ v<latest> ↗), then pi's.
   assert.match(shape[1], /^\s*<span>web v\{process\.env\.NEXT_PUBLIC_APP_VERSION \?\? "0\.0\.0"\}<\/span>\s*<NewSessionUpdateLink label=\{\(version\) => t\("appUpdate\.releaseNotes", \{ version \}\)\} \/>\s*<span aria-hidden="true">·<\/span>\s*<span className="new-session-meta-pi">pi v\{process\.env\.NEXT_PUBLIC_PI_VERSION \?\? "0\.0\.0"\}<\/span>\s*$/);
-  assert.doesNotMatch(chatWindowSource, /new-session-versions|new-session-hero-row|new-session-version"/);
-  // Nothing renders the bar elsewhere.
+  // Nothing renders the bar elsewhere: one use of the prop in the whole file.
   assert.equal((chatWindowSource.match(/newSessionContextBar\}/g) ?? []).length, 1);
 });
 
 test("the update link: once per page, in the versions line, styled by classes", () => {
+  // Source text, on purpose: the link and the page's one check are module private (ChatWindow
+  // exports nothing of them), and the check runs in an effect, which a static render never
+  // runs. Rendering ChatWindow — or a browser — is what would be needed to watch them.
   assert.match(chatWindowSource, /let appUpdateCheck: Promise<AppUpdateResponse \| null> \| null = null;\s*let appUpdateFound: AppUpdateResponse \| null = null;/);
   assert.match(chatWindowSource, /appUpdateCheck \?\?= fetch\("\/api\/app-update"\)/);
   // A failure is forgotten: a later header asks again.
