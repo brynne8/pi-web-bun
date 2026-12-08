@@ -20,7 +20,7 @@ test("groups the leading segment when the history page starts mid-turn", () => {
 test("renders a turn as its segments, so nothing the model wrote is filed away", () => {
   // One fold per run of thinking and tool calls, with the text between them
   // rendered in place: the turn's words used to sit inside the group.
-  assert.match(source, /const segments = splitTurnSegments\(messages, userIdx \+ 1, endIdx\)/);
+  assert.match(source, /const segments = splitTurnSegments\(messages, userIdx \+ 1, endIdx, isOutcomeTool\)/);
   assert.match(source, /for \(const \[segmentIdx, segment\] of segments\.entries\(\)\)/);
   assert.match(source, /if \(segment\.kind === "process"\) \{/);
   // An answer segment's views render directly: mergeSegmentViews is the identity for
@@ -85,7 +85,7 @@ test("a running turn folds each step as the next one starts", () => {
   // tool loop kept every step on screen. It folds the same way history does now,
   // except that the step in progress stays open.
   assert.match(source, /const isLiveTail = \(sessionBusy \|\| isStreaming\) && endIdx === messages\.length && userIdx === lastAnchorIdx/);
-  assert.match(source, /const liveSegments = splitTurnSegments\(messages, userIdx \+ 1, endIdx\)/);
+  assert.match(source, /const liveSegments = splitTurnSegments\(messages, userIdx \+ 1, endIdx, isOutcomeTool\)/);
   assert.match(source, /for \(const item of planTurnRender\(liveSegments, groupStartIdx, endIdx\)\)/);
   assert.match(source, /if \(segment\.kind === "process" && liveSegmentIdx !== lastLiveSegmentIdx\)/);
   assert.match(source, /const lastLiveSegmentIdx = liveSegments\.length - 1/);
@@ -115,9 +115,20 @@ test("passes a grouped turn's MessageViews the same copies on every render (#100
 });
 
 test("a group's contents are not the turn's scroll target", () => {
-  // The minimap and the jump-to-message refs belong on the answer; a collapsed
-  // group holds the workings, which the user cannot see at that moment.
-  assert.match(source, /attachRef: segment\.kind === "answer"/);
+  // The minimap and the jump-to-message refs belong on what stays on screen — the
+  // turn's words and a card reporting an outcome — never on a collapsed group, whose
+  // workings the user cannot see at that moment.
+  assert.equal(source.match(/attachRef: segment\.kind !== "process"/g)?.length, 2, "the running turn's path and history's");
+});
+
+test("a call reporting an outcome is never merged into a run of its neighbours", () => {
+  // Source text, on purpose: which calls merge at all is `lib/tool-call-runs.test.mjs`; what is
+  // read here is this page refusing a run for a part that holds an outcome call, since a report
+  // folded into `tool ×3` is the one thing on the turn the reader would not find.
+  assert.match(
+    source,
+    /if \(calls\.some\(\(call\) => isOutcomeTool\(call\.toolName\)\)\) return \{ family: null, callCount: calls\.length \}/,
+  );
 });
 
 test("skips custom messages without display and counts them nowhere (#1043)", () => {

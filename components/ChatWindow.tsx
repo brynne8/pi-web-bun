@@ -308,10 +308,13 @@ let composerFocusedOnPageLoad = false;
  * a thought (hidden or not) and a note beside the calls do not count, because
  * they are commentary on the calls rather than blocks of their own.
  */
-function partToolFamily(blocks: readonly AssistantContentBlock[]): { family: ToolFamily | null; toolName?: string; callCount: number } {
+function partToolFamily(blocks: readonly AssistantContentBlock[], isOutcomeTool: (toolName: string) => boolean): { family: ToolFamily | null; toolName?: string; callCount: number } {
   const calls = blocks.filter((block) => block.type === "toolCall");
   if (calls.length === 0) return { family: null, callCount: 0 };
   if (blocks.length !== calls.length) return { family: null, callCount: 0 };
+  // A call reporting an outcome stands alone however many neighbours it has: inside a
+  // run's `tool ×3` it stops being the thing the reader came to read.
+  if (calls.some((call) => isOutcomeTool(call.toolName))) return { family: null, callCount: calls.length };
   const family = toolCallFamily(calls[0].toolName);
   if (family === "other") return { family: null, callCount: 0 };
   if (!calls.every((call) => toolCallFamily(call.toolName) === family)) return { family: null, callCount: 0 };
@@ -1016,6 +1019,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const webCardSessionId = session?.id;
   const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
+  // A tool whose card reports an outcome: its call is what the turn produced, so it is kept
+  // out of the folded workings and out of a merged run (docs/agents/sessions.md).
+  const isOutcomeTool = useCallback((toolName: string) => webCards.get(toolName)?.outcome === true, [webCards]);
   const webCardContext = useMemo<WebCardContextValue | null>(() => (
     webCardSessionId && messageCwd && webCards.size > 0
       ? { sessionId: webCardSessionId, cwd: messageCwd, cards: webCards, waits: webCardWaits, answer: answerWebCard, fallBack: fallBackWebCard }
@@ -1254,7 +1260,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         // group, and only the step in progress stays open. A turn with no text keeps
         // everything open until it ends, then folds as a whole. The token counts, Copy
         // and the failure wait for the footer at the turn's end.
-        const liveSegments = splitTurnSegments(messages, userIdx + 1, endIdx);
+        const liveSegments = splitTurnSegments(messages, userIdx + 1, endIdx, isOutcomeTool);
         const lastLiveSegmentIdx = liveSegments.length - 1;
         for (const item of planTurnRender(liveSegments, groupStartIdx, endIdx)) {
           if (item.kind === "raw") {
@@ -1289,7 +1295,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             segmentRefIdx ??= visibleRefIndexByMessage.get(part.index);
             views.push({
               node: renderMessage(part.index, {
-                attachRef: segment.kind === "answer",
+                attachRef: segment.kind !== "process",
                 keyPrefix: `segment-${liveSegmentIdx}-${part.start}`,
                 messageOverride: view,
                 blockIndexOffset: part.start,
@@ -1297,7 +1303,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 hideFinishedThinking: !thinkingVisible,
               }),
               messageIdx: part.index,
-              ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking")),
+              ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
             });
           }
           // The step in progress (the last segment) stays open; every earlier
@@ -1342,7 +1348,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       // calls between them folds into a group of its own, so a long turn
       // reads as several groups with the sentences in between rather than
       // one fold holding everything up to its last tool call.
-      const segments = splitTurnSegments(messages, userIdx + 1, endIdx);
+      const segments = splitTurnSegments(messages, userIdx + 1, endIdx, isOutcomeTool);
       // Whether anything the model wrote is on the screen. A turn that wrote
       // none of it still folds its workings: only a truncation with no answer
       // anywhere asks to be handled here (the Compact button below).
@@ -1396,8 +1402,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           segmentRefIdx ??= visibleRefIndexByMessage.get(part.index);
           views.push({
             node: renderMessage(part.index, {
-              // A group's contents are not the turn's scroll target: its answer is.
-            attachRef: segment.kind === "answer",
+              // A group's contents are not the turn's scroll target: what stays on screen is.
+            attachRef: segment.kind !== "process",
             keyPrefix: `segment-${segmentIdx}-${part.start}`,
             messageOverride: view,
             blockIndexOffset: part.start,
@@ -1408,7 +1414,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               hideFinishedThinking: !thinkingVisible,
             }),
             messageIdx: part.index,
-            ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking")),
+            ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
           });
         }
 
@@ -1546,7 +1552,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     forkingEntryId, editEntryId, sessionBusy, isStreaming, bashRunning, isNew, turnAnchors,
     isCompacting, compactError, forkFromMessage, handleEditContent, cancelEdit, handleCompact,
     onOpenFile, onOpenTurnChanges, onOpenSubagent, onOpenReadSnapshot, t, locale, messageRefs, lastUserMsgRef,
-    liveUserEntryIds, thinkingVisible,
+    liveUserEntryIds, thinkingVisible, isOutcomeTool,
   ]);
 
   const availableThinkingLevels = displayModelValue
