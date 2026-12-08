@@ -30,10 +30,13 @@ test("the anchor does not ride a button that may not render", () => {
 });
 
 test("the row's two buttons sit in the group, after the chat's own actions", () => {
-  // Source text, on purpose: the claim is the order of children in `AppShell`'s own render
-  // body, and mounting `AppShell` starts the app — fetches, an event stream, every panel.
-  // The group itself is rendered and asserted beside this: the anchor sits on the group's
-  // element alone, and a `TopBarRightGroup` holds whatever the row puts in it.
+  // Source text, on purpose: the claim is the order of children in `AppShell`'s own render body.
+  // The component does render statically here (alias `next/navigation` and `next/image`), but a
+  // static render runs no effects, so nothing is fetched and no session is loaded: with
+  // `showChat` false the trust warning, the chat's actions and the stats button each return null
+  // and only the file toggle draws, so no markup says which child sits before the group. A browser
+  // that opened a session would. The group itself is rendered and asserted beside this: the anchor
+  // sits on the group's element alone, and it holds whatever the row puts in it.
   assert.match(
     shell,
     /renderChatToolbarActions\(false\)\}[\s\S]*?<TopBarRightGroup>[\s\S]*?renderSessionStatsButton\(false\)[\s\S]*?renderMainFileToggle\(false\)[\s\S]*?<\/TopBarRightGroup>/,

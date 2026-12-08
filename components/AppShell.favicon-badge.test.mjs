@@ -66,11 +66,11 @@ test("a stopped run, an unfinished task, a subagent or a side chat never badges 
 });
 
 test("opening the tab drops the hidden finishes (#1484)", () => {
-  // Not observable from a unit test: the listener is registered by the app root's own
-  // effect, and `AppShell` cannot be mounted here (it owns the router state, the panels
-  // and every stream). What would prove it is a browser firing visibilitychange and
-  // focus at the mounted app, which no check in this suite does today. So these three
-  // lines are the claim, kept as text.
+  // Source text, on purpose: the listener is registered by the app root's own effect, and a static
+  // render runs no effects. `AppShell` does render here once `next/navigation` and `next/image` are
+  // aliased, but it registers nothing, so there is no listener to fire at. What would prove it is a
+  // browser firing visibilitychange and focus at the mounted app, which no check in this suite does
+  // today. So these three lines are the claim, kept as text.
   assert.match(source, /document\.addEventListener\("visibilitychange", clearIfSeen\);/);
   assert.match(source, /window\.addEventListener\("focus", clearIfSeen\);/);
   assert.match(source, /setHiddenFinishedSessionIds\(\(prev\) => \(prev\.size === 0 \? prev : new Set\(\)\)\);/);

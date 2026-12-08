@@ -216,11 +216,12 @@ test("a failed cancel is shown while the sign-in runs, and not once it has ended
 });
 
 test("the row's words come from the locale files", () => {
-  // Source text, on purpose: a scan for words written into the JSX instead of the locale
-  // files. A hard-coded sentence renders its words as happily as a key, so rendering proves
-  // nothing here; the rendered row states are asserted above.
+  // Source text, on purpose: the keys the row asks for are read out of its text, and a rendered
+  // row shows the words a key produced only for the states a test reaches (the row states
+  // themselves are rendered and asserted above). This file carried its own copy of the rule that
+  // no English sentence is written into the JSX instead of the locale files; that rule is the
+  // tree's and is scanned once, in lib/i18n-keys.test.mjs.
   const keys = [...source.matchAll(/t\("([^"]+)"/g)].map((match) => match[1]);
   assert.ok(keys.length >= 20);
   for (const key of keys) assert.equal(typeof messages[key], "string", `${key} is missing from en.ts`);
-  assert.doesNotMatch(source, />\s*[A-Z][a-z]+(?: [a-z]+){2,}[.:]?\s*</);
 });

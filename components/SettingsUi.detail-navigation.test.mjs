@@ -44,8 +44,10 @@ test("a row or the add button opens the detail unless its handler prevented that
 });
 
 test("a phone's Settings levels live in the history: Back goes up one, closing drops them", () => {
-  // Source text, on purpose: the whole mechanism is the History API and effects — a browser
-  // pressing Back is the only thing that runs it, and the tree carries no DOM harness.
+  // Source text, on purpose: `usePhoneSettingsLevel` is module-private in `SettingsPanel.tsx`, so
+  // the fixture that does run a hook's effects (`hooks/__fixtures__/react-hook-shim.mjs`) has no
+  // hook of this name to mount; and the level lives in the History API, so what would drive it is a
+  // browser pressing Back.
   const hook = panelSource.match(/function usePhoneSettingsLevel[\s\S]*?\n\}\n/)?.[0] ?? "";
   // The entry keeps Next's router state and the URL.
   assert.match(hook, /window\.history\.pushState\(window\.history\.state, ""\)/);
@@ -57,8 +59,9 @@ test("a phone's Settings levels live in the history: Back goes up one, closing d
 });
 
 test("a phone's level change slides in by direction, before paint, and stands still under reduced motion", () => {
-  // Source text, on purpose: `matchMedia`, element animations and `useLayoutEffect` — the
-  // browser's side, where this branch adds no check.
+  // Source text, on purpose: `animatePhoneLevelChange` is module-private too, so nothing outside
+  // `SettingsPanel.tsx` can call it with a direction; and what it does is read `matchMedia` and
+  // animate elements — the painted side, where this branch adds no check.
   const animate = panelSource.match(/function animatePhoneLevelChange[\s\S]*?\n\}\n/)?.[0] ?? "";
   assert.match(animate, /prefers-reduced-motion: reduce\)"\)\.matches\) return;/);
   assert.match(animate, /const forward = PHONE_LEVEL_DEPTH\[to\] > PHONE_LEVEL_DEPTH\[from\];/);

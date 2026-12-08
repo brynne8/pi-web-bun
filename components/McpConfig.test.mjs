@@ -446,11 +446,10 @@ test("every string the panel shows is translated", () => {
   ];
   assert.ok(literal(source).length >= 40);
   for (const key of keys) assert.equal(typeof messages[key], "string", `${key} is missing from en.ts`);
-  // Source text, on purpose: the scan's intended trigger is a new sentence written into the
-  // JSX instead of the locale files, which no render of a row would show — a hard-coded string
-  // draws its words just as happily as a key does.
-  // No English sentence is written into the markup itself.
-  assert.doesNotMatch(source, />\s*[A-Z][a-z]+(?: [a-z]+){2,}[.:]?\s*</);
+  // Source text, on purpose: which keys the panel asks for is in its text, and a render shows the
+  // words a key produced only for the row states a test reaches. The companion rule — no English
+  // sentence written between tags instead of into the locale files, which no render can show — is
+  // the tree's, and is landed once in lib/i18n-keys.test.mjs rather than per area.
 });
 
 /** The selected server's exposure dropdown: its opening tag, and each option with whether it is selected. */

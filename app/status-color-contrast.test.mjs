@@ -6,6 +6,8 @@ import { DARK_THEMES, LIGHT_THEMES } from "../lib/theme.ts";
 // Status text (--danger / --warning / --success) and a diff's changed lines must read in
 // every theme: WCAG AA (4.5:1) on the surfaces they sit on, and a changed line's text on
 // its tint over them. e2e/themes.mjs checks the body text against the live page.
+// Source text, on purpose: the declarations' own arithmetic — the value a token is given, not the
+// colour a page ends with, which is e2e/themes.mjs's to measure over getComputedStyle.
 const css = readFileSync(new URL("./globals.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The top-level rules (not those inside @media or @supports), in source order. */
@@ -112,6 +114,8 @@ for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
 // (a light green on white is 1.7:1). Backgrounds keep their own colors: white text sits on a
 // red button, and a light token there would not read. Categorical palettes (the terminal's
 // ANSI colors, the favicon badge, the reasoning-level scale) are not status.
+// Source text, on purpose: a literal and a token can paint the same colour, so this is a fact about
+// the words a component carries — no browser would see it. This scan is that rule's only home.
 test("status text, strokes and borders take the tokens, not literal colors", async () => {
   const { readdirSync } = await import("node:fs");
   const STATUS_HEX = /#(?:4ade80|22c55e|16a34a|10b981|34d399|f87171|ef4444|dc2626|b91c1c|f59e0b|fbbf24|d97706|ca8a04|d6a84b|eab308)\b/i;

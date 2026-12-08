@@ -538,8 +538,10 @@ test("the helpers and the pane only use words from the locale files", () => {
   ].filter((key) => key !== "mcp.json" && key !== "mcp.so"); // a file name and a catalog's label, not keys
   assert.ok(keys.length > 40);
   for (const key of keys) assert.equal(typeof messages.en[key], "string", `${key} is missing from en.ts`);
-  // Source text, on purpose: a scan of the pane's markup, and the intended trigger is a new
-  // sentence written into the JSX instead of the locale files — no render shows that.
-  assert.doesNotMatch(paneSource, />\s*[A-Z][a-z]+(?: [a-z]+){2,}[.:]?\s*</, "no English sentence in the markup");
+  // Source text, on purpose: the guard is that no tooltip smuggles words past the locale files, and
+  // a render shows only the titles of the states it mounts — `McpAddServer.test.mjs` mounts the
+  // pane in some of them, never in every one. The companion rule, no English sentence written into
+  // the JSX instead of into the locale files, used to be copied here too; the tree's one scan of it
+  // is lib/i18n-keys.test.mjs.
   assert.doesNotMatch(paneSource, /\btitle=\{(?!t\("mcp\.add\.title"\))/, "no reason hides in a tooltip");
 });

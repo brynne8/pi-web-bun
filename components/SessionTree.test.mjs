@@ -632,7 +632,14 @@ test("headers lead with their chevron, and every row's text starts in one column
   // A group header's toggle starts at the row's own left edge.
   assert.match(cssRule(".session-tree-group"), /padding: 0 4px 0 0;/);
   assert.equal(lastPx(".session-tree-footer-button", "padding") + 12 + lastPx(".session-tree-footer-button", "gap"), textStart);
-  assert.deepEqual([...source.matchAll(/<(?:FolderPlus|Archive)Icon size=\{(\d+)\} \/>\s*<span className="session-tree-footer-label">/g)].map((match) => Number(match[1])), [12, 12]);
+  // The 12 the arithmetic above just spends, read off what the rows paint rather than off the
+  // component's text: each footer button's first icon, in front of its label.
+  const footers = render({ rows: [...footer, { kind: "footer-archived", key: "footer-archived", count: 4 }] });
+  assert.deepEqual(["footer-open", "footer-archived"].map((key) => {
+    const icon = rowMarkup(footers, key).match(/<button[^>]*><svg width="(\d+)"[^>]*>[\s\S]*?<\/svg><span class="session-tree-footer-label">/);
+    assert.ok(icon, `${key} draws its icon before the label`);
+    return Number(icon[1]);
+  }), [12, 12]);
   // These rows span the whole width, so their padding adds the rows' inset.
   assert.match(css, /\.session-tree-group-empty,\s*\.session-tree-more \{\s*padding-left: calc\(var\(--session-tree-inset-left\) \+ 20px\);/);
   // The pinned section's chevron in the same column (its row spans the
@@ -672,6 +679,10 @@ test("group headers draw nothing for a drag while idle", () => {
 test("the drag ghost is a faded copy of the header", () => {
   // A dragged row's look: the header's own classes, its box set by
   // useGroupDrag, faded, never in the way of the pointer.
+  // Source text, on purpose: the ghost draws only while useGroupDrag reports phase "dragging", a
+  // pointer gesture — that machine is driven to the phase in its own test, where it lives. Seeing
+  // this class would mean rendering SessionTree with the hook it calls answered from outside, and
+  // no fixture here does that. The CSS beside it is the other half of the ghost's look.
   assert.match(source, /className="session-tree-row session-tree-group session-tree-drag-ghost"/);
   const rule = cssRule(".session-tree-drag-ghost");
   assert.match(rule, /\n\s*opacity: 0\.6;/);

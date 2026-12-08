@@ -219,7 +219,9 @@ test("the rows' container makes its rows flow-root without outranking their own 
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(css, /@layer components \{\s*:where\(\.transcript-rows\) > :where\(\*\) \{\s*display: flow-root;/);
   const chat = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
-  // The ref here is the page's own wrapper: it keeps the row container in `messageContentRef`
-  // for the scroll and selection code beside the chat, and hands the element to the hook.
+  // Source text, on purpose: no markup carries a ref, and the rows container is not drawn on a
+  // fresh composer at all (`isEmptyNew` holds the whole message list back until there is one), so
+  // a render of ChatWindow cannot pair `attachTranscript` with the class it hangs on. Observing it
+  // means a mounted chat with messages and the hook's observer on that element — a browser.
   assert.match(chat, /ref=\{attachTranscript\} className="transcript-rows"/);
 });
