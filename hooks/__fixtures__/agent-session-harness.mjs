@@ -37,9 +37,9 @@ function takePageGlobals() {
 // whether or not a timer is still pending, so a hook that arms one and is unmounted without
 // clearing it passes here and hangs Node's runner — which waits for the event loop to drain —
 // past the last test of the file, every test green and no name to point at. So the harness that
-// mounted the hook takes its timers back, and says so: clearing alone would hide a real leak
-// (the same armed timer polls a view that is gone in the browser too). A test that takes the
-// clock itself (`mock.timers`) shadows these wrappers and owns its timers.
+// mounted the hook takes its timers back and fails the test that left them: a warning here is a
+// red test there, and a red test with a name is the only report a hang can be found by. A test
+// that takes the clock itself (`mock.timers`) shadows these wrappers and owns its timers.
 const TIMER_LEAK_MS = 5_000;
 function trackArmableTimers() {
   const pending = { timeout: new Map(), interval: new Map() };
@@ -54,7 +54,15 @@ function trackArmableTimers() {
     const setter = kind === "timeout" ? "setTimeout" : "setInterval";
     const clearer = kind === "timeout" ? "clearTimeout" : "clearInterval";
     globalThis[setter] = (fn, ms, ...rest) => {
-      const id = real[setter](fn, ms, ...rest);
+      // A one-shot that ran is not armed any more. Counting it would call a test that
+      // drove a timer to its own deadline a leak, and the throw below is only worth
+      // having if it names a timer the runner really has to wait for.
+      const holder = {};
+      const id = real[setter](kind === "timeout" ? (...args) => {
+        pending.timeout.delete(holder.id);
+        return fn.apply(undefined, args);
+      } : fn, ms, ...rest);
+      holder.id = id;
       pending[kind].set(id, { ms: ms ?? 0, stack: new Error().stack ?? "" });
       return id;
     };
@@ -77,8 +85,8 @@ function trackArmableTimers() {
     const leaked = armed.filter(([, info]) => info.ms > TIMER_LEAK_MS);
     if (leaked.length > 0) {
       const longest = Math.max(...leaked.map(([, info]) => info.ms));
-      const at = (leaked[0][1].stack.split("\n").find((line) => line.includes(".ts:")) ?? "unknown").trim();
-      console.warn(`pi-web harness: ${leaked.length} timer(s) still armed when the session hook unmounted (longest ${longest}ms, armed ${at}) — cleared so the runner can exit. See docs/agents/tests.md.`);
+      const at = leaked.map(([, info]) => (info.stack.split("\n").find((line) => line.includes(".ts:")) ?? "unknown").trim()).join("; ");
+      throw new Error(`pi-web harness: ${leaked.length} timer(s) still armed when the session hook unmounted (longest ${longest}ms, armed ${at}). The hook armed a timer its teardown does not clear, so the runner waits on a view that is gone. See docs/agents/tests.md.`);
     }
   };
 }
