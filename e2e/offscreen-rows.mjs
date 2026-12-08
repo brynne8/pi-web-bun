@@ -26,7 +26,7 @@ export async function checkFoldingRowsLeavesTheViewStill(page) {
       return null;
     })();
     if (!rows || !scroller || !CSS.supports("content-visibility", "auto")) {
-      return { supported: false, rows: 0, folded: 0, parked: null, moved: [] };
+      return { supported: false, rows: 0, folded: 0, parked: null, moved: [], collapsed: false, scrollHeight: 0, clientHeight: 0 };
     }
     const name = (el) => el.dataset.entryId || "text:" + (el.textContent || "").replace(/\s+/g, " ").slice(0, 40);
     const read = () => {
@@ -49,6 +49,23 @@ export async function checkFoldingRowsLeavesTheViewStill(page) {
 
     // Park where rows fold on both sides of the screen: folding above the viewport
     // moves what is under it, and folding below moves the scroll height.
+    // The room has to be there first. `hooks/useSkipOffscreenRows.ts` holds a skipped row's
+    // height from a size it measured, and until it has measured any, the whole list is no
+    // taller than the viewport: parking then lands one row from the top of a collapsed
+    // document, where every round below pulls earlier messages in under the reader and each
+    // screen differs for a reason this check does not measure. So wait for the height to
+    // stop changing. A page that never grows past its own viewport is not waited away — it
+    // is reported, since a fold that leaves no room for what it skipped is the one thing
+    // this check exists to catch.
+    let lastHeight = -1;
+    let grown = false;
+    for (let attempt = 0; attempt < 8 && !grown; attempt++) {
+      const height = scroller.scrollHeight;
+      grown = height === lastHeight && height > 2 * scroller.clientHeight;
+      lastHeight = height;
+      if (!grown) await settled();
+    }
+    const room = { scrollHeight: lastHeight, clientHeight: scroller.clientHeight, collapsed: !grown };
     scroller.scrollTop = Math.round(scroller.scrollHeight / 2);
     await settled();
     const parked = read();
@@ -66,11 +83,13 @@ export async function checkFoldingRowsLeavesTheViewStill(page) {
       }
     }
     const folded = Array.from(rows.children).filter((el) => el.style.contentVisibility === "auto").length;
-    return { supported: true, rows: rows.children.length, folded, parked, moved };
+    return { supported: true, rows: rows.children.length, folded, parked, moved, ...room };
   });
 
   assert.equal(fold.supported, true, "This check measures a fold the engine has to perform");
   assert.ok(fold.folded > 20, `Folding must be happening for this check to mean anything, saw ${fold.folded} folded rows of ${fold.rows}`);
+  assert.equal(fold.collapsed, false,
+    `The transcript never grew past the viewport it is read in (${fold.scrollHeight}px of scroll height in a ${fold.clientHeight}px scroller, of ${fold.rows} rows): the rows folded away held no room for themselves, which is the property below rather than a screen that moved.`);
   assert.deepEqual(fold.moved.slice(0, 3), [],
     `Coming back to a place in the transcript must show the screen it showed (of 6 returns, ${fold.moved.length} differed; parked at scrollTop ${fold.parked.scrollTop} on row ${fold.parked.top} with ${fold.parked.inStrip.length} rows in the strip)`);
 }
