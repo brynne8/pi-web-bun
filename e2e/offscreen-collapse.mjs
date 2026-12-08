@@ -75,12 +75,15 @@ export async function checkOffscreenCollapse(page, url) {
       return { scrollHeight: scroller.scrollHeight, viewportHeight: box.height, placed, showing };
     };
 
-    // Park so that one card is cut by the top edge — half of it out of sight — with
-    // cards above it and cards below it.
+    // Park at the last card, so every card above it is out of sight and still
+    // open: the fold the check measures then takes seven tall results out of the
+    // document above the reader, and a view that is not held exactly still moves
+    // by whatever was left uncorrected. One card is cut by the top edge, half of
+    // it out of sight, which is the state a fold must not touch.
     const box = scroller.getBoundingClientRect();
-    const straddle = cards[Math.floor(cards.length / 2)];
-    const rect = straddle.getBoundingClientRect();
-    scroller.scrollTop = Math.max(0, rect.top - box.top + scroller.scrollTop - rect.height / 2);
+    const last = cards[cards.length - 1];
+    const rect = last.getBoundingClientRect();
+    scroller.scrollTop += rect.bottom - box.top - box.height * 0.85;
     hold();
     const before = read();
 

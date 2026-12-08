@@ -141,6 +141,33 @@ try {
   writeFileSync(join(agentDir, "extensions", "e2e-dialog.js"), extensionSource);
   mkdirSync(join(agentDir, "extensions", "e2e-web"));
   writeFileSync(join(agentDir, "extensions", "e2e-web", "card.js"), cardModuleSource);
+  // Eight calls in one turn, no two of the same family in a row (so none of them
+  // merges into a `bash ×N` run) with tall results: every card of the process
+  // details folds away once it leaves the screen (e2e/offscreen-collapse.mjs).
+  // Seeded first of all the fixtures on purpose: a session's place in the sidebar
+  // is its file's mtime, newest first, and a row written last lands at the top of
+  // its group and shifts every row under it — out of the virtualized tree's
+  // rendered band, which is where the checks below click a row by its title.
+  const COLLAPSE = "e2e-offscreen-collapse-session";
+  const collapseEntries = [message("root", null, "user", "E2E offscreen collapse")];
+  for (let i = 0; i < 8; i++) {
+    const shell = i % 2 === 0;
+    const call = message(`call${i}`, collapseEntries.at(-1).id, "assistant", [{
+      type: "toolCall",
+      id: `c${i}`,
+      name: shell ? "bash" : "grep",
+      arguments: shell ? { command: `echo step${i}` } : { pattern: `step${i}` },
+    }]);
+    collapseEntries.push(call);
+    const result = message(`result${i}`, `call${i}`, "toolResult", [{
+      type: "text",
+      text: Array.from({ length: 40 }, (_, line) => `step${i} output line ${line}`).join("\n"),
+    }]);
+    Object.assign(result.message, { toolCallId: `c${i}`, toolName: shell ? "bash" : "grep", isError: false });
+    collapseEntries.push(result);
+  }
+  collapseEntries.push(message("answer", "result7", "assistant", "E2E offscreen collapse answer"));
+  writeSession(COLLAPSE, collapseEntries);
   const longEntries = Array.from({ length: 5000 }, (_, i) =>
     message(`e${i}`, i ? `e${i - 1}` : null, i % 2 ? "assistant" : "user", text(i)));
   longEntries.splice(1, 0, message("alternate", "e0", "user", "E2E alternate history branch"));
@@ -270,29 +297,6 @@ try {
     message("answer2", "write-result", "assistant", "E2E turn changes second answer"),
   ]);
   writeFileSync(turnWriteFile, "E2E written head\nE2E written tail\na line no turn here wrote\n");
-  // Eight calls in one turn, no two of the same family in a row (so none of them
-  // merges into a `bash ×N` run) with tall results: every card of the process
-  // details folds away once it leaves the screen (e2e/offscreen-collapse.mjs).
-  const COLLAPSE = "e2e-offscreen-collapse-session";
-  const collapseEntries = [message("root", null, "user", "E2E offscreen collapse")];
-  for (let i = 0; i < 8; i++) {
-    const shell = i % 2 === 0;
-    const call = message(`call${i}`, collapseEntries.at(-1).id, "assistant", [{
-      type: "toolCall",
-      id: `c${i}`,
-      name: shell ? "bash" : "grep",
-      arguments: shell ? { command: `echo step${i}` } : { pattern: `step${i}` },
-    }]);
-    collapseEntries.push(call);
-    const result = message(`result${i}`, `call${i}`, "toolResult", [{
-      type: "text",
-      text: Array.from({ length: 40 }, (_, line) => `step${i} output line ${line}`).join("\n"),
-    }]);
-    Object.assign(result.message, { toolCallId: `c${i}`, toolName: shell ? "bash" : "grep", isError: false });
-    collapseEntries.push(result);
-  }
-  collapseEntries.push(message("answer", "result7", "assistant", "E2E offscreen collapse answer"));
-  writeSession(COLLAPSE, collapseEntries);
 
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);

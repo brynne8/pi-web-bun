@@ -1382,7 +1382,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
     setToolCallExpanded(block.toolCallId, false);
     setExpanded(false);
   }, [block.toolCallId]);
-  const attachFolding = useOffscreenCollapse(expanded && readSnapshot === null && webCard?.requestId == null, foldCard);
+  const attachFolding = useOffscreenCollapse(expanded && readSnapshot === null && (!webCard || webCard.requestId === null), foldCard);
 
   return (
     <div
