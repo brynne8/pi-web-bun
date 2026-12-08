@@ -82,6 +82,12 @@ export default function (pi) {
 }
 ```
 
+A tool whose result is what the reader came for — a run reporting itself done and
+waiting to be accepted, a job that finished — adds `outcome: true` to that
+message. Pi Web keeps that card out of the folded workings and unfolded until you
+close it, and never merges it into a run of similar calls; the card itself is
+unchanged, and the pi CLI ignores the message like the other one.
+
 [`examples/pi-ask-user`](../examples/pi-ask-user) is a complete one: a TUI
 questionnaire for the CLI, and its card.
 

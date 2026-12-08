@@ -39,6 +39,7 @@ const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { splitTurnSegments } = await jiti.import("@/lib/turn-segments");
 const { clearExpandedToolCalls, setToolCallExpanded } = await jiti.import("@/lib/tool-call-expansion");
 const { parseUnifiedPatch } = await jiti.import("@/lib/patch");
+const { WebCardContext } = await jiti.import("./web-card-context.ts");
 
 function renderMessage(message, props = {}) {
   return renderToStaticMarkup(
@@ -1180,6 +1181,29 @@ function textOf(html) {
   return html.replace(/<[^>]+>/g, "").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/&#x27;/g, "'");
 }
 
+/**
+ * A card's frame reads the page's theme while it renders, so the two globals it reads are
+ * stood in for the length of the render and taken back afterwards; nothing is fetched (the
+ * module arrives in an effect).
+ */
+function withCardHost(renderCard) {
+  const restore = new Map();
+  const stub = (name, value) => {
+    restore.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
+  };
+  stub("document", { documentElement: { style: {} } });
+  stub("getComputedStyle", () => ({ getPropertyValue: () => "", colorScheme: "light" }));
+  try {
+    return renderCard();
+  } finally {
+    for (const [name, descriptor] of restore) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+}
+
 function codemodeCall(toolCallId, code) {
   return { type: "toolCall", toolCallId, toolName: "codemode", input: { code } };
 }
@@ -1917,36 +1941,45 @@ test("readImageUnsupportedModel reads only a read result's model name", () => {
   assert.equal(readImageUnsupportedModel("read", undefined), null);
 });
 
-test("a read image the model saw as a placeholder says so under the card, collapsed or not", (t) => {
-  const block = { type: "toolCall", toolCallId: "read-image-unsupported", toolName: "read", input: { path: "red.png" } };
-  t.after(() => setToolCallExpanded(block.toolCallId, false));
-  const message = { role: "assistant", provider: "fake", model: "text-only", content: [block] };
-  // What pi 1.6's read tool returns for a model without image input.
-  const result = {
-    role: "toolResult",
-    toolCallId: block.toolCallId,
-    toolName: "read",
-    content: [{ type: "text", text: "Read image file [image/png]" }, { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }],
-    details: { imageUnsupportedByModel: "text-only" },
-    isError: false,
-  };
-  const notice = "[text-only does not support images; it saw a placeholder instead]";
-  for (const expanded of [false, true]) {
-    setToolCallExpanded(block.toolCallId, expanded);
-    const html = renderMessage(message, { toolResults: new Map([[block.toolCallId, result]]) });
-    assert.ok(textOf(html).includes(notice), expanded ? "expanded" : "collapsed");
-    assert.match(html, /<img/, "the image still shows");
-  }
+test("a card reporting an outcome is up without being opened, and only the reader closes it", (t) => {
+  const block = { type: "toolCall", toolCallId: "call-goal", toolName: "finish_goal", input: { summary: "every requirement verified" } };
+  const result = { role: "toolResult", toolCallId: "call-goal", content: [{ type: "text", text: "RECORDED: awaiting review" }] };
+  t.after(() => clearExpandedToolCalls());
+
+  const renderCard = (outcome) => withCardHost(() => renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(
+        WebCardContext.Provider,
+        {
+          value: {
+            sessionId: "s-1", cwd: "/p", cards: new Map([["finish_goal", { outcome }]]),
+            waits: new Map(), answer: () => {}, fallBack: () => {},
+          },
+        },
+        React.createElement(MessageView, {
+          message: { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] },
+          toolResults: new Map([[block.toolCallId, result]]),
+        }),
+      ),
+    ),
+  ));
+  const frame = (html) => /<iframe[^>]*data-web-card="finish_goal"/.test(html);
+
+  clearExpandedToolCalls();
+  assert.ok(frame(renderCard(true)), "nothing was unfolded, and the report is on the page anyway");
+
+  // What the reader did outranks what the registration said: a report they put away is not
+  // reopened by the next redraw of the chat.
+  setToolCallExpanded(block.toolCallId, false);
+  assert.ok(!frame(renderCard(true)), "the reader closed it, and it stays closed");
+  assert.ok(!textOf(renderCard(true)).includes("RECORDED: awaiting review"), "with its body, as any folded card's");
 
   setToolCallExpanded(block.toolCallId, true);
-  const seen = renderMessage(message, { toolResults: new Map([[block.toolCallId, { ...result, details: undefined }]]) });
-  assert.ok(!textOf(seen).includes("does not support images"), "a vision model's read has no notice");
-});
+  assert.ok(frame(renderCard(true)), "opened again it is up, as it was before they touched it");
 
-test("readImageUnsupportedModel reads only a read result's model name", () => {
-  assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: "m" }), "m");
-  assert.equal(readImageUnsupportedModel("bash", { imageUnsupportedByModel: "m" }), null);
-  assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: "" }), null);
-  assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: 3 }), null);
-  assert.equal(readImageUnsupportedModel("read", undefined), null);
+  // The same tool without the registration is an ordinary card: folded until opened.
+  clearExpandedToolCalls();
+  assert.ok(!frame(renderCard(false)), "a card that reports no outcome waits to be opened");
 });

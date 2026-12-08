@@ -34,8 +34,10 @@ export async function GET(request: Request) {
   const tool = url.searchParams.get("tool");
 
   if (tool === null) {
+    // Each card carries what its extension said it is for: `outcome` cards are what the
+    // reader has to see, and the page keeps those out of the folded workings.
     return NextResponse.json(
-      { cards: Array.from(cards.keys()).sort() },
+      { cards: Array.from(cards.values(), (card) => ({ tool: card.tool, outcome: card.outcome })).sort((a, b) => a.tool.localeCompare(b.tool)) },
       { headers: { "Cache-Control": "no-store" } },
     );
   }

@@ -85,7 +85,8 @@ card", implemented).
 
 2. **Two messages on pi's event bus are the only pi-web convention in the
    extension.**
-   - `pi-web/v1/tool-card` `{ tool, entry }` registers a card for a tool.
+   - `pi-web/v1/tool-card` `{ tool, entry, outcome? }` registers a card for a
+     tool.
    - `pi-web/v1/claim-ui` `{ toolCallId }` hands one `ctx.ui.custom` request to
      that card (point 7). From a command, `{ entry, placement, props, onMessage }`
      names the card itself (see "A command's card").
@@ -96,6 +97,14 @@ card", implemented).
    types and wrap the claim (`ctx.ui.custom(webCustom(pi, toolCallId, factory))`),
    but the messages are the contract and an extension needs no dependency to send
    them.
+
+   `outcome: true` says what the tool's result is for: the thing the reader came
+   to read (a run reporting itself done and waiting to be accepted, a job that
+   finished) rather than one step among many. Pi Web keeps such a card out of the
+   folded workings and unfolded until the reader closes it — a report the turn
+   ends with is worth more than the quiet a fold buys. Nothing else changes: the
+   card, its frame and its claim work exactly as without the field, and a card
+   whose `custom()` waits on an answer is kept open for that reason alone.
 
 3. **pi decides where a card exists; pi-web keeps no plugin state.**
    - **Listening before load.** pi-web passes its own `createEventBus()` to each
