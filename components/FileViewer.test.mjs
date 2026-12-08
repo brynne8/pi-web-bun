@@ -247,7 +247,7 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   // rendered preview or a split diff, and the diff is drawn with the properties of
   // the file it belongs to. Both sit in the viewer's toolbar and its diff branch,
   // which render only once the file and its diff have been fetched: a static render
-  // of `TextFileViewer` stops at `if (!data) return null`.
+  // of `TextFileViewer` stops at `if (!data && !isDeletedDiff && !editing) return null;`.
   assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
   assert.match(source, /<MemoizedDiffView[\s\S]{0,200}patch=\{gitDiff\.patch!\}[\s\S]{0,200}wrapLines=\{wrapLines\}[\s\S]{0,200}language=\{language\}[\s\S]{0,200}prismReady=\{prismReady\}[\s\S]{0,200}isDark=\{isDark\}[\s\S]{0,200}\/>/);
 });
