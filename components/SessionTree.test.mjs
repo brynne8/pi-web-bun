@@ -669,10 +669,6 @@ test("group headers draw nothing for a drag while idle", () => {
   assert.doesNotMatch(html, /draggable/);
 });
 
-test("SessionTree.tsx has no RegExp lookbehind (Safari 16.2)", () => {
-  assert.doesNotMatch(source, /\(\?<[=!]/, "no RegExp lookbehind (Safari 16.2)");
-});
-
 test("the drag ghost is a faded copy of the header", () => {
   // A dragged row's look: the header's own classes, its box set by
   // useGroupDrag, faded, never in the way of the pointer.

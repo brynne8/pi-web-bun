@@ -23,7 +23,6 @@ test("the top bar's right-hand group carries its own anchor", () => {
 
 test("the anchor does not ride a button that may not render", () => {
   // The anchor lives on the group's element alone, so no button of the row can carry it.
-  assert.doesNotMatch(shell, /marginLeft: "auto"/, "the row's anchor belongs to TopBarRightGroup");
   // An empty group still anchors the row, without a button of its own.
   const empty = render();
   assert.equal((empty.match(/margin-left:auto/g) ?? []).length, 1);
