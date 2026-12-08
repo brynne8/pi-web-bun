@@ -107,6 +107,56 @@ test("keeps the session event stream open through the idle grace window", async 
   }
 });
 
+test("unmounting while the idle grace is armed cancels it", async () => {
+  // The real clock on purpose: the harness fails a test that unmounts with a timer longer than 5 s
+  // still armed, and `mock.timers` would shadow that guard. A promoted composer is the case that
+  // arms the grace while the page is still up: the session id is not the prop's yet, so the run's
+  // end schedules the stream's close for 30 s later.
+  const longTimers = [];
+  const byId = new Map();
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    const id = realSetTimeout(fn, ms, ...rest);
+    if (ms >= 5_000) {
+      const entry = { ms, cancelled: false, fired: false };
+      byId.set(id, entry);
+      longTimers.push(entry);
+      realSetTimeout(() => { entry.fired = true; }, ms);
+    }
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    const entry = byId.get(id);
+    if (entry) entry.cancelled = true;
+    return realClearTimeout(id);
+  };
+  try {
+    await withAgentSession({ session: null, newSessionCwd: "/project" }, async (env) => {
+      const sending = env.hook.result.handleSend("hello");
+      await env.settle();
+      await env.start();
+      await sending;
+      // pi ends a run as three events; the last one is what arms the grace.
+      await env.emit({ type: "agent_end" });
+      await env.emit({ type: "agent_settled" });
+      await env.emit({ type: "prompt_done" });
+      await env.settle();
+      const grace = longTimers.find((timer) => timer.ms === 30_000);
+      assert.ok(grace, "the run's end left the idle grace armed");
+      assert.equal(grace.cancelled, false, "and it is still counting down");
+      // The page goes away: the cleanup cancels the grace rather than let it fire against a hook
+      // nothing will unmount again — the shape that hung CI's checks job for ten minutes.
+      env.unmount();
+      await env.settle();
+      assert.equal(grace.cancelled, true, "an abandoned grace is cancelled, not left counting");
+    });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
+});
+
 test("a run that starts inside the idle grace keeps the stream and cancels its check", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
