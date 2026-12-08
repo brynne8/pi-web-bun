@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
 import { createJiti } from "jiti";
+
+// ChatWindow's graph reaches `ChatMinimap.module.css`, and Node's loader refuses a `.css` file
+// outright. The class names stand for themselves in a static render, so the hook answers the
+// import with a proxy; it is installed only where `registerHooks` exists, because Bun loads CSS
+// modules itself and has no such export (`components/ChatMinimap.test.mjs` needs the same).
+const { registerHooks } = createRequire(import.meta.url)("node:module");
+if (typeof registerHooks === "function") {
+  registerHooks({
+    load(url, context, nextLoad) {
+      if (!url.endsWith(".module.css")) return nextLoad(url, context);
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "export default new Proxy({}, { get: (_, key) => String(key) });",
+      };
+    },
+  });
+}
 
 // next/image is stubbed so ChatWindow.tsx can be loaded: `next` is not installed
 // (only `vinext` is) and the Image component's browser path is not reached in a
