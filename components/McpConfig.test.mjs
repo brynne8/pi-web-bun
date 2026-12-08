@@ -446,6 +446,9 @@ test("every string the panel shows is translated", () => {
   ];
   assert.ok(literal(source).length >= 40);
   for (const key of keys) assert.equal(typeof messages[key], "string", `${key} is missing from en.ts`);
+  // Source text, on purpose: the scan's intended trigger is a new sentence written into the
+  // JSX instead of the locale files, which no render of a row would show — a hard-coded string
+  // draws its words just as happily as a key does.
   // No English sentence is written into the markup itself.
   assert.doesNotMatch(source, />\s*[A-Z][a-z]+(?: [a-z]+){2,}[.:]?\s*</);
 });

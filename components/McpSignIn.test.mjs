@@ -216,6 +216,9 @@ test("a failed cancel is shown while the sign-in runs, and not once it has ended
 });
 
 test("the row's words come from the locale files", () => {
+  // Source text, on purpose: a scan for words written into the JSX instead of the locale
+  // files. A hard-coded sentence renders its words as happily as a key, so rendering proves
+  // nothing here; the rendered row states are asserted above.
   const keys = [...source.matchAll(/t\("([^"]+)"/g)].map((match) => match[1]);
   assert.ok(keys.length >= 20);
   for (const key of keys) assert.equal(typeof messages[key], "string", `${key} is missing from en.ts`);

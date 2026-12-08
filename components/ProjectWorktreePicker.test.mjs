@@ -155,6 +155,10 @@ test("stacked: no project yet, and no worktree list", () => {
 });
 
 test("only the files tab removes worktrees, never the main one", () => {
+  // Source text, on purpose: the entry is a `secondary` action of a menu item, and the item
+  // list is a closure inside the component — the menu it belongs to renders once a click
+  // opens it, which no static render does and the tree carries no DOM harness. What the
+  // picker draws without a click is asserted by rendering, above.
   assert.match(source, /secondary: onRemoveWorktree && !worktree\.isMain \? \{/);
 });
 

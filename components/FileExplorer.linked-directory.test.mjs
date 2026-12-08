@@ -82,5 +82,8 @@ test("a link that encloses the project or home folder warns and confirms before 
   const html = renderRow({ ...linkedNode, outsideLinkTarget: "/", outsideLinkEncloses: true }, { open: true, resolve: pendingLinkResolve });
   assert.match(html, /That folder contains this project or your home folder\./);
   assert.doesNotMatch(renderRow(linkedNode, { open: true, resolve: pendingLinkResolve }), /contains this project/);
+  // Source text, on purpose: what the row draws is rendered above; this is the click that
+  // follows and the confirm it raises before the server is asked — no static render fires one,
+  // and the tree carries no DOM harness.
   assert.match(source, /if \(encloses && !window\.confirm\(t\("files\.allowEnclosingLinkConfirm"/);
 });
