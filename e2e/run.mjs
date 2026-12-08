@@ -270,19 +270,25 @@ try {
     message("answer2", "write-result", "assistant", "E2E turn changes second answer"),
   ]);
   writeFileSync(turnWriteFile, "E2E written head\nE2E written tail\na line no turn here wrote\n");
-  // Eight bash calls with tall results in one turn: every card of the process
+  // Eight calls in one turn, no two of the same family in a row (so none of them
+  // merges into a `bash ×N` run) with tall results: every card of the process
   // details folds away once it leaves the screen (e2e/offscreen-collapse.mjs).
   const COLLAPSE = "e2e-offscreen-collapse-session";
   const collapseEntries = [message("root", null, "user", "E2E offscreen collapse")];
   for (let i = 0; i < 8; i++) {
-    collapseEntries.push(message(`call${i}`, collapseEntries.at(-1).id, "assistant", [
-      { type: "toolCall", id: `c${i}`, name: "bash", arguments: { command: `echo step${i}` } },
-    ]));
+    const shell = i % 2 === 0;
+    const call = message(`call${i}`, collapseEntries.at(-1).id, "assistant", [{
+      type: "toolCall",
+      id: `c${i}`,
+      name: shell ? "bash" : "grep",
+      arguments: shell ? { command: `echo step${i}` } : { pattern: `step${i}` },
+    }]);
+    collapseEntries.push(call);
     const result = message(`result${i}`, `call${i}`, "toolResult", [{
       type: "text",
       text: Array.from({ length: 40 }, (_, line) => `step${i} output line ${line}`).join("\n"),
     }]);
-    Object.assign(result.message, { toolCallId: `c${i}`, toolName: "bash", isError: false });
+    Object.assign(result.message, { toolCallId: `c${i}`, toolName: shell ? "bash" : "grep", isError: false });
     collapseEntries.push(result);
   }
   collapseEntries.push(message("answer", "result7", "assistant", "E2E offscreen collapse answer"));

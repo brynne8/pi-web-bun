@@ -234,6 +234,12 @@ interface Props {
   /** A `read` call's result opens in a right-panel tab: the slice, not the file. */
   onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void;
   entryId?: string;
+  /**
+   * The message's React key: the identity a block's fold memory is keyed by. The
+   * entry id is not it — a message of this run has none until the file is read
+   * again, and every thinking block of that run would share one memory key.
+   */
+  messageKey?: string;
   searchBlock?: AssistantContentBlock;
   /** `message` as the composer takes it back: pi's /fork puts the forked message in the editor. */
   onFork?: (entryId: string, message: UserMessage) => void;
@@ -335,12 +341,12 @@ function haveSameRelevantToolEntries<T>(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, hideFinishedThinking, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, entryId, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, blockIndexOffset, isTurnPart, isTurnTail, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, hideFinishedThinking, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, entryId, messageKey, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, blockIndexOffset, isTurnPart, isTurnTail, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forkEntryId={entryId ?? forkEntryId} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} hideFinishedThinking={hideFinishedThinking} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} blockIndexOffset={blockIndexOffset} isTurnPart={isTurnPart} isTurnTail={isTurnTail} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} hideFinishedThinking={hideFinishedThinking} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} messageKey={messageKey} searchBlock={searchBlock} blockIndexOffset={blockIndexOffset} isTurnPart={isTurnPart} isTurnTail={isTurnTail} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -750,6 +756,7 @@ function AssistantMessageView({
   prevTimestamp,
   sessionId,
   entryId,
+  messageKey,
   searchBlock,
   blockIndexOffset,
   isTurnPart,
@@ -772,6 +779,7 @@ function AssistantMessageView({
   prevTimestamp?: number;
   sessionId?: string;
   entryId?: string;
+  messageKey?: string;
   searchBlock?: AssistantContentBlock;
   blockIndexOffset?: number;
   /** A part of a segmented turn shows no turn footer; see `Props.isTurnPart`. */
@@ -961,7 +969,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={blockRenderKey(originalIndex)} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={blockRenderKey(originalIndex)} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} sessionId={sessionId} entryId={entryId} messageKey={messageKey} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -1027,12 +1035,12 @@ function AssistantMessageView({
   );
 }
 
-const BlockView = memo(function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+const BlockView = memo(function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, sessionId, entryId, messageKey, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; sessionId?: string; entryId?: string; messageKey?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} sessionId={sessionId} entryId={entryId} messageKey={messageKey} blockIndex={blockIndex} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
@@ -1049,7 +1057,7 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
   return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{stripAnsi(block.text)}</SafeMarkdownBody>;
 }
 
-export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, sessionId, entryId, blockIndex }: {
+export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, sessionId, entryId, messageKey, blockIndex }: {
   block: ThinkingContent;
   duration?: number;
   isStreaming?: boolean;
@@ -1057,11 +1065,12 @@ export function ThinkingBlock({ block, duration, isStreaming, cwd, onOpenFile, s
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   sessionId?: string;
   entryId?: string;
+  messageKey?: string;
   blockIndex: number;
 }) {
   const { t } = useI18n();
   // A block the fold has already put away opens folded again: the preference is how it starts.
-  const foldKey = `${sessionId ?? ""}:${entryId ?? ""}:${blockIndex}`;
+  const foldKey = `${sessionId ?? ""}:${messageKey ?? entryId ?? ""}:${blockIndex}`;
   const [expanded, setExpanded] = useState(() => isThinkingExpandedByDefault() && !isThinkingFolded(foldKey));
   const toggle = () => {
     // A block the reader opens is theirs until it leaves the screen again.

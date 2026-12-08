@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { scrollParent } from "@/lib/scroll-parent";
 
@@ -12,7 +12,7 @@ const HOLD_FRAMES = 8;
 const STILL_PX = 0.5;
 
 interface Item {
-  element: HTMLElement;
+  elements: HTMLElement[];
   collapse: () => void;
 }
 
@@ -26,30 +26,41 @@ interface Root {
 const roots = new Map<HTMLElement, Root>();
 
 /**
- * Whether the card is entirely outside `box`, read off the nearest box the
- * browser laid out: a card inside a row whose layout is skipped (`content-visibility`)
- * has none of its own, and there the row decides. A row the reader can still
- * see keeps every card in it as it is.
+ * Whether every box of the card is outside `box`, each read off the nearest box
+ * the browser laid out: a card inside a row whose layout is skipped
+ * (`content-visibility`) has none of its own, and there the row decides. A card
+ * the reader can still see, wholly or in part, keeps its state.
  */
-function outside(element: HTMLElement, box: DOMRect): boolean {
-  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-    const rect = node.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) continue;
-    return rect.bottom <= box.top || rect.top >= box.bottom;
-  }
-  return false;
+function outside(elements: HTMLElement[], box: DOMRect): boolean {
+  return elements.length > 0 && elements.every((element) => {
+    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      return rect.bottom <= box.top || rect.top >= box.bottom;
+    }
+    return false;
+  });
 }
 
-/** An element the reader's view is kept by: the one at the top edge of the scroller, never a pinned one. */
-function topProbe(scroller: HTMLElement, box: DOMRect): HTMLElement | null {
+/**
+ * The element the reader's view is kept by: the deepest thing laid out at a
+ * point inside the scroll container. A point below the top edge, not on it, so
+ * every card the fold takes away — all of which are entirely out of view, hence
+ * above the top edge — sits above it. A row whose layout is skipped answers with
+ * its own box, which is that row's real top, and a card in it has no box to hit.
+ */
+function viewProbe(scroller: HTMLElement, box: DOMRect): HTMLElement | null {
   const fromPoint = document.elementsFromPoint;
   if (typeof fromPoint !== "function") return null;
   const x = box.left + box.width / 2;
-  for (const y of [box.top + 4, box.top + box.height * 0.25, box.top + box.height / 2]) {
-    for (const element of fromPoint.call(document, x, y)) {
-      if (!(element instanceof HTMLElement) || !scroller.contains(element)) continue;
+  for (const share of [0.25, 0.4, 0.15, 0.55]) {
+    for (const element of fromPoint.call(document, x, box.top + box.height * share)) {
+      // The wrapper of all the rows answers a point that fell in a gap between
+      // them: its own top is the content's top, which no fold above can move.
+      if (!(element instanceof HTMLElement) || !scroller.contains(element) || element === scroller) continue;
       const position = getComputedStyle(element).position;
       if (position === "sticky" || position === "fixed" || position === "absolute") continue;
+      if (element.getBoundingClientRect().height > box.height) continue;
       return element;
     }
   }
@@ -96,13 +107,14 @@ function foldOutOfView(root: Root): void {
   if (box.height === 0) return;
   const targets: Item[] = [];
   for (const item of root.items) {
-    if (!item.element.isConnected) root.items.delete(item);
-    else if (outside(item.element, box)) targets.push(item);
+    const live = item.elements.filter((element) => element.isConnected);
+    if (live.length !== item.elements.length) root.items.delete(item);
+    else if (outside(live, box)) targets.push(item);
   }
   if (targets.length === 0) return;
   // With nothing to hold the view by, folding would move the reader's screen
   // with nothing to put it back: the next settle looks again.
-  const probe = topProbe(root.scroller, box);
+  const probe = viewProbe(root.scroller, box);
   if (!probe) return;
   const top = probe.getBoundingClientRect().top;
   flushSync(() => {
@@ -137,11 +149,13 @@ function releaseRoot(root: Root): void {
   roots.delete(root.scroller);
 }
 
-function register(element: HTMLElement, collapse: () => void): (() => void) | null {
-  const scroller = scrollParent(element);
+function register(elements: HTMLElement[], collapse: () => void): (() => void) | null {
+  const first = elements[0];
+  if (!first) return null;
+  const scroller = scrollParent(first);
   if (!scroller) return null;
   const root = roots.get(scroller) ?? createRoot(scroller);
-  const item: Item = { element, collapse };
+  const item: Item = { elements, collapse };
   root.items.add(item);
   root.schedule();
   return () => {
@@ -154,20 +168,30 @@ function register(element: HTMLElement, collapse: () => void): (() => void) | nu
  * Folds a card the reader expanded once the whole card has left the scroll
  * container, and only then: a card a part of which still shows keeps its
  * state. Folding shortens the transcript above the reader, so the view is held
- * by the element at the scroller's top edge and the scroll is corrected in the
- * same frame — nothing the reader can see moves. Returns the unregister.
+ * by the element inside the scroller and the scroll is corrected in the same
+ * frame — nothing the reader can see moves. Returns the unregister.
  */
-export function collapseOffscreen(element: HTMLElement, collapse: () => void): () => void {
-  return register(element, collapse) ?? (() => {});
+export function collapseOffscreen(elements: HTMLElement[], collapse: () => void): () => void {
+  return register(elements, collapse) ?? (() => {});
 }
 
 /**
- * Hands the fold of an expanded card to `collapseOffscreen` while `active`,
- * for the element the returned ref goes on. `collapse` is read through a ref,
- * so an inline callback is not a new registration on every render.
+ * Hands the fold of an expanded card to `collapseOffscreen` while `active`, for
+ * the element the returned ref goes on. `collapse` is read through a ref, so an
+ * inline callback is not a new registration on every render.
  */
 export function useOffscreenCollapse(active: boolean, collapse: () => void): (element: HTMLElement | null) => void {
-  const element = useRef<HTMLElement | null>(null);
+  const [attach] = useOffscreenCollapseParts(active, collapse, 1);
+  return attach!;
+}
+
+/**
+ * The same for a row spread over several elements — a merged tool run is its
+ * header and its calls as siblings, with no element around both — one ref per
+ * part, and the row folds when every part has left the screen.
+ */
+export function useOffscreenCollapseParts(active: boolean, collapse: () => void, parts: number): ((element: HTMLElement | null) => void)[] {
+  const nodes = useRef<(HTMLElement | null)[]>(Array.from({ length: parts }, () => null));
   const unregister = useRef<(() => void) | null>(null);
   const collapseRef = useRef(collapse);
   collapseRef.current = collapse;
@@ -177,15 +201,15 @@ export function useOffscreenCollapse(active: boolean, collapse: () => void): (el
   const sync = useCallback(() => {
     unregister.current?.();
     unregister.current = null;
-    const node = element.current;
-    if (!node || !activeRef.current) return;
-    unregister.current = collapseOffscreen(node, () => collapseRef.current());
-  }, []);
+    const elements = nodes.current.filter((node): node is HTMLElement => node !== null);
+    if (elements.length < parts || !activeRef.current) return;
+    unregister.current = collapseOffscreen(elements, () => collapseRef.current());
+  }, [parts]);
 
-  const attach = useCallback((node: HTMLElement | null) => {
-    element.current = node;
+  const attachAll = useMemo(() => Array.from({ length: parts }, (_, index) => (node: HTMLElement | null) => {
+    nodes.current[index] = node;
     sync();
-  }, [sync]);
+  }), [parts, sync]);
 
   useEffect(() => {
     sync();
@@ -195,5 +219,5 @@ export function useOffscreenCollapse(active: boolean, collapse: () => void): (el
     };
   }, [active, sync]);
 
-  return attach;
+  return attachAll;
 }

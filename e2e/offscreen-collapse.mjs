@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 
 /**
  * A card the reader opened is folded once the whole card has left the scroll
- * container — what folding it takes away is taken out of the transcript above
- * the reader, so the row they are on must not move (hooks/useOffscreenCollapse.ts).
- * A card a part of which still shows keeps its state. Both are read off the tool
- * cards of a session whose one turn is eight bash calls with tall results.
+ * container — and folding it takes that height out of the transcript above the
+ * reader, so their screen must not move (hooks/useOffscreenCollapse.ts). A card
+ * a part of which still shows keeps its state. Both are measured on the tool
+ * cards of a session whose one turn is eight calls with tall results.
  */
 export async function checkOffscreenCollapse(page, url) {
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -28,7 +28,7 @@ export async function checkOffscreenCollapse(page, url) {
     })();
     if (!rows || !scroller) return { supported: false };
     // The fold waits for a scroll to settle (200 ms) after every scroll event, so
-    // waking that wait up puts the next fold safely past the reads below: what is
+    // waking that wait up keeps the next fold past the reads below: what is
     // measured here and what the fold does can never be one gesture.
     const hold = () => scroller.dispatchEvent(new Event("scroll"));
 
@@ -48,7 +48,7 @@ export async function checkOffscreenCollapse(page, url) {
 
     // Expanding them registers the fold, which is why the wait is pushed out again
     // once the commit has landed and before anything is read.
-    for (const card of cards) card.querySelector("button")?.click();
+    for (const card of cards) header(card)?.click();
     hold();
     await pause(0);
     hold();
@@ -64,17 +64,15 @@ export async function checkOffscreenCollapse(page, url) {
           id: card.dataset.toolCallId,
           top: rect.top - box.top,
           bottom: rect.bottom - box.top,
-          above: rect.bottom <= box.top,
-          below: rect.top >= box.bottom,
+          open: header(card)?.getAttribute("aria-expanded") === "true",
+          connected: card.isConnected,
         };
       });
-      return {
-        scrollHeight: scroller.scrollHeight,
-        placed,
-        inStrip: placed.filter((card) => card.bottom > box.height * 0.25 && card.top < box.height * 0.75).map((card) => card.id),
-        // The card the reader's top edge cuts through, and where it cuts it.
-        cut: placed.find((card) => card.bottom > 0) ?? null,
-      };
+      // What the reader has in front of them: every card a part of which shows.
+      const showing = placed
+        .filter((card) => card.bottom > 0 && card.top < box.height)
+        .map((card) => ({ id: card.id, top: Math.round(card.top), open: card.open }));
+      return { scrollHeight: scroller.scrollHeight, viewportHeight: box.height, placed, showing };
     };
 
     // Park so that one card is cut by the top edge — half of it out of sight — with
@@ -86,38 +84,57 @@ export async function checkOffscreenCollapse(page, url) {
     hold();
     const before = read();
 
-    let after = null;
+    let folded = false;
     for (let attempt = 0; attempt < 100; attempt += 1) {
       await pause(50);
       if (expandedIds().length < cards.length) {
-        after = read();
+        folded = true;
         break;
       }
     }
-    if (!after) return { supported: true, opened: true, folded: false, before };
+    if (!folded) return { supported: true, opened: true, folded: false, before };
     // A skipped row's own layout lands a frame or two after the fold; the view is
     // held still through that too.
-    await pause(200);
+    await pause(300);
     hold();
-    return { supported: true, opened: true, folded: true, before, after, settled: read(), expanded: expandedIds() };
+    return { supported: true, opened: true, folded: true, before, settled: read() };
   });
 
   assert.equal(result.supported, true, `The check needs a transcript to fold in: ${JSON.stringify(result)}`);
   assert.equal(result.opened, true, `The tool cards have to be open for anything to fold: ${JSON.stringify(result)}`);
-  assert.equal(result.folded, true, `A card out of sight must fold once the scroll settles: ${JSON.stringify(result.before?.placed)}`);
+  assert.equal(result.folded, true, `A card out of sight must fold once the scroll settles: ${JSON.stringify(result.before?.showing)}`);
 
   const before = result.before;
-  const cut = before.cut;
-  assert.ok(cut, "The parked scroll has to cut through a card");
-  const showing = before.placed.filter((card) => !(card.above || card.below)).map((card) => card.id);
-  assert.ok(showing.includes(cut.id), "The card the top edge cuts has to be one of the cards showing");
-  assert.deepEqual([...result.expanded].sort(), [...showing].sort(),
-    `Only the cards the reader can still see stay open (showing: ${showing.join()}, open: ${result.expanded.join()})`);
+  assert.ok(before.showing.length >= 2, `the parked scroll has to leave cards in front of the reader and cards behind it: ${JSON.stringify(before.showing)}`);
+  assert.ok(before.showing.some((card) => card.top < 0), "one card is cut by the top edge, half of it out of sight");
+  assert.ok(before.showing.every((card) => card.open), "every card showing is open before the fold");
 
-  // The row the reader is on stays where it is, in the same order: a fold that
-  // moves the screen is the bug this exists for.
-  assert.equal(result.settled.cut.id, cut.id, "The top edge still cuts the same card");
-  assert.equal(Math.round(result.settled.cut.top), Math.round(cut.top), "The card the top edge cuts has not moved");
-  assert.deepEqual(result.settled.inStrip, before.inStrip, "The same cards are in front of the reader");
-  assert.ok(result.settled.scrollHeight < before.scrollHeight, "The folded cards left the transcript shorter");
+  // What the reader has no part of folded.
+  const viewport = before.viewportHeight;
+  const gone = before.placed.filter((card) => (card.bottom <= 0 || card.top >= viewport) && card.open);
+  assert.ok(gone.length >= 2, `the parked scroll leaves open cards out of sight: ${JSON.stringify(before.placed)}`);
+  const stillOpen = gone.filter((card) => result.settled.placed.find((p) => p.id === card.id)?.open);
+  assert.deepEqual(stillOpen.map((card) => card.id), [],
+    `every card the reader has no part of folds (still open: ${stillOpen.map((card) => card.id).join()})`);
+
+  // The fold is of cards, not of the group holding them: what the reader is
+  // looking at is still there, not taken away by a fold of something around it.
+  const detached = before.showing.filter((card) => !result.settled.placed.find((p) => p.id === card.id)?.connected);
+  assert.deepEqual(detached.map((card) => card.id), [],
+    `the group the reader is inside stays open (gone from the page: ${detached.map((card) => card.id).join()})`);
+
+  // A card the reader can still see, wholly or in part, keeps its state.
+  const closed = before.showing.filter((card) => !result.settled.placed.find((p) => p.id === card.id)?.open);
+  assert.deepEqual(closed.map((card) => card.id), [],
+    `a card only partly out of sight is left as the reader left it (folded anyway: ${closed.map((card) => card.id).join()})`);
+  // And what they can see has not moved: the fold above is taken out of the
+  // document, not out of the screen.
+  const moved = before.showing.flatMap((card) => {
+    const now = result.settled.showing.find((p) => p.id === card.id);
+    if (!now) return [{ id: card.id, gone: true }];
+    return Math.abs(now.top - card.top) > 1 ? [{ id: card.id, before: card.top, after: now.top }] : [];
+  });
+  assert.deepEqual(moved, [], `nothing in front of the reader moves when cards fold (moved: ${JSON.stringify(moved)})`);
+  assert.ok(result.settled.scrollHeight < before.scrollHeight,
+    `the folded cards left the transcript shorter (before ${before.scrollHeight}, after ${result.settled.scrollHeight})`);
 }

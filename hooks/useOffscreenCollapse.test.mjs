@@ -107,9 +107,9 @@ test("a card entirely out of the viewport folds; one still showing keeps its sta
   probe = partly;
   const folded = [];
   const unregister = [
-    collapseOffscreen(above, () => folded.push("above")),
-    collapseOffscreen(partly, () => folded.push("partly")),
-    collapseOffscreen(below, () => folded.push("below")),
+    collapseOffscreen([above], () => folded.push("above")),
+    collapseOffscreen([partly], () => folded.push("partly")),
+    collapseOffscreen([below], () => folded.push("below")),
   ];
   await settle();
   assert.deepEqual(folded.sort(), ["above", "below"]);
@@ -122,7 +122,7 @@ test("the reader's view is put back by what the fold took away above it", async 
   const above = add({ contentTop: 850, height: 150 });
   const shown = add({ contentTop: 1000, height: 120 });
   probe = add({ contentTop: 1005, height: 20 });
-  const unregister = collapseOffscreen(above, () => fold(above, 140, () => {}));
+  const unregister = collapseOffscreen([above], () => fold(above, 140, () => {}));
   const before = shown.getBoundingClientRect().top;
 
   await settle();
@@ -137,7 +137,7 @@ test("a scroll of someone else's — the reader's, or the live follow — ends t
   const above = add({ contentTop: 850, height: 150 });
   add({ contentTop: 1000, height: 120 });
   probe = add({ contentTop: 1005, height: 20 });
-  const unregister = collapseOffscreen(above, () => fold(above, 140, () => {}));
+  const unregister = collapseOffscreen([above], () => fold(above, 140, () => {}));
 
   await settle();
   flushFrame();
@@ -162,11 +162,35 @@ test("a card in a row whose layout is skipped is judged by that row, and a partl
   probe = shownRow;
   const folded = [];
   const unregister = [
-    collapseOffscreen(gone, () => folded.push("gone")),
-    collapseOffscreen(shown, () => folded.push("shown")),
+    collapseOffscreen([gone], () => folded.push("gone")),
+    collapseOffscreen([shown], () => folded.push("shown")),
   ];
   await settle();
   assert.deepEqual(folded, ["gone"]);
   flushFrames();
   unregister.forEach((fn) => fn());
+});
+
+test("a row spread over a header and its calls folds only when both are gone", async () => {
+  const { add } = transcript(1000);
+  const header = add({ contentTop: 700, height: 40 });
+  const calls = add({ contentTop: 740, height: 400 });
+  probe = add({ contentTop: 1010, height: 20 });
+  const folded = [];
+  const unregister = collapseOffscreen([header, calls], () => folded.push("run"));
+  await settle();
+  assert.deepEqual(folded, [], "its calls are still on screen, so the row is not gone");
+  unregister();
+});
+
+test("a row whose every part has left the screen folds", async () => {
+  const { add } = transcript(1000);
+  const header = add({ contentTop: 1600, height: 40 });
+  const calls = add({ contentTop: 1640, height: 300 });
+  probe = add({ contentTop: 1010, height: 20 });
+  const folded = [];
+  const unregister = collapseOffscreen([header, calls], () => folded.push("run"));
+  await settle();
+  assert.deepEqual(folded, ["run"]);
+  unregister();
 });

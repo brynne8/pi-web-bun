@@ -48,6 +48,7 @@ import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
+import { useOffscreenCollapse, useOffscreenCollapseParts } from "@/hooks/useOffscreenCollapse";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
@@ -239,6 +240,8 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   // wrote and how it failed both render outside it. A group the user opened by hand
   // keeps its state across the turn's updates, since nothing re-keys it.
   const [expanded, setExpanded] = useState(false);
+  // A group the reader opened folds back once the whole of it is off screen.
+  const attachFolding = useOffscreenCollapse(expanded && !reveal, () => setExpanded(false));
   useLayoutEffect(() => {
     if (reveal) setExpanded(true);
   }, [reveal]);
@@ -252,7 +255,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
 
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div ref={attachFolding} style={{ marginBottom: 16 }}>
       <button
         type="button"
         aria-expanded={expanded || reveal}
@@ -343,6 +346,9 @@ const TOOL_RUN_INDENT = 16;
 
 function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, locale }: { count: number; toolName: string; durationMs?: number; forceOpen?: boolean; children: ReactNode; t: (key: string) => string; locale: Locale }) {
   const [open, setOpen] = useState(Boolean(forceOpen));
+  // The header and the calls it holds are siblings with nothing around both, so
+  // the row folds only when both have left the screen.
+  const [attachHeader, attachCalls] = useOffscreenCollapseParts(open, () => setOpen(false), 2);
   const label = `${toolName} ×${count}`;
   // The run's header is a card of its own — the same border, fill, radius and the
   // same wrapper div the header button sits in, so new_design.css styles it with
@@ -355,7 +361,7 @@ function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, local
       {/* The wrapper a MessageView puts around a call, with its 16px: a card's own
           margin is forced to 2px by new_design.css, so the rhythm between rows comes
           from here. Without it the header ran 16px short and read as a break. */}
-      <div style={{ marginBottom: 16 }}>
+      <div ref={attachHeader} style={{ marginBottom: 16 }}>
       <div style={{
         borderRadius: 7,
         overflow: "hidden",
@@ -398,7 +404,7 @@ function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, local
         </div>
       </div>
       </div>
-      {open && <div style={{ paddingLeft: TOOL_RUN_INDENT }}>{children}</div>}
+      {open && <div ref={attachCalls} style={{ paddingLeft: TOOL_RUN_INDENT }}>{children}</div>}
     </>
   );
 }
@@ -1193,6 +1199,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           onOpenSubagent={onOpenSubagent}
           onOpenReadSnapshot={onOpenReadSnapshot}
           entryId={entryIds[idx]}
+          messageKey={messageKey}
           searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
           onFork={bashRunning || isNew ? undefined : forkFromMessage}
           forkEntryId={liveEntryId}

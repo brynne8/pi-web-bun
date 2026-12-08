@@ -162,8 +162,9 @@ test("the turn's time is the turn's too, not one stamp walking down its parts", 
 test("a process group sits in the same vertical rhythm as a message", () => {
   // The group carried 14 against the message's 16, and collapsed it holds only its
   // own button, so no child margin reaches through to even it out: the gap above it
-  // read larger than the one below, like a stray blank line.
-  assert.match(source, /<div style=\{\{ marginBottom: 16 \}\}>/);
+  // read larger than the one below, like a stray blank line. The ref is the element
+  // the fold measures, so it is on that same div and not inside it.
+  assert.match(source, /<div ref=\{attachFolding\} style=\{\{ marginBottom: 16 \}\}>/);
   assert.match(messageSource, /marginBottom: 16 }}\n\s+onMouseEnter/);
 });
 
