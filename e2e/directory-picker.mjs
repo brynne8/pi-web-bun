@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join, sep } from "node:path";
 import { showSidebarFiles } from "./sidebar.mjs";
-import { newTestContext } from "./browser.mjs";
+import { newTestContext, noteBrowserError } from "./browser.mjs";
 
 /** Two sibling folders with distinct children, outside every session's cwd. */
 export function createDirectoryPickerFixtures(agentDir) {
@@ -36,7 +36,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
   const context = await newTestContext(browser, { viewport: { width: 1280, height: 800 }, locale: "en-US" });
   const errors = [];
   context.on("page", (page) => {
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => noteBrowserError(errors, error.message));
     page.on("response", (response) => {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });

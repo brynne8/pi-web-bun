@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { noteBrowserError } from "./browser.mjs";
 
 /** Seed before the server starts: a session whose folder never existed, and the folder it moved to. */
 export function createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp }) {
@@ -42,7 +43,7 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
     const errors = [];
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => noteBrowserError(errors, error.message));
     page.on("response", (response) => {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });

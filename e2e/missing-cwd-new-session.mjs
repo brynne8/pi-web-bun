@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { noteBrowserError } from "./browser.mjs";
 import { showSidebarSessions } from "./sidebar.mjs";
 
 function writeSession(sessionDir, timestamp, id, cwd, prompt, answer) {
@@ -64,7 +65,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     const created = [];
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => noteBrowserError(errors, error.message));
     page.on("response", (response) => {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });
