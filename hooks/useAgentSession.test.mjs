@@ -1006,19 +1006,87 @@ test("stale fresh-session completion cannot replace the active composer", () => 
   );
 });
 
-test("abandoned fresh-session drafts are cleared and cannot be recreated by late rejection", () => {
-  const restoreSource = source.slice(
-    source.indexOf("  const restoreSubmission = useCallback"),
-    source.indexOf("  const sessionStats = useMemo"),
-  );
-  const mountSource = source.slice(
-    source.indexOf("  // Load session on mount"),
-    source.indexOf("  useEffect(() => {\n    onSystemPromptChange"),
-  );
+/** Settle until `condition` holds: a read that a stream event started lands a few macrotasks later. */
+async function settleUntil(env, condition, what) {
+  for (let round = 0; round < 50 && !condition(); round++) await env.settle();
+  assert.ok(condition(), what);
+}
 
-  assert.match(restoreSource, /!sessionHookMountedRef\.current[\s\S]*?!newSessionPromotedRef\.current/);
-  assert.match(mountSource, /const abandonedDraftKey = isNew \? newSessionDraftKey : null/);
-  assert.match(mountSource, /clearDraft\(abandonedDraftKey\)/);
+// The streaming follow asks for a frame, and only a painted page has one. The stub hands out ids
+// and runs nothing, so a test reads what the run did before any follow; the arithmetic a frame
+// would run is `lib/chat-lazy-load.test.mjs`'.
+function stubAnimationFrames() {
+  const saved = { request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
+  let next = 0;
+  globalThis.requestAnimationFrame = () => ++next;
+  globalThis.cancelAnimationFrame = () => {};
+  return () => {
+    if (saved.request === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = saved.request;
+    if (saved.cancel === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = saved.cancel;
+  };
+}
+
+// A fresh composer's draft belongs to a page that is still there: leaving before the session
+// existed takes the text with it, and a refusal that lands afterwards has no composer to hand it
+// back to. The composer that became a session keeps its draft, under the session's own key — the
+// rekey itself is driven above, in "new-session promotion rekeys drafts before publishing".
+test("abandoned fresh-session drafts are cleared and cannot be recreated by late rejection", async () => {
+  const late = Promise.withResolvers();
+  let holdNext = false;
+  const refusal = () => json({ error: "The session is busy", code: "prompt_rejected", accepted: false }, 500);
+  await withAgentSession({
+    session: null,
+    newSessionCwd: "/project",
+    handle: (entry) => {
+      if (entry.body?.type !== "prompt") return undefined;
+      return holdNext ? late.promise : refusal();
+    },
+  }, async (env) => {
+    // A refused first send leaves its text in the composer's own key.
+    const first = env.hook.result.handleSend("first");
+    await env.settle();
+    await env.connect();
+    await first;
+    assert.equal(getDraft("new:draft")?.value, "first");
+
+    // A second send the server has not answered, then the page goes away.
+    holdNext = true;
+    const pending = env.hook.result.handleSend("second");
+    await env.settle();
+    assert.ok(commandBody(env, "prompt").some((body) => body.message === "second"), "the held prompt went out");
+    env.unmount();
+    await env.settle();
+    assert.equal(getDraft("new:draft"), null, "an abandoned composer's draft goes with it");
+
+    // Its refusal lands afterwards: nothing is given back to a composer that is gone.
+    late.resolve(refusal());
+    await env.settle();
+    await pending;
+    assert.equal(getDraft("new:draft"), null, "a late refusal cannot bring the draft back");
+  });
+
+  // The composer that became a session is not abandoned: the page owns the session's key now.
+  await withAgentSession({
+    session: null,
+    newSessionCwd: "/project",
+    handle: (entry) => (entry.body?.type === "prompt" && entry.body.message === "second" ? refusal() : undefined),
+  }, async (env) => {
+    const sending = env.hook.result.handleSend("first");
+    await env.settle();
+    await env.connect();
+    await sending;
+    await env.emit({ type: "prompt_done" });
+    await env.hook.result.handleSend("second");
+    await env.settle();
+    assert.equal(getDraft("s1")?.value, "second", "the refusal lands in the session's own draft");
+
+    env.unmount();
+    await env.settle();
+    assert.equal(getDraft("s1")?.value, "second", "a promoted composer keeps its draft when the page goes");
+    assert.equal(getDraft("new:draft"), null, "and the key it came from stays empty");
+  });
 });
 
 test("streaming submissions cannot be stranded in an idle direct queue", () => {
