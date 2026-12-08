@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
@@ -8,6 +8,16 @@ import { createJiti } from "jiti";
 // unchanged must keep the wider window — with `messages`, `entryIds`, and the
 // pagination cursor staying aligned both in hook state and in the cached view.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
+
+// `setup()` installs a fake `EventSource`, and under `bun test` the whole suite is one process:
+// a file that runs afterwards would open the real stream and find this stand-in instead, which is
+// how the MCP and browser fixtures downstream started timing out. The original goes back at the
+// end of this file.
+const realEventSource = globalThis.EventSource;
+after(() => {
+  if (realEventSource === undefined) delete globalThis.EventSource;
+  else globalThis.EventSource = realEventSource;
+});
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
