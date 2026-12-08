@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
 /**
- * A card the reader opened is folded once the whole card has left the scroll
- * container — and folding it takes that height out of the transcript above the
- * reader, so their screen must not move (hooks/useOffscreenCollapse.ts). A card
- * a part of which still shows keeps its state. Both are measured on the tool
+ * A card the reader opened is folded once they have scrolled the whole of it out
+ * past the top of the scroll container — and folding it takes that height out of
+ * the transcript above them, so their screen must not move
+ * (hooks/useOffscreenCollapse.ts). A card a part of which still shows keeps its
+ * state, and so does one still below them. All three are measured on the tool
  * cards of a session whose one turn is eight calls with tall results.
  */
 export async function checkOffscreenCollapse(page, url) {
@@ -78,24 +79,17 @@ export async function checkOffscreenCollapse(page, url) {
     if (expandedIds().length !== cards.length) {
       return { supported: true, opened: false, expanded: expandedIds(), cards: cards.length };
     }
-    // Park only now, with the opened heights measured: the last card sits fully in
-    // view at the bottom, and every card above the fold line is open and out of
-    // sight, so the fold that follows takes a screen's worth of height out of the
-    // document above the reader. A view that is not held exactly still moves by
-    // whatever was left uncorrected, and there is something to see.
-    const last = cards[cards.length - 1];
+    // Park from the measured layout, so each state a fold answers for is present
+    // by construction rather than by luck: the card a few pixels below the top
+    // edge is the hard case of the rule that a card the reader can still see keeps
+    // its state, the cards above it are the fold's subjects, and the cards below
+    // are the ones the fold must not touch. A view that is not held exactly still
+    // moves by whatever a fold above left uncorrected, and three cards' worth of
+    // height is something to see.
+    const sliver = 12;
+    const subject = cards[3];
     const edge = scroller.getBoundingClientRect();
-    scroller.scrollTop += last.getBoundingClientRect().bottom - edge.bottom + 8;
-    // Nudge until a card is cut by the top edge, which is the state a fold must
-    // not touch: parked on a boundary, the check would assert nothing about it.
-    const cut = () => {
-      const top = scroller.getBoundingClientRect().top;
-      return cards.some((card) => {
-        const rect = card.getBoundingClientRect();
-        return rect.top < top && rect.bottom > top;
-      });
-    };
-    for (let nudge = 0; nudge < 12 && !cut(); nudge += 1) scroller.scrollTop += 3;
+    scroller.scrollTop += subject.getBoundingClientRect().bottom - edge.top - sliver;
     hold();
     const before = read();
     // Every frame from here on is measured, not just the last one: a view that is
@@ -138,25 +132,38 @@ export async function checkOffscreenCollapse(page, url) {
 
   assert.equal(result.supported, true, `The check needs a transcript to fold in: ${JSON.stringify(result)}`);
   assert.equal(result.opened, true, `The tool cards have to be open for anything to fold: ${JSON.stringify(result)}`);
-  assert.equal(result.folded, true, `A card out of sight must fold once the scroll settles: ${JSON.stringify(result.before?.showing)}`);
+  assert.equal(result.folded, true, `A card the reader read past must fold once the scroll settles: ${JSON.stringify(result.before?.showing)}`);
 
   const before = result.before;
   assert.ok(before.showing.length >= 2, `the parked scroll has to leave cards in front of the reader and cards behind it: ${JSON.stringify(before.showing)}`);
-  assert.ok(before.showing.some((card) => card.top < 0), "one card is cut by the top edge, half of it out of sight");
+  // The card the top edge cuts is left only a sliver, which is where a fold with
+  // any tolerance at all would take it away.
+  const viewport = before.viewportHeight;
+  const cutCard = before.placed.find((card) => card.top < 0 && card.bottom > 0);
+  assert.ok(cutCard, `the parked scroll leaves a card cut by the top edge: ${JSON.stringify(before.placed)}`);
+  assert.ok(cutCard.bottom <= 30,
+    `the card the top edge cuts shows a sliver, not half of it (${Math.round(cutCard.bottom)}px showing)`);
+  assert.ok(before.placed.some((card) => card.top >= 0 && card.bottom <= viewport),
+    `one card is wholly in view, which is what the no-movement assertion reads: ${JSON.stringify(before.showing)}`);
   assert.ok(before.showing.every((card) => card.open), "every card showing is open before the fold");
 
-  // What the reader has no part of folded.
-  const viewport = before.viewportHeight;
-  const gone = before.placed.filter((card) => (card.bottom <= 0 || card.top >= viewport) && card.open);
-  assert.ok(gone.length >= 2, `the parked scroll leaves open cards out of sight: ${JSON.stringify(before.placed)}`);
-  // And they were folded away ABOVE the reader: a fold below them takes height out
-  // of the document where the screen cannot move, so the assertions below are
-  // about nothing. This is the geometry the check is for, so it is pinned here.
+  // What the reader has read past folded: every card the scroll container left
+  // behind at its top edge. A card is only folded once the whole of it is gone,
+  // and this is the geometry the rest of the check measures, so it is pinned here.
   const above = before.placed.filter((card) => card.bottom <= 0 && card.open);
   assert.ok(above.length >= 2, `the parked scroll has to leave open cards above the reader: ${JSON.stringify(before.placed)}`);
-  const stillOpen = gone.filter((card) => result.settled.placed.find((p) => p.id === card.id)?.open);
+  const stillOpen = above.filter((card) => result.settled.placed.find((p) => p.id === card.id)?.open);
   assert.deepEqual(stillOpen.map((card) => card.id), [],
-    `every card the reader has no part of folds (still open: ${stillOpen.map((card) => card.id).join()})`);
+    `every card the reader has read past folds (still open: ${stillOpen.map((card) => card.id).join()})`);
+
+  // And what lies ahead of them did not. Folding below the viewport would take
+  // height out of the transcript the reader has not reached and shorten the
+  // scrollbar on its own, so a card down there is left open however long it is.
+  const ahead = before.placed.filter((card) => card.top >= viewport && card.open);
+  assert.ok(ahead.length >= 1, `the parked scroll has to leave open cards below the reader: ${JSON.stringify(before.placed)}`);
+  const foldedAhead = ahead.filter((card) => result.settled.placed.find((p) => p.id === card.id) && !result.settled.placed.find((p) => p.id === card.id)?.open);
+  assert.deepEqual(foldedAhead.map((card) => card.id), [],
+    `a card ahead of the reader is left open (folded: ${foldedAhead.map((card) => card.id).join()})`);
 
   // The fold is of cards, not of the group holding them: what the reader is
   // looking at is still there, not taken away by a fold of something around it.

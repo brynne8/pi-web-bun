@@ -391,7 +391,7 @@ hooks/
   useHorizontalStrip.ts    a sideways-scrolling row with a hidden scrollbar: vertical wheel, current item kept in view (TabBar, Agents strip)
   usePageHidden.ts         HIDDEN_PAGE_GRACE_MS; true once the page has been hidden that long (file watches pause)
   useSessionUiState.ts     sidebar pins, archive, project order: optimistic writes in order, refetch on revision change
-  useOffscreenCollapse.ts  folds an expanded card once the whole of it has left the scroll container, with the reader's view held by what they can see
+  useOffscreenCollapse.ts  folds an expanded card once the reader has scrolled it out past the top of the scroll container, with the reader's view held by what they can see
   useSidebarMotion.ts      the sidebar's fold and archive-view motion: phase, end fallback, reduced motion, what shows meanwhile
   useStoredChoice.ts       one localStorage-backed choice, shared across components and tabs (Enter to send, files placement, terminal theme)
   useKeyboardShortcuts.ts  Esc stops the running agent unless a field or nearer handler took it; Ctrl+Alt+N

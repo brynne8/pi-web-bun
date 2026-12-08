@@ -26,17 +26,20 @@ interface Root {
 const roots = new Map<HTMLElement, Root>();
 
 /**
- * Whether every box of the card is outside `box`, each read off the nearest box
- * the browser laid out: a card inside a row whose layout is skipped
- * (`content-visibility`) has none of its own, and there the row decides. A card
- * the reader can still see, wholly or in part, keeps its state.
+ * Whether the whole card has gone out past the top of `box`, each of its boxes
+ * read off the nearest box the browser laid out: a card inside a row whose layout
+ * is skipped (`content-visibility`) has none of its own, and there the row
+ * decides. A card the reader can still see, wholly or in part, keeps its state,
+ * and so does one below them: the height that costs the page something is the
+ * height they have read past, and folding one ahead of them would shorten the
+ * transcript they have not reached and move the scrollbar for no reason.
  */
-function outside(elements: HTMLElement[], box: DOMRect): boolean {
+function passedAbove(elements: HTMLElement[], box: DOMRect): boolean {
   return elements.length > 0 && elements.every((element) => {
     for (let node: HTMLElement | null = element; node; node = node.parentElement) {
       const rect = node.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
-      return rect.bottom <= box.top || rect.top >= box.bottom;
+      return rect.bottom <= box.top;
     }
     return false;
   });
@@ -109,7 +112,7 @@ function foldOutOfView(root: Root): void {
   for (const item of root.items) {
     const live = item.elements.filter((element) => element.isConnected);
     if (live.length !== item.elements.length) root.items.delete(item);
-    else if (outside(live, box)) targets.push(item);
+    else if (passedAbove(live, box)) targets.push(item);
   }
   if (targets.length === 0) return;
   // With nothing to hold the view by, folding would move the reader's screen
@@ -165,11 +168,12 @@ function register(elements: HTMLElement[], collapse: () => void): (() => void) |
 }
 
 /**
- * Folds a card the reader expanded once the whole card has left the scroll
- * container, and only then: a card a part of which still shows keeps its
- * state. Folding shortens the transcript above the reader, so the view is held
- * by the element inside the scroller and the scroll is corrected in the same
- * frame — nothing the reader can see moves. Returns the unregister.
+ * Folds a card the reader expanded once they have scrolled the whole of it out
+ * past the top of the scroll container, and only then: one a part of which still
+ * shows, and one still below them, keep their state. Folding shortens the
+ * transcript above the reader, so the view is held by the element inside the
+ * scroller and the scroll is corrected in the same frame — nothing the reader can
+ * see moves. Returns the unregister.
  */
 export function collapseOffscreen(elements: HTMLElement[], collapse: () => void): () => void {
   return register(elements, collapse) ?? (() => {});

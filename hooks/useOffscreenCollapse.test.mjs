@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createJiti } from "jiti";
 
-// A card that leaves the scroll container is folded, and folding it shortens the
+// A card the reader scrolled past is folded, and folding it shortens the
 // transcript: this checks the bookkeeping that keeps the reader's screen still —
-// which cards count as gone (one only partly out stays as it is), and that the
-// scroll is corrected for what the fold took away above the viewport. The layout
-// itself needs a browser (`e2e/offscreen-collapse.mjs`).
+// which cards count as read past (never one only partly out, and never one below
+// the reader), and that the scroll is corrected for what the fold took away above
+// the viewport. The layout itself needs a browser (`e2e/offscreen-collapse.mjs`).
 
 const SCROLLER_HEIGHT = 500;
 
@@ -99,7 +99,7 @@ function flushFrames() {
   for (let guard = 0; guard < 50 && frames.length > 0; guard += 1) flushFrame();
 }
 
-test("a card entirely out of the viewport folds; one still showing keeps its state", async () => {
+test("a card scrolled out past the top folds; one still showing, and one below, keep their state", async () => {
   const { add } = transcript();
   const above = add({ contentTop: 850, height: 150 });
   const partly = add({ contentTop: 990, height: 120 });
@@ -112,7 +112,7 @@ test("a card entirely out of the viewport folds; one still showing keeps its sta
     collapseOffscreen([below], () => folded.push("below")),
   ];
   await settle();
-  assert.deepEqual(folded.sort(), ["above", "below"]);
+  assert.deepEqual(folded, ["above"], "a card ahead of the reader is left as it is");
   flushFrames();
   unregister.forEach((fn) => fn());
 });
@@ -183,7 +183,19 @@ test("a row spread over a header and its calls folds only when both are gone", a
   unregister();
 });
 
-test("a row whose every part has left the screen folds", async () => {
+test("a row whose every part has gone out past the top folds", async () => {
+  const { add } = transcript(1000);
+  const header = add({ contentTop: 300, height: 40 });
+  const calls = add({ contentTop: 340, height: 300 });
+  probe = add({ contentTop: 1010, height: 20 });
+  const folded = [];
+  const unregister = collapseOffscreen([header, calls], () => folded.push("run"));
+  await settle();
+  assert.deepEqual(folded, ["run"]);
+  unregister();
+});
+
+test("a row whose parts all lie below the reader does not fold", async () => {
   const { add } = transcript(1000);
   const header = add({ contentTop: 1600, height: 40 });
   const calls = add({ contentTop: 1640, height: 300 });
@@ -191,6 +203,6 @@ test("a row whose every part has left the screen folds", async () => {
   const folded = [];
   const unregister = collapseOffscreen([header, calls], () => folded.push("run"));
   await settle();
-  assert.deepEqual(folded, ["run"]);
+  assert.deepEqual(folded, [], "the reader has not read past it");
   unregister();
 });
