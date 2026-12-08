@@ -17,6 +17,8 @@ A documentation-only change still runs a test: `bun test lib/markdown-emphasis.t
 
 Bun is the target runtime: `bun check` for types, and `bun test` because the `test` script in `package.json` calls Node's runner. **Both runners are supported and both stay green; locally only Bun is run** — `bun test` is the gate a push waits for, and Node's answer arrives from CI's `npm test` (a real Node.js 22.19.0+ on `PATH` is what upstream's runner needs, and it is CI's machine that carries one). The two count differently, so compare failures, never totals. `bun install` writes only `bun.lock`, which is gitignored and never committed; the tracked `package-lock.json` is what CI installs from with `npm ci`, which refuses a `package.json` the lock does not match — so after a dependency change run `bun x npm install --package-lock-only` and commit the result. Read [docs/agents/tests.md](docs/agents/tests.md) before touching a test or after rebasing onto upstream.
 
+**A test asserts what the product has, not what it lacks.** Remove a feature and its tests go in the same commit: no test is kept to stop the removal being reverted, and `assert.doesNotMatch(source, /the identifier we deleted/)` cannot break, so it reports nothing except history. What a live feature does when refused, guarded, switched off, or faced with a folder that is gone is what the product has, and stays asserted. Rule and boundary: [docs/agents/tests.md#writing-one](docs/agents/tests.md#writing-one).
+
 ### Dev server troubleshooting
 
 - First run `lsof -nP -iTCP:30141 -sTCP:LISTEN` and reuse a healthy Pi Web process. A second `vinext dev` on another port is no workaround: both contend for `.vinext/dev/lock.json`.

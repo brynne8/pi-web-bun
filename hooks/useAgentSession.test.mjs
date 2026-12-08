@@ -230,7 +230,6 @@ test("forking stays available during a run while in-session branch switches wait
   assert.match(leafChangeSource, /if \(bashRunningRef\.current \|\| agentRunningRef\.current \|\| isCompacting\) return;/);
   assert.match(source, /const branchSwitchLocked = agentRunning \|\| bashRunning \|\| isCompacting;/);
   assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked\)/);
-  assert.doesNotMatch(appShellSource, /setBranchSwitchLocked/);
   assert.equal((appShellSource.match(/locked=\{branchSwitchLocked\}/g) ?? []).length, 2);
 });
 
@@ -241,8 +240,6 @@ test("first user messages expose both branch actions and edit before their own e
   );
 
   assert.match(chatWindowSource, /onFork=\{bashRunning \|\| isNew \? undefined : forkFromMessage\}/);
-  assert.doesNotMatch(chatWindowSource, /idx === 0 && msg\.role === "user"/);
-  assert.doesNotMatch(chatWindowSource, /prevAssistantEntryId/);
   assert.match(navigateSource, /type: "navigate_tree",\s*targetId: entryId/);
   assert.match(navigateSource, /await loadSession\(sid, false, false, \{ keepPagedWindow: false \}\)/);
 });
@@ -436,7 +433,6 @@ test("delegates event stream readiness and hides an empty agent phase", () => {
 
 test("uses one absolute agent-readiness deadline instead of a five-second transport deadline", () => {
   assert.match(source, /EVENT_STREAM_READY_TIMEOUT_MS = 60_000/);
-  assert.doesNotMatch(source, /EVENT_STREAM_OPEN_TIMEOUT_MS/);
 });
 
 test("uses server pagination state instead of guessing from rendered rows", () => {
@@ -470,7 +466,6 @@ test("keeps the selected session warm while idle and renews its lease", () => {
   assert.match(source, /setInterval\(\(\) => void renew\(\), SESSION_LEASE_RENEW_INTERVAL_MS\)/);
   assert.match(source, /eventStreamReleasedRef\.current = true;[\s\S]*?closeEvents\("released"\)/);
   assert.match(source, /maintainEventsConnected\(sid\)/);
-  assert.doesNotMatch(source, /void connectEvents\(/);
   assert.match(chatWindowSource, /sessionRunning\?: boolean/);
   assert.match(chatWindowSource, /session, sessionRunning, newSessionCwd/);
   assert.match(appShellSource, /runningSessionIds\.has\(selectedSession\.id\)/);
@@ -517,7 +512,6 @@ test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", ()
 
   assert.match(source, /createStreamingStore,[\s\S]*type ClientAssistantMessageEvent[\s\S]*\} from "@\/lib\/streaming-message"/);
   assert.match(source, /const dispatch = streamingStore\.dispatch;/);
-  assert.doesNotMatch(source, /streamingMessageRef/);
   assert.match(connectedSource, /dispatch\(\{ type: "end" \}\)/);
   assert.match(connectedSource, /event\.isStreaming === true/);
   assert.match(connectedSource, /agentRunningRef\.current = true/);
@@ -525,7 +519,6 @@ test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", ()
   assert.match(streamSource, /event\.assistantMessageEvent as ClientAssistantMessageEvent/);
   assert.match(streamSource, /dispatch\(\{ type: "delta", event: delta \}\)/);
   assert.match(streamSource, /delta\.type !== "toolcall_start" && delta\.type !== "toolcall_delta"/);
-  assert.doesNotMatch(streamSource, /case "message_delta"/);
   assert.match(messageEndSource, /const completed = event\.message as AgentMessage/);
   // Transcript system messages (Pi >= 0.86 prompt and tool loadout) never enter the chat.
   assert.match(streamSource, /if \(isSystemMessageEvent\(event\)\) break;/);
@@ -721,7 +714,6 @@ test("routes blocking extension requests through deduplicated browser attention 
   );
   assert.match(chatWindowSource, /onAttentionNeeded, onSessionCreated/);
   assert.match(completionSource, /if \(!shouldShowBrowserNotification\(\)\) return/);
-  assert.doesNotMatch(completionSource, /pushActive/);
   assert.match(completionSource, /tag: targetSession \? `pi-session-complete:\$\{targetSession\.id\}`/);
   assert.doesNotMatch(completionSource, /document\.visibilityState === "visible"/);
   assert.match(attentionSource, /shouldShowBrowserNotification\(\)/);
@@ -757,7 +749,6 @@ test("keeps live following cancellable when the user scrolls away from the tail"
   assert.match(scrollHandlerSource, /!wasAttached && isAttached && isAgentRunning[\s\S]*?followTail\(\)/);
   assert.match(scrollHandlerSource, /cancelAnimationFrame\(liveFollowFrameRef\.current\)/);
   assert.match(source, /previousScrollTopRef\.current = container\.scrollTop;\s*container\.addEventListener\("scroll", handleScrollPositionChange/);
-  assert.doesNotMatch(source, /SCROLL_BOTTOM_THRESHOLD|completionScrollAllowedRef|ignoreProgrammaticScrollUntilRef/);
 });
 
 test("follows the tail with a slide instead of a jump", () => {
@@ -872,7 +863,6 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
 
   assert.doesNotMatch(anchorLifecycleEffectSource, /\bset[A-Z][A-Za-z0-9]*\s*\(/);
   assert.doesNotMatch(anchorSyncEffectSource, /\bset[A-Z][A-Za-z0-9]*\s*\(/);
-  assert.doesNotMatch(chatWindowSource, /setPromptAnchorSpacer|useState[^\n]*promptAnchorSpacer/);
   assert.doesNotMatch(anchorLifecycleEffectSource, /streamingStore|streamingMessage/);
   assert.match(anchorLifecycleEffectSource, /spacer\.style\.height = nextPromptAnchorSpacerHeight > 0/);
   assert.match(anchorLifecycleEffectSource, /promptAnchorUpdateRef\.current = updatePromptAnchorSpacer/);
@@ -887,8 +877,6 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
 
 test("uses the prompt anchor as the only trailing message spacer", () => {
   assert.match(chatWindowSource, /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>[\s\S]*?<\/div>/);
-  assert.doesNotMatch(chatWindowSource, /bottomComposer(?:Ref|Height|ScrollFrameRef)/);
-  assert.doesNotMatch(chatWindowSource, /new ResizeObserver\(updateBottomComposerHeight\)/);
 });
 
 test("keeps a detached viewport in place when streaming completes", () => {

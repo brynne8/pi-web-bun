@@ -45,7 +45,6 @@ test("a group starts collapsed even when the turn wrote nothing", () => {
   // they fold the same way. What used to open the last group was the worry that a
   // turn whose only content is a failure would show nothing at all — that failure
   // now renders below the group, so nothing is hidden by the fold (#906).
-  assert.doesNotMatch(source, /defaultExpanded/);
   assert.match(source, /const \[expanded, setExpanded\] = useState\(false\)/);
 });
 
@@ -79,7 +78,6 @@ test("a running turn prints no token counts under its parts", () => {
   // and every one of them vanished the moment the run ended and folded. The numbers
   // describe the turn, so they come with the turn's footer and not before it exists.
   assert.match(source, /rendered\.push\(\{ node: renderMessage\(item\.index, \{ isTurnPart: true \}\), messageIdx: item\.index \}\)/);
-  assert.doesNotMatch(source, /renderMessage\(renderIdx\)/);
 });
 
 test("a running turn folds each step as the next one starts", () => {
@@ -110,12 +108,9 @@ test("keeps a part's blocks under the indices they were stored at", () => {
 test("passes a grouped turn's MessageViews the same copies on every render (#1005)", () => {
   // Fresh copies per render re-ran every visible part's markdown on each chat
   // update, e.g. on every key typed into an extension's custom panel.
-  assert.doesNotMatch(source, /withAssistantBlocks\(/);
   assert.match(source, /const turnPartCache = useMemo<TurnPartCache>\(\(\) => new WeakMap\(\), \[\]\)/);
   // The file list and the numbers are the turn's, computed once per turn: the
-  // footer is one element at the turn's end, not a prop on each part, so there is
-  // nothing left whose identity has to be kept across renders.
-  assert.doesNotMatch(source, /turnWrittenFilesCache|keepTurnWrittenFiles/);
+  // footer is one element at the turn's end, not a prop on each part.
   assert.match(source, /getTurnPart\(turnPartCache, stored, part\.start, part\.end\)/);
 });
 
@@ -137,8 +132,6 @@ test("a turn's footer is the turn's, rendered once where the turn ends", () => {
   // tool call, as it does when the user stops a run mid-thinking. So no part shows
   // them, and `TurnFooter` renders after the last segment.
   assert.match(source, /isTurnPart: true,/);
-  assert.doesNotMatch(source, /carriesTurnFooter/);
-  assert.doesNotMatch(source, /turnCopyText:/);
   assert.match(source, /<TurnFooter/);
   assert.match(source, /key=\{`turn-footer-\$\{entryIds\[groupStartIdx\] \?\? groupStartIdx\}`\}/);
   // The numbers are the turn's: every request the tool loop made, summed.
@@ -154,8 +147,6 @@ test("the turn's time is the turn's too, not one stamp walking down its parts", 
   // nothing once it folded. The footer carries the one time that means something.
   assert.match(source, /turnTimestamp = turnMessage\.timestamp \?\? turnTimestamp;/);
   assert.match(source, /timestamp=\{turnTimestamp\}/);
-  // So nothing has to pick which part gets the time any more.
-  assert.doesNotMatch(source, /showTimestamp:/);
   assert.match(messageSource, /const time = showTimestamp && !isTurnPart \? formatTime\(message\.timestamp\) : null;/);
 });
 
@@ -190,6 +181,5 @@ test("rebuilds the transcript only when its own data changes", () => {
 test("joins a turn's copy text when the footer's Copy reads it", () => {
   assert.match(source, /const turnTextBlocks = turnContent\.filter\(\(block\): block is TextContent => block\.type === "text"\);/);
   assert.match(source, /const turnCopyText = turnTextBlocks\.length > 0 \? lazyTurnCopyText\(turnTextBlocks\) : undefined;/);
-  assert.doesNotMatch(source, /turnCopyText = turnContent/);
   assert.match(source, /text=\{turnCopyText\}/);
 });
