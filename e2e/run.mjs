@@ -161,7 +161,7 @@ try {
     collapseEntries.push(call);
     const result = message(`result${i}`, `call${i}`, "toolResult", [{
       type: "text",
-      text: Array.from({ length: 40 }, (_, line) => `step${i} output line ${line}`).join("\n"),
+      text: Array.from({ length: 14 }, (_, line) => `step${i} output line ${line}`).join("\n"),
     }]);
     Object.assign(result.message, { toolCallId: `c${i}`, toolName: shell ? "bash" : "grep", isError: false });
     collapseEntries.push(result);

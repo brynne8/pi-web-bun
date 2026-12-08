@@ -260,6 +260,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
         type="button"
         aria-expanded={expanded || reveal}
         aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
+        data-process-group
         onClick={() => setExpanded((v) => !v)}
         style={{
           display: "flex",
