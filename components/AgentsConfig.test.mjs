@@ -11,6 +11,8 @@ const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const { editableProfile, profileModelBase } = await jiti.import("./agents-config-helpers.ts");
 
 test("a dirty draft is confirmed before another profile replaces it", () => {
+  // Source text, on purpose: every claim here is a guard clause in a click handler, and a
+  // static render runs no handler while the tree carries no DOM harness.
   // The list's profile is the saved baseline, so every draft discard path asks first.
   for (const start of ["const selectProfile", "const beginCreate", "const beginDuplicate"]) {
     const block = source.slice(source.indexOf(start), source.indexOf("\n  };", source.indexOf(start)));

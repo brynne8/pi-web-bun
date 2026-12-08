@@ -33,6 +33,9 @@ test("inside Settings a split view says which pane a phone shows; elsewhere it s
 });
 
 test("a row or the add button opens the detail unless its handler prevented that", () => {
+  // Source text, on purpose: both claims are inside an `onClick` — a static render never
+  // fires one, and the tree carries no DOM harness. What renders (the row, the split view's
+  // `data-pane`) is asserted above by rendering the components.
   for (const name of ["ConfigSidebarItem", "ConfigListAction"]) {
     const block = uiSource.match(new RegExp(`export function ${name}\\([\\s\\S]*?\\n\\}\\n`))?.[0] ?? "";
     assert.match(block, /onClick=\{\(event\) => \{\s*onClick\?\.\(event\);\s*if \(!event\.defaultPrevented\) openDetail\(\);/, name);
@@ -41,6 +44,8 @@ test("a row or the add button opens the detail unless its handler prevented that
 });
 
 test("a phone's Settings levels live in the history: Back goes up one, closing drops them", () => {
+  // Source text, on purpose: the whole mechanism is the History API and effects — a browser
+  // pressing Back is the only thing that runs it, and the tree carries no DOM harness.
   const hook = panelSource.match(/function usePhoneSettingsLevel[\s\S]*?\n\}\n/)?.[0] ?? "";
   // The entry keeps Next's router state and the URL.
   assert.match(hook, /window\.history\.pushState\(window\.history\.state, ""\)/);
@@ -52,6 +57,8 @@ test("a phone's Settings levels live in the history: Back goes up one, closing d
 });
 
 test("a phone's level change slides in by direction, before paint, and stands still under reduced motion", () => {
+  // Source text, on purpose: `matchMedia`, element animations and `useLayoutEffect` — the
+  // browser's side, where this branch adds no check.
   const animate = panelSource.match(/function animatePhoneLevelChange[\s\S]*?\n\}\n/)?.[0] ?? "";
   assert.match(animate, /prefers-reduced-motion: reduce\)"\)\.matches\) return;/);
   assert.match(animate, /const forward = PHONE_LEVEL_DEPTH\[to\] > PHONE_LEVEL_DEPTH\[from\];/);

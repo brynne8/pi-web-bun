@@ -11,6 +11,9 @@ test("the trust dialog Settings › MCP opens stacks above Settings", () => {
 });
 
 test("closing Settings asks before discarding a model or sub-agent draft", async () => {
+  // Source text, on purpose: the confirm runs in a click handler and a ref an effect writes.
+  // A static render runs neither, and the tree carries no DOM harness; `e2e/` is where this
+  // path is walked, and this branch adds no check there.
   const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
   // Every close path reaches onClose, which confirms while a mounted section is dirty.
   assert.match(
@@ -22,6 +25,8 @@ test("closing Settings asks before discarding a model or sub-agent draft", async
 });
 
 test("signing out removes the stored drafts once the server signed out", async () => {
+  // Source text, on purpose: the order is inside a click handler that awaits a route — draft
+  // clearing must follow a signed-out server, never precede it. Nothing but a browser runs it.
   const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
   assert.match(
     panelSource,
@@ -30,5 +35,7 @@ test("signing out removes the stored drafts once the server signed out", async (
 });
 
 test("the login page returns only to a destination safeLoginDestination() accepts", () => {
+  // Source text, on purpose: a redirect a browser performs. The guard function itself, which
+  // is the part that can fail open, is tested as a unit beside it.
   assert.match(loginSource, /safeLoginDestination\(destination, window\.location\.origin\)/);
 });

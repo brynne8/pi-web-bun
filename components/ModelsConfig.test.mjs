@@ -33,6 +33,10 @@ const {
 } = await jiti.import("./models-config-helpers.ts");
 
 test("the models.json draft is measured against the file as loaded and as saved", async () => {
+  // Source text, on purpose: the dirty flag is three pieces of state a Save click and a
+  // refetch move. A static render runs no handler or effect, and the tree carries no DOM
+  // harness; `sameModelsConfigDraft` itself, which is where a comparison would go wrong, is
+  // tested as a unit.
   const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
   assert.match(source, /setConfig\(normalized\);\s*setSavedConfig\(normalized\);/);
   assert.match(source, /setSavedOk\(true\);\s*setSavedConfig\(draft\);/);
