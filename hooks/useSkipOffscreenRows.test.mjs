@@ -214,6 +214,8 @@ test("rows added later are observed, and removed ones forgotten", () => {
 });
 
 test("the rows' container makes its rows flow-root without outranking their own display", () => {
+  // Source text, on purpose: a stylesheet declaration in a `@layer`, which only the browser
+  // applies. The rest of this file renders; this is the part a render cannot show.
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(css, /@layer components \{\s*:where\(\.transcript-rows\) > :where\(\*\) \{\s*display: flow-root;/);
   const chat = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");

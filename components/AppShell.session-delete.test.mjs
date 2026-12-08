@@ -51,6 +51,9 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
 }
 
 test("an extension's session end leaves the session and closes only its panel", () => {
+  // Source text, on purpose: mounting `AppShell` runs the whole app, and the handler below is
+  // sliced out of it and driven by hand. This line is the seam between the two — that the
+  // callback the card reaches is the one this test executes — and nothing else shows it.
   assert.match(source, /onSessionEnded=\{handleSessionEnded\}/);
   const start = source.indexOf("  const handleSessionEnded = useCallback");
   const end = source.indexOf("  // One session, one chat", start);
