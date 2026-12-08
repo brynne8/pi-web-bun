@@ -7,7 +7,6 @@ const jitiSource = async (url) => (await readFile(url, "utf8")).replace(/\r\n/g,
 
 const source = await jitiSource(new URL("./useAgentSession.ts", import.meta.url));
 const chatWindowSource = await jitiSource(new URL("../components/ChatWindow.tsx", import.meta.url));
-const phaseLabelSource = await jitiSource(new URL("../lib/chat-phase-label.ts", import.meta.url));
 const chatInputSource = await jitiSource(new URL("../components/ChatInput.tsx", import.meta.url));
 const messageViewSource = await jitiSource(new URL("../components/MessageView.tsx", import.meta.url));
 const appShellSource = await jitiSource(new URL("../components/AppShell.tsx", import.meta.url));
@@ -50,6 +49,20 @@ async function tick(env, ms) {
     mock.timers.tick(Math.min(100, left));
     await env.settle();
   }
+}
+
+/**
+ * The live-follow's frame handle, stubbed: a streaming event that is near the tail asks for one
+ * frame, and there is no window here that could paint it.
+ */
+function stubAnimationFrames() {
+  const frames = { request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  return () => {
+    globalThis.requestAnimationFrame = frames.request;
+    globalThis.cancelAnimationFrame = frames.cancel;
+  };
 }
 
 test("keeps the session event stream open through the idle grace window", async () => {
@@ -1067,260 +1080,386 @@ test("abandoned fresh-session drafts are cleared and cannot be recreated by late
   });
 });
 
-test("streaming submissions cannot be stranded in an idle direct queue", () => {
-  const queueSource = source.slice(
-    source.indexOf("  // Let AgentSession.prompt decide atomically"),
-    source.indexOf("  const handleAbortCompaction"),
-  );
+// A steer or a follow-up is pi's own delivery mode, carried on the prompt itself: the
+// wrapper's `steer`/`follow_up` commands would park the text in a queue the session may have
+// left already, and nothing would answer it.
+test("a streaming submission is sent as pi's steer or follow-up, never a direct queue command", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.hook.result.handleSteer("steer me");
+    await env.settle();
+    await env.hook.result.handleFollowUp("and then");
+    await env.settle();
 
-  assert.match(queueSource, /type: "prompt"/);
-  assert.match(queueSource, /streamingBehavior: behavior/);
-  assert.match(queueSource, /const rejected = isPromptRejectedError\(e\);/);
-  assert.match(queueSource, /A steer or follow-up has no bubble standing for it[\s\S]*?restore\(\);/);
-  // An accepted submission reports success so a Stop-resend keeps going; a refused one reports
-  // failure, so the texts behind it stay in the composer instead of starting runs alone.
-  assert.match(queueSource, /return !rejected;/);
-  assert.doesNotMatch(queueSource, /type: "steer"/);
-  assert.doesNotMatch(queueSource, /type: "follow_up"/);
+    assert.deepEqual(
+      commandBody(env, "prompt").map((body) => [body.message, body.streamingBehavior]),
+      [["steer me", "steer"], ["and then", "followUp"]],
+    );
+    assert.deepEqual(
+      [...commandBody(env, "steer"), ...commandBody(env, "follow_up")],
+      [],
+      "never a queue command of their own",
+    );
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: [], followUp: [] }, "nothing parked behind the run");
+  });
+
+  // A steer has no bubble of its own standing for it, so a refusal gives its text straight
+  // back to the composer, with the server's reason.
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => (entry.body?.type === "prompt"
+      ? json({ error: "The session is busy", code: "prompt_rejected", accepted: false }, 500)
+      : undefined),
+  }, async (env) => {
+    await env.start();
+    await env.hook.result.handleSteer("kept for later");
+    await env.settle();
+
+    assert.equal(getDraft("A")?.value, "kept for later", "the text is back in the composer");
+    assert.deepEqual(
+      env.hook.result.notices.map(({ type, message }) => [type, message]),
+      [["error", "The session is busy"]],
+    );
+  });
 });
 
-test("Stop resends what it took from pi's queue instead of leaving it unanswered", () => {
-  const stopSource = source.slice(
-    source.indexOf("  const handleAbort = useCallback"),
-    source.indexOf("  const handleFork = useCallback"),
-  );
-  assert.match(stopSource, /sendAgentCommand<AbortCommandResult \| null>\(sid, \{ type: "abort" \}\)/);
-  assert.match(stopSource, /queuedAfterStop\(result\)/);
-  assert.match(stopSource, /await resendAfterStopRef\.current\?\.\(queued\)/);
-  // The texts keep the delivery mode pi had them in; they never take the direct queue commands.
-  assert.match(source, /behavior: "steer" as const/);
-  assert.match(source, /behavior: "followUp" as const/);
-  assert.doesNotMatch(stopSource, /type: "steer"|type: "follow_up"/);
+// pi's Esc stops the run and drops the queued text into its editor; pi-web sends it on, in
+// pi's own order and delivery mode, so a steer its author wrote before stopping is answered.
+test("Stop resends what it took from pi's queue instead of leaving it unanswered", async () => {
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => (entry.body?.type === "abort"
+      ? json({ success: true, data: { queuedMessages: { steering: ["keep going"], followUp: ["and then"] } } })
+      : undefined),
+  }, async (env) => {
+    await env.start();
+    await env.hook.result.handleAbort();
+    await env.settle();
 
-  // pi's own Esc stops the run and puts the queued text in the editor; pi-web sends it on,
-  // so the wrapper's `abort` has to hand the texts back (see lib/rpc-manager.test.mjs).
-  const resendSource = source.slice(
-    source.indexOf("  const resendAfterStop = useCallback"),
-    source.indexOf("  const handleAbortCompaction"),
-  );
-  assert.match(resendSource, /sendStreamingPrompt\(text, behavior\)/);
-  assert.match(resendSource, /if \(!await sendStreamingPrompt\(text, behavior\)\) break;/);
+    assert.deepEqual(
+      commandBody(env, "prompt").map((body) => [body.message, body.streamingBehavior]),
+      [["keep going", "steer"], ["and then", "followUp"]],
+      "each text keeps the delivery mode pi had it in, in order",
+    );
+    assert.deepEqual([...commandBody(env, "steer"), ...commandBody(env, "follow_up")], []);
+    assert.deepEqual(env.hook.result.queuedMessages, { steering: [], followUp: [] }, "the queue is emptied");
+  });
+
+  // A text that cannot go out is back in the composer, and the ones behind it stay there
+  // instead of starting a run alone.
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => {
+      if (entry.body?.type === "abort") {
+        return json({ success: true, data: { queuedMessages: { steering: ["refused"], followUp: ["behind it"] } } });
+      }
+      if (entry.body?.type === "prompt") {
+        return json({ error: "The session is busy", code: "prompt_rejected", accepted: false }, 500);
+      }
+      return undefined;
+    },
+  }, async (env) => {
+    await env.start();
+    await env.hook.result.handleAbort();
+    await env.settle();
+
+    assert.deepEqual(commandBody(env, "prompt").map((body) => body.message), ["refused"], "the one behind it is not sent alone");
+    assert.equal(getDraft("A")?.value, "refused");
+  });
 });
 
-test("built-in clone switches to the independent child session", () => {
-  const builtinSource = source.slice(
-    source.indexOf("  const handleBuiltinSlashCommand"),
-    source.indexOf("  // Let AgentSession.prompt decide atomically"),
-  );
-
-  assert.match(builtinSource, /case "clone"/);
-  // The tail an idle message appended moved the view past the last full read's leaf.
-  assert.match(builtinSource, /type: "clone",\s+leafId: appended\?\.base === activeLeafId[\s\S]*?: activeLeafId,/);
-  assert.match(builtinSource, /agentRunningRef\.current \|\| bashRunningRef\.current/);
-  assert.match(builtinSource, /onSessionForked\?\.\(result\.newSessionId\)/);
+// The server refuses `clone` mid-run (lib/rpc-manager.test.mjs drives that guard); the
+// composer's half is that it asks nothing of a session it knows is running. That the command
+// opens the copy — the leaf it names, and `onSessionForked` — is `hooks/clone-command.test.mjs`.
+test("a /clone asked for mid-run is refused before any clone command is sent", async () => {
+  await withAgentSession({ session: { ...SESSION, leafId: "leaf-1" } }, async (env) => {
+    await env.start();
+    assert.deepEqual(await env.hook.result.handleBuiltinSlashCommand("/clone"), {
+      handled: true,
+      error: "Cannot clone while the session is running",
+    });
+    assert.deepEqual(commandBody(env, "clone"), [], "no clone command, and no copy to open");
+  });
 });
 
-test("post-accept prompt errors do not duplicate the user submission", () => {
-  const promptErrorSource = source.slice(
-    source.indexOf('case "prompt_error"'),
-    source.indexOf('case "extension_error"'),
-  );
+// A prompt that failed after it was accepted is the server's word, not a reason to hand the
+// text back: the bubble is on screen and the run owns it.
+test("a prompt error after the send is a notice, not a second copy of the text", async () => {
+  await withAgentSession({ session: null, newSessionCwd: "/project" }, async (env) => {
+    const sending = env.hook.result.handleSend("hello");
+    await env.settle();
+    await env.connect();
+    await sending;
 
-  assert.match(promptErrorSource, /addNotice/);
-  assert.doesNotMatch(promptErrorSource, /restoreSubmission/);
+    await env.emit({ type: "prompt_error", errorMessage: "boom" });
+
+    assert.deepEqual(
+      env.hook.result.notices.map(({ type, message }) => [type, message]),
+      [["error", "boom"]],
+    );
+    assert.equal(getDraft("s1"), null, "the text is not given back to the composer");
+    assert.equal(getDraft("new:draft"), null);
+  });
 });
 
-test("delegates event stream readiness and hides an empty agent phase", () => {
-  const ensureSource = source.slice(
-    source.indexOf("const ensureEventsConnected"),
-    source.indexOf("const respondToExtensionUi"),
-  );
-
-  assert.match(source, /new AgentEventConnection\(\{/);
-  assert.match(source, /shouldMaintain: wantsEventStream,/);
-  assert.match(source, /const wantsEventStream = useCallback\(\(sid: string\) => \(\s*sessionHookMountedRef\.current\s*&&[\s\S]{0,160}?sessionIdRef\.current === sid/);
-  assert.match(ensureSource, /eventConnectionRef\.current!\.ensureConnected\(sid\)/);
-  assert.match(ensureSource, /eventConnectionRef\.current!\.maintain\(sid\)/);
+// How the running phase reads — an empty phase as nothing at all, a tool's own progress
+// appended to its name — is lib/chat-phase-label.test.mjs; the stream a selected session's
+// page opens and maintains is hooks/hidden-page-stream.test.mjs. What is left here is the
+// page's half: which of the two streaming blocks ChatWindow draws for the phase it is handed.
+test("hides an empty agent phase and draws the streaming reply in its place", () => {
+  // Source text, on purpose: whether the typing block or the phase label is drawn is
+  // ChatWindow's own render, and the state that decides between them is a stream that has
+  // produced a chunk whose phase the page has already cleared. Seeing that needs a mounted
+  // ChatWindow subscribed to a live streaming store, and this branch adds no browser check.
   assert.match(chatWindowSource, /const hasStreamingContent = useStreamingSelector\(streamingStore, selectHasStreamingContent\)/);
   assert.match(chatWindowSource, /isStreaming && hasStreamingContent && \([\s\S]*?<StreamingReply store=\{streamingStore\}/);
   assert.match(chatWindowSource, /\(agentRunning \|\| isCompacting\) && !hasStreamingContent && \(agentPhase \|\| isCompacting\)/);
   // Compaction is what the user needs to know while a turn is being compacted, so it is
   // forwarded to the label instead of letting the stream phase read as a hang.
   assert.match(chatWindowSource, /phaseLabel\(agentPhase, t, isCompacting, \(queuedMessages\?\.steering\.length \?\? 0\) \+ \(queuedMessages\?\.followUp\.length \?\? 0\)\)/);
-  assert.match(phaseLabelSource, /return null;/);
 });
 
-test("uses one absolute agent-readiness deadline instead of a five-second transport deadline", () => {
-  assert.match(source, /EVENT_STREAM_READY_TIMEOUT_MS = 60_000/);
-});
-
-test("uses server pagination state instead of guessing from rendered rows", () => {
-  const loadContextSource = source.slice(
-    source.indexOf("const loadContext = useCallback"),
-    source.indexOf("const loadTools = useCallback"),
-  );
-  assert.match(source, /const \[hasEarlierMessages, setHasEarlierMessages\] = useState\(false\)/);
-  assert.match(source, /setHasEarlierMessages\(d\.context\.hasMore\)/);
-  assert.match(source, /setHistoryCursor\(d\.context\.oldestEntryId\)/);
-  assert.match(loadContextSource, /setData\(\(prev\) => \{[\s\S]*messages: \[\.\.\.d\.context\.messages, \.\.\.prev\.context\.messages\]/);
-  // The page the sentinel asks for is named by the server's cursor, never by a
-  // rendered row (lib/chat-lazy-load.ts decides it).
-  assert.match(chatWindowSource, /olderPageRequest\(\{[\s\S]*?historyCursor,/);
-  assert.doesNotMatch(chatWindowSource, /const oldestId = entryIds\[0\]/);
-  assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
-  assert.match(chatWindowSource, /const hasMore = startIndex > 0 \|\| hasEarlierMessages/);
-  assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
-});
-
-test("keeps the selected session warm while idle and renews its lease", () => {
-  assert.match(source, /sessionRunning\?: boolean/);
-  assert.match(
-    source,
-    /const sid = session\?\.id;[\s\S]*?if \(!sid\) return;[\s\S]*?maintainEventsConnected\(sid\)/,
-  );
-  assert.match(source, /sessionPropIdRef\.current === sid/);
-  assert.match(source, /SESSION_LEASE_RENEW_INTERVAL_MS = 30_000/);
-  assert.match(source, /`\/api\/agent\/\$\{encodeURIComponent\(sid\)\}\/lease/);
-  assert.match(source, /fetch\(sessionLeaseUrl\(sid\)/);
-  assert.match(source, /setInterval\(\(\) => void renew\(\), SESSION_LEASE_RENEW_INTERVAL_MS\)/);
-  assert.match(source, /eventStreamReleasedRef\.current = true;[\s\S]*?closeEvents\("released"\)/);
-  assert.match(source, /maintainEventsConnected\(sid\)/);
-  assert.match(chatWindowSource, /sessionRunning\?: boolean/);
-  assert.match(chatWindowSource, /session, sessionRunning, newSessionCwd/);
-  assert.match(appShellSource, /runningSessionIds\.has\(selectedSession\.id\)/);
-  assert.match(appShellSource, /onRunningSessionIdsChange=\{handleRunningSessionIdsChange\}/);
-});
-
-test("opens the selected session's event stream even when Strict Mode re-runs effects", () => {
-  // Strict Mode re-runs effects in declaration order after a simulated
-  // unmount. The mount-only effect's cleanup flips sessionHookMountedRef to
-  // false and only restores it when it re-runs, which happens after the
-  // warm-session effect. That effect must therefore re-assert the ref itself
-  // or shouldMaintain() refuses to open the stream on mount and on every
-  // switch back to a running session.
-  const warmSource = source.slice(
-    source.indexOf("  // Keep the selected session's stream open even while its agent is idle."),
-    source.indexOf("  // One lease request: it resets the session's idle countdown (renewIdleTimer())"),
-  );
-  assert.match(warmSource, /sessionHookMountedRef\.current = true;[\s\S]*?maintainEventsConnected\(sid\);/);
-  assert.ok(
-    warmSource.indexOf("sessionHookMountedRef.current = true;")
-      < warmSource.indexOf("maintainEventsConnected(sid);"),
-  );
-  const mountSource = source.slice(
-    source.indexOf("  useEffect(() => {\n    sessionHookMountedRef.current = true;"),
-    source.indexOf("  useEffect(() => {\n    onSystemPromptChange?.(systemPrompt);"),
-  );
-  assert.match(mountSource, /return \(\) => \{\s*sessionHookMountedRef\.current = false;/);
-  assert.match(mountSource, /closeEvents\(\);\s*\};\s*\/\/ eslint-disable-next-line react-hooks\/exhaustive-deps\s*\}, \[\]\);/);
-});
-
-test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", () => {
-  const connectedSource = source.slice(
-    source.indexOf('case "connected"'),
-    source.indexOf('case "agent_start"'),
-  );
-  const streamSource = source.slice(
-    source.indexOf('case "message_start"'),
-    source.indexOf('case "message_end"'),
-  );
-  const messageEndSource = source.slice(
-    source.indexOf('case "message_end"'),
-    source.indexOf('case "tool_execution_start"'),
-  );
-
-  assert.match(source, /createStreamingStore,[\s\S]*type ClientAssistantMessageEvent[\s\S]*\} from "@\/lib\/streaming-message"/);
-  assert.match(source, /const dispatch = streamingStore\.dispatch;/);
-  assert.match(connectedSource, /dispatch\(\{ type: "end" \}\)/);
-  assert.match(connectedSource, /event\.isStreaming === true/);
-  assert.match(connectedSource, /agentRunningRef\.current = true/);
-  assert.match(streamSource, /msg\?\.role === "assistant"[\s\S]*dispatch\(\{ type: "snapshot", message: msg \}\)/);
-  assert.match(streamSource, /event\.assistantMessageEvent as ClientAssistantMessageEvent/);
-  assert.match(streamSource, /dispatch\(\{ type: "delta", event: delta \}\)/);
-  assert.match(streamSource, /delta\.type !== "toolcall_start" && delta\.type !== "toolcall_delta"/);
-  assert.match(messageEndSource, /const completed = event\.message as AgentMessage/);
-  // Transcript system messages (Pi >= 0.86 prompt and tool loadout) never enter the chat.
-  assert.match(streamSource, /if \(isSystemMessageEvent\(event\)\) break;/);
-  assert.match(messageEndSource, /if \(isSystemMessageEvent\(event\)\) break;/);
-  assert.match(messageEndSource, /normalizeToolCalls\(completed\)/);
-  assert.match(messageEndSource, /dispatch\(\{ type: "end" \}\)/);
-  assert.doesNotMatch(messageEndSource, /streamState\.streamingMessage/);
-});
-
-test("restoring a running session does not clear an SSE snapshot", () => {
-  const mountSource = source.slice(
-    source.indexOf("// Load session on mount"),
-    source.indexOf("useEffect(() => {\n    onSystemPromptChange"),
-  );
-
-  // The resume dispatch moved into the state reader every load shares.
-  const applyStateSource = source.slice(
-    source.indexOf("  const applyLoadedAgentState = useCallback"),
-    source.indexOf("  }, [dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);"),
-  );
-  assert.match(applyStateSource, /dispatch\(\{ type: "resume" \}\)/);
-  assert.doesNotMatch(applyStateSource, /dispatch\(\{ type: "start" \}\)/);
-  assert.doesNotMatch(mountSource, /dispatch\(\{ type: "start" \}\)/);
-});
-
-test("shows the latest streamed tool execution progress in the running phase", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
-  );
-
-  assert.match(updateSource, /getToolExecutionProgress\(event\.partialResult\)/);
-  assert.match(updateSource, /tools: \[\.\.\.tools\.filter\([\s\S]*?, updated\]/);
-  assert.match(phaseLabelSource, /if \(latest\?\.progress\)/);
-  assert.match(phaseLabelSource, /chat\.runningNamedTool[\s\S]*latest\.progress/);
-});
-
-test("reconnects active shell output to its streaming tool call", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
-  );
-  const endSource = source.slice(
-    source.indexOf('case "tool_execution_end"'),
-    source.indexOf('case "queue_update"'),
-  );
-
-  assert.match(updateSource, /name === "bash" \|\| name === "powershell" \|\| name === CODEMODE_TOOL_NAME/);
-  assert.match(updateSource, /setActiveToolResults/);
-  assert.match(updateSource, /content,/);
-  assert.match(endSource, /setActiveToolResults[\s\S]*next\.delete\(id\)/);
-  assert.match(chatWindowSource, /const map = new Map\(activeToolResults\)/);
-  assert.match(chatWindowSource, /<MessageView(?: key=\{[^}]+\})? message=\{message\} toolResults=\{toolResults\} isStreaming/);
-});
-
-test("reports a running script's newest call as its progress", () => {
-  const updateSource = source.slice(
-    source.indexOf('case "tool_execution_update"'),
-    source.indexOf('case "tool_execution_end"'),
-  );
-  // A codemode snapshot has no text content, so the generic progress would stay empty.
-  assert.match(
-    updateSource,
-    /name === CODEMODE_TOOL_NAME\s*\? getCodemodeProgress\(event\.partialResult\)\s*: getToolExecutionProgress\(event\.partialResult\)/,
-  );
-});
-
-test("keeps calls a tool made itself out of the running tools", () => {
-  // A codemode script's nested calls would otherwise show as top-level running
-  // tools beside the script that made them.
-  for (const [from, to] of [
-    ['case "tool_execution_start"', 'case "tool_execution_update"'],
-    ['case "tool_execution_update"', 'case "tool_execution_end"'],
-    ['case "tool_execution_end"', 'case "queue_update"'],
-  ]) {
-    const caseSource = source.slice(source.indexOf(from), source.indexOf(to));
-    const guard = caseSource.indexOf("if (isNestedToolExecutionEvent(event)) break;");
-    assert.notEqual(guard, -1, `${from} must skip nested tool events`);
-    assert.ok(guard < caseSource.indexOf("const id = event.toolCallId"), `${from} must skip them before using the id`);
+// A stream that never opens must not be given up on in five seconds: starting a session can
+// take a minute, and the readiness deadline is the whole of that wait.
+test("waits a minute for the stream to become ready before giving up on it", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await withAgentSession({ session: SESSION }, async (env) => {
+      assert.equal(env.sources.length, 1, "the selected session's stream opens on mount");
+      await tick(env, 59_000);
+      assert.equal(env.sources.length, 1, "still the one it opened, a second short of the deadline");
+      await tick(env, 2_000);
+      assert.equal(env.sources.length, 2, "given up on after a minute, and opened again");
+    });
+  } finally {
+    mock.timers.reset();
   }
-  assert.match(source, /import \{[^}]*isNestedToolExecutionEvent[^}]*isSystemMessageEvent[^}]*\} from "@\/lib\/agent-event-wire";/);
 });
 
+test("pages upward by the cursor the server names, and follows what it says is left", async () => {
+  const pageReply = (content, id, hasMore) => json({
+    context: { messages: [{ role: "user", content }], entryIds: [id], oldestEntryId: id, hasMore },
+  });
+  await withAgentSession({
+    session: SESSION,
+    sessionReply: { context: { messages: [{ role: "user", content: "newest" }], entryIds: ["e2"], oldestEntryId: "e2", hasMore: true } },
+    handle: (entry) => (entry.url.startsWith(`/api/sessions/${SESSION.id}/context`)
+      ? pageReply("older", "e1", false)
+      : undefined),
+  }, async (env) => {
+    await env.connect();
+    assert.deepEqual(env.hook.result.messages.map((message) => message.content), ["newest"]);
+    assert.equal(env.hook.result.hasEarlierMessages, true, "the server says older history exists");
+    assert.equal(env.hook.result.historyCursor, "e2", "and names the cursor that asks for it");
+
+    await env.hook.result.loadContext(SESSION.id, null, env.hook.result.historyCursor);
+    await env.settle();
+
+    assert.deepEqual(env.hook.result.messages.map((message) => message.content), ["older", "newest"], "the page lands above the one on screen");
+    assert.equal(env.hook.result.hasEarlierMessages, false, "its own answer says the history starts there");
+    assert.equal(env.hook.result.historyCursor, "e1");
+    const asked = env.requests.filter((entry) => entry.url.includes("/context"));
+    assert.ok(asked.at(-1).url.includes("before=e2"), "asked for with the server's cursor, never a rendered row");
+  });
+});
+
+
+// Strict Mode cleans every effect up (the mount guard goes off, and with it the stream) and runs
+// them again in declaration order — the warm-session effect before the mount guard is put back.
+test("opens the selected session's event stream even when Strict Mode re-runs effects", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    const open = () => env.sources.filter((source) => source.readyState !== 2).length;
+    await env.connect();
+    assert.equal(open(), 1, "the selected session's stream opens on mount");
+
+    env.hook.remount();
+    await env.settle();
+
+    assert.equal(open(), 1, "and the stream is open again after the re-run");
+    assert.ok(env.sources.length > 1, "a stream of its own, not the one the cleanup closed");
+  });
+});
+
+// One partial per run, fed by Pi's own JSON deltas and settled into the transcript once, so the
+// reply never appears twice and never freezes half-drawn.
+test("keeps one reducer-owned assistant partial and consumes Pi JSON deltas", async () => {
+  const restoreFrames = stubAnimationFrames();
+  try {
+    await withAgentSession({ session: SESSION }, async (env) => {
+      const store = () => env.hook.result.streamingStore.getState();
+      await env.connect();
+      assert.deepEqual(store(), { isStreaming: false, streamingMessage: null });
+
+      // A replayed stream says a run is in progress: the page shows it as running.
+      await env.emit({ type: "connected", sessionId: SESSION.id, isStreaming: true });
+      assert.equal(env.hook.result.agentRunning, true, "a streaming session is a running one");
+      assert.deepEqual(store(), { isStreaming: false, streamingMessage: null }, "no partial until its own event arrives");
+
+      await env.emit({
+        type: "message_start",
+        message: { role: "assistant", content: [{ type: "text", text: "" }] },
+      });
+      await env.emit({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Hi" },
+      });
+      assert.deepEqual(store().streamingMessage.content, [{ type: "text", text: "Hi" }], "the deltas grow the one partial");
+
+      // Pi >= 0.86 sends its prompt and tool loadout as transcript system messages: they are
+      // not chat, and neither the partial nor the transcript takes them.
+      const messages = env.hook.result.messages.length;
+      await env.emit({ type: "message_start", message: { role: "system", content: "loadout" } });
+      await env.emit({ type: "message_end", message: { role: "system", content: "loadout" } });
+      assert.deepEqual(store().streamingMessage.content, [{ type: "text", text: "Hi" }]);
+      assert.equal(env.hook.result.messages.length, messages, "a system message never enters the chat");
+
+      await env.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Hi" }] } });
+      assert.deepEqual(store(), { isStreaming: false, streamingMessage: null }, "the run's one partial is settled and gone");
+    });
+  } finally {
+    restoreFrames();
+  }
+});
+
+test("restoring a running session does not clear an SSE snapshot", async () => {
+  const restoreFrames = stubAnimationFrames();
+  try {
+    await withAgentSession({
+      session: SESSION,
+      handle: (entry) => (entry.url === `/api/sessions/${SESSION.id}/state`
+        ? json({ running: true, state: { isStreaming: true, isPromptRunning: false } })
+        : undefined),
+    }, async (env) => {
+      await env.start();
+      await env.emit({
+        type: "message_start",
+        message: { role: "assistant", content: [{ type: "text", text: "half a word" }] },
+      });
+      const partial = () => env.hook.result.streamingStore.getState().streamingMessage;
+      assert.deepEqual(partial()?.content, [{ type: "text", text: "half a word" }]);
+
+      // A read of the running session (a branch move reads it) resumes the run the stream is
+      // already drawing: starting it again would drop the partial and the reply would blink out.
+      assert.equal(await env.hook.result.handleNavigate("e1"), true);
+      assert.deepEqual(partial()?.content, [{ type: "text", text: "half a word" }], "the snapshot survived the read");
+      assert.equal(env.hook.result.agentRunning, true);
+    });
+  } finally {
+    restoreFrames();
+  }
+});
+
+test("shows the latest streamed tool execution progress in the running phase", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit({ type: "tool_execution_start", toolCallId: "b1", toolName: "bash" });
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "b1",
+      toolName: "bash",
+      partialResult: { content: [{ type: "text", text: "line1\nline2" }] },
+    });
+    assert.deepEqual(env.hook.result.agentPhase, {
+      kind: "running_tools",
+      tools: [{ id: "b1", name: "bash", progress: "line2" }],
+    }, "the newest line of the call is its progress, not the tool's name");
+
+    // A second call starts beside it and the first one answers: the answered one moves to the
+    // newest slot, so the phase names the call the run is now waiting on.
+    await env.emit({ type: "tool_execution_start", toolCallId: "b2", toolName: "grep" });
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "b1",
+      toolName: "bash",
+      partialResult: { content: [{ type: "text", text: "line3" }] },
+    });
+    assert.deepEqual(env.hook.result.agentPhase.tools.map((tool) => tool.id), ["b2", "b1"]);
+  });
+});
+
+test("reconnects active shell output to its streaming tool call", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit({ type: "tool_execution_start", toolCallId: "b1", toolName: "bash" });
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "b1",
+      toolName: "bash",
+      partialResult: { content: [{ type: "text", text: "$ make" }] },
+    });
+    assert.deepEqual(
+      env.hook.result.activeToolResults.get("b1")?.content,
+      [{ type: "text", text: "$ make" }],
+      "a shell's live output waits beside its call",
+    );
+
+    // A call whose output is not live text (a read's slice) puts nothing next to the run.
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "r1",
+      toolName: "read",
+      partialResult: { content: [{ type: "text", text: "file" }] },
+    });
+    assert.equal(env.hook.result.activeToolResults.has("r1"), false);
+
+    // The call ends: its live output goes with it.
+    await env.emit({ type: "tool_execution_end", toolCallId: "b1", toolName: "bash" });
+    assert.equal(env.hook.result.activeToolResults.has("b1"), false);
+  });
+});
+
+test("reports a running script's newest call as its progress", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit({ type: "tool_execution_start", toolCallId: "c1", toolName: "codemode" });
+    // A codemode snapshot carries the calls its script made and no text content, so the
+    // generic progress reads has nothing to show.
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "c1",
+      toolName: "codemode",
+      partialResult: { content: [], details: { calls: [{ id: "c/1", name: "read", args: "{\"path\":\"a\"}", status: "running" }] } },
+    });
+    assert.deepEqual(env.hook.result.agentPhase, {
+      kind: "running_tools",
+      tools: [{ id: "c1", name: "codemode", progress: "read {\"path\":\"a\"}" }],
+    });
+  });
+});
+
+// A codemode script's nested calls would otherwise show as top-level running tools beside the
+// script that made them, and one cut off by its script could end after the parent did.
+test("keeps calls a tool made itself out of the running tools", async () => {
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit({ type: "tool_execution_start", toolCallId: "p1", toolName: "codemode" });
+    await env.emit({ type: "tool_execution_start", toolCallId: "n1", toolName: "read", parentToolCallId: "p1" });
+    await env.emit({
+      type: "tool_execution_update",
+      toolCallId: "n1",
+      toolName: "read",
+      parentToolCallId: "p1",
+      partialResult: { content: [{ type: "text", text: "nested" }] },
+    });
+    assert.deepEqual(
+      env.hook.result.agentPhase,
+      { kind: "running_tools", tools: [{ id: "p1", name: "codemode" }] },
+      "the script's own calls stay out",
+    );
+    assert.equal(env.hook.result.activeToolResults.has("n1"), false, "and put no output beside the run");
+
+    await env.emit({ type: "tool_execution_end", toolCallId: "n1", toolName: "read", parentToolCallId: "p1" });
+    assert.deepEqual(
+      env.hook.result.agentPhase,
+      { kind: "running_tools", tools: [{ id: "p1", name: "codemode" }] },
+      "and a nested call ending does not take the parent with it",
+    );
+  });
+});
+
+// Source text, on purpose: when the completion chime plays is a mounted ChatWindow's effect over
+// its dialog state, and an AudioContext exists only in a page — no renderer here runs an effect.
+// The queue the dialog arrives from is driven in the tests above.
 test("plays the enabled sound once when an extension dialog appears over an empty slot", () => {
   const soundSource = chatWindowSource.slice(
     chatWindowSource.indexOf("const surfaced = "),
@@ -1334,68 +1473,99 @@ test("plays the enabled sound once when an extension dialog appears over an empt
   assert.match(soundSource, /playDoneSoundRef\.current\(\)/);
 });
 
-test("queues extension dialogs and custom panels by request id instead of sharing one slot", () => {
-  const extensionRequestSource = source.slice(
-    source.indexOf("  const handleExtensionUiRequest = useCallback"),
-    source.indexOf("  const settleUiStage = useCallback"),
-  );
-  const respondSource = source.slice(
-    source.indexOf("  const respondToExtensionUi = useCallback"),
-    source.indexOf("  const sendExtensionCustomInput = useCallback"),
-  );
-  const closedSource = source.slice(
-    source.indexOf('      case "extension_ui_closed":'),
-    source.indexOf("  handleAgentEventRef.current = handleAgentEvent;"),
-  );
+test("queues extension dialogs and custom panels by request id instead of sharing one slot", async () => {
+  const dialog = (id) => ({ type: "extension_ui_request", id, method: "confirm", title: id, message: "" });
+  const custom = (id, webCard) => ({ type: "extension_ui_request", id, method: "custom", lines: [], ...(webCard ? { webCard } : {}) });
 
-  assert.match(
-    source,
-    /import \{\s+enqueueExtensionUiRequest,\s+isPanelWebCardRequest,\s+removeExtensionUiRequest,\s+retainExtensionUiRequests,\s+upsertExtensionUiRequest,\s+\} from "@\/lib\/extension-ui-queue"/,
-  );
-  // A (re)connect drops what the server no longer holds; its replay follows.
-  const connectedSource = source.slice(source.indexOf('      case "connected": {'), source.indexOf('      case "agent_start":'));
-  assert.match(connectedSource, /const pending = new Set\(event\.pendingExtensionUiIds as string\[\]\);/);
-  assert.match(connectedSource, /setExtensionDialogs\(\(queue\) => retainExtensionUiRequests\(queue, pending\)\);/);
-  assert.match(connectedSource, /setExtensionCustomUis\(\(queue\) => retainExtensionUiRequests\(queue, pending\)\);/);
-  assert.match(source, /const \[extensionDialogs, setExtensionDialogs\] = useState<ExtensionUiDialogRequest\[\]>\(\[\]\)/);
-  assert.match(source, /const \[extensionCustomUis, setExtensionCustomUis\] = useState<ExtensionUiCustomRequest\[\]>\(\[\]\)/);
-  assert.doesNotMatch(source, /setExtensionDialog\(|setExtensionCustomUi\(/);
-  assert.match(
-    extensionRequestSource,
-    /case "editor":\s+setExtensionDialogs\(\(queue\) => enqueueExtensionUiRequest\(queue, request\)\)/,
-  );
-  // A custom panel re-renders under its id: replace it where it stands, drop it on close.
-  assert.match(
-    extensionRequestSource,
-    /case "custom":\s+setExtensionCustomUis\(\(queue\) => request\.closed\s+\? removeExtensionUiRequest\(queue, request\.id\)\s+: upsertExtensionUiRequest\(queue, request\)\)/,
-  );
-  assert.match(respondSource, /setExtensionDialogs\(\(queue\) => removeExtensionUiRequest\(queue, request\.id\)\)/);
-  assert.match(closedSource, /setExtensionDialogs\(\(queue\) => removeExtensionUiRequest\(queue, event\.id as string\)\)/);
-  // The hook keeps exposing what is on screen under the old names, plus how many wait behind it.
-  assert.match(source, /const extensionDialog = extensionDialogs\[0\] \?\? null;/);
-  assert.match(source, /const waitingExtensionDialogCount = Math\.max\(0, extensionDialogs\.length - 1\);/);
-  assert.match(source, /const waitingCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(\(request\) => !isPanelWebCardRequest\(request\)\), \[panelCustomUis\]\);/);
-  assert.match(source, /const longLivedCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(isPanelWebCardRequest\), \[panelCustomUis\]\);/);
-  assert.match(source, /notices: noticeState\.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,/);
-  assert.match(chatWindowSource, /waitingCustomUis, longLivedCustomUis,/);
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit(dialog("d1"));
+    await env.emit(dialog("d2"));
+    assert.equal(env.hook.result.extensionDialog.id, "d1", "the head of the queue is the one on screen");
+    assert.equal(env.hook.result.waitingExtensionDialogCount, 1);
+
+    // Answering it answers that one, and the next comes up in its place.
+    await env.hook.result.respondToExtensionUi(env.hook.result.extensionDialog, { confirmed: true });
+    await env.settle();
+    assert.deepEqual(commandBody(env, "extension_ui_response").map((body) => [body.id, body.confirmed]), [["d1", true]]);
+    assert.equal(env.hook.result.extensionDialog?.id, "d2");
+    assert.equal(env.hook.result.waitingExtensionDialogCount, 0);
+
+    // A custom panel re-renders under its own id: one row, replaced where it stands, gone on close.
+    await env.emit(custom("c1"));
+    await env.emit({ ...custom("c1"), lines: ["second"] });
+    assert.deepEqual(env.hook.result.waitingCustomUis.map((item) => item.id), ["c1"]);
+    assert.deepEqual(env.hook.result.waitingCustomUis[0].lines, ["second"]);
+    await env.emit({ ...custom("c1"), closed: true });
+    assert.deepEqual(env.hook.result.waitingCustomUis, []);
+
+    // A tool call's card answers its own request; a command's card takes a right-panel tab.
+    await env.emit(custom("tool", { toolCallId: "call-1" }));
+    await env.emit(custom("game", { placement: "panel" }));
+    assert.deepEqual(env.hook.result.waitingCustomUis.map((item) => item.id), [], "a card's panel waits on the card");
+    assert.deepEqual([...env.hook.result.webCardWaits], [["call-1", "tool"]]);
+    assert.deepEqual(env.hook.result.longLivedCustomUis.map((item) => item.id), ["game"]);
+  });
+
+  // A (re)connect names what the server still holds; the replay that follows brings it back.
+  await withAgentSession({ session: SESSION }, async (env) => {
+    await env.start();
+    await env.emit(dialog("d1"));
+    await env.emit(dialog("d2"));
+    await env.emit({ type: "connected", sessionId: SESSION.id, pendingExtensionUiIds: ["d2"] });
+    assert.equal(env.hook.result.extensionDialog?.id, "d2", "the request the server dropped goes with the reconnect");
+    assert.equal(env.hook.result.waitingExtensionDialogCount, 0);
+  });
 });
 
-test("drops queued extension UI when a tool change rebuilds the wrapper", () => {
-  const setToolsSource = source.slice(
-    source.indexOf("  const handleToolPresetChange = useCallback"),
-    source.indexOf("  const scrollToMessage = useCallback"),
-  );
-  // The old wrapper closes its event stream before cancelling its pending requests,
-  // so their extension_ui_closed events never reach this hook.
-  assert.match(
-    setToolsSource,
-    /if \(activeSessionId !== sid \|\| result\?\.recreated\) \{[\s\S]*?closeEvents\("set_tools"\);[\s\S]*?setExtensionDialogs\(\[\]\);\s+setExtensionCustomUis\(\[\]\);[\s\S]*?maintainEventsConnected\(activeSessionId\)/,
-  );
-  // A tool change that keeps the wrapper keeps its pending requests on screen.
-  const unconditional = setToolsSource.slice(setToolsSource.indexOf("      setSlashCommands([]);"));
-  assert.doesNotMatch(unconditional, /setExtensionDialogs|setExtensionCustomUis/);
+test("drops queued extension UI when a tool change rebuilds the wrapper", async () => {
+  let recreated = false;
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => (entry.body?.type === "set_tools"
+      ? json({ success: true, data: { sessionId: SESSION.id, recreated } })
+      : undefined),
+  }, async (env) => {
+    await env.start();
+    await env.emit({ type: "extension_ui_request", id: "d1", method: "confirm", title: "Proceed?", message: "" });
+
+    // A change that keeps the wrapper keeps what it is waiting on.
+    await env.hook.result.handleToolPresetChange("full");
+    await env.settle();
+    assert.equal(env.hook.result.extensionDialog?.id, "d1", "a kept wrapper keeps its pending request");
+
+    // The old wrapper closes its stream before cancelling its requests, so their close events
+    // never arrive: the page drops them, or they queue in front of the new wrapper's.
+    recreated = true;
+    await env.emit({ type: "extension_ui_request", id: "c1", method: "custom", lines: [] });
+    await env.hook.result.handleToolPresetChange("read-only");
+    await env.settle();
+    assert.equal(env.hook.result.extensionDialog, null);
+    assert.deepEqual(env.hook.result.waitingCustomUis, []);
+  });
 });
 
+// A blocking request is the reader's to answer, so the page asks for their attention; a notice
+// or a status line is not.
+test("asks for the reader's attention only for an extension request that blocks the run", async () => {
+  const attention = [];
+  await withAgentSession({
+    session: SESSION,
+    props: { onAttentionNeeded: (request) => attention.push(request.id) },
+  }, async (env) => {
+    await env.start();
+    await env.emit({ type: "extension_ui_request", id: "d1", method: "confirm", title: "Proceed?", message: "" });
+    assert.deepEqual(attention, ["d1"]);
+
+    await env.emit({ type: "extension_ui_request", id: "n1", method: "notify", notifyType: "info", message: "done" });
+    await env.emit({ type: "extension_ui_request", id: "s1", method: "setStatus", statusKey: "build", statusText: "ok" });
+    assert.deepEqual(attention, ["d1"], "nothing a page can read without stopping the run");
+  });
+});
+
+// Source text, on purpose: whether a browser notification or a chime is raised belongs to
+// AppShell's notification code and to a page that can raise one; what the source names is the
+// relation flag both paths read (`isHiddenRelation`).
 test("suppresses sounds and browser attention for the active subagent session", () => {
   const completionSource = appShellSource.slice(
     appShellSource.indexOf("  const handleAgentEnd = useCallback"),
@@ -1413,34 +1583,12 @@ test("suppresses sounds and browser attention for the active subagent session", 
   assert.match(attentionSource, /isHiddenRelation\(selectedSession\?\.relation\)\) return/);
 });
 
-test("routes blocking extension requests through deduplicated browser attention notifications", () => {
-  const completionSource = appShellSource.slice(
-    appShellSource.indexOf("  const handleAgentEnd = useCallback"),
-    appShellSource.indexOf("  const handleAttentionNeeded = useCallback"),
-  );
-  const extensionRequestSource = source.slice(
-    source.indexOf("  const handleExtensionUiRequest = useCallback"),
-    source.indexOf("  const settleUiStage = useCallback"),
-  );
-  const attentionSource = appShellSource.slice(
-    appShellSource.indexOf("  const handleAttentionNeeded = useCallback"),
-    appShellSource.indexOf("  const handleAutoName = useCallback"),
-  );
+// A blocking request is the reader's to answer, so the page asks for their attention; a notice
+// or a status line is not.
 
-  assert.match(
-    extensionRequestSource,
-    /isBlockingExtensionUiRequest\(request\)[\s\S]*?onAttentionNeeded\?\.\(request\)/,
-  );
-  assert.match(chatWindowSource, /onAttentionNeeded, onSessionCreated/);
-  assert.match(completionSource, /if \(!shouldShowBrowserNotification\(\)\) return/);
-  assert.match(completionSource, /tag: targetSession \? `pi-session-complete:\$\{targetSession\.id\}`/);
-  assert.doesNotMatch(completionSource, /document\.visibilityState === "visible"/);
-  assert.match(attentionSource, /shouldShowBrowserNotification\(\)/);
-  assert.match(attentionSource, /claimExtensionAttentionNotification\(request, notifiedAttentionRequestIdsRef\.current\)/);
-  assert.match(attentionSource, /tag: `pi-extension-ui:\$\{request\.id\}`/);
-  assert.match(appShellSource, /onAttentionNeeded=\{handleAttentionNeeded\}/);
-});
-
+// Source text, on purpose: every step here reads and writes a real scroll container — scrollTop,
+// clientHeight, a scroll listener, a frame handle — so a shim with no layout cannot run it. The
+// arithmetic those steps hand each other is lib/chat-lazy-load.test.mjs.
 test("keeps live following cancellable when the user scrolls away from the tail", () => {
   const streamUpdateSource = source.slice(
     source.indexOf('case "message_start"'),
@@ -1470,6 +1618,9 @@ test("keeps live following cancellable when the user scrolls away from the tail"
   assert.match(source, /previousScrollTopRef\.current = container\.scrollTop;\s*container\.addEventListener\("scroll", handleScrollPositionChange/);
 });
 
+// Source text, on purpose: the chase is one requestAnimationFrame loop over a live container,
+// and a frame that never paints is not a chase. The step's arithmetic and its convergence are
+// lib/chat-lazy-load.test.mjs; what is here is the loop's own wiring.
 test("follows the tail with a slide instead of a jump", () => {
   const followTailSource = source.slice(
     source.indexOf("const followTail = useCallback"),
@@ -1517,6 +1668,8 @@ test("follows the tail with a slide instead of a jump", () => {
   );
 });
 
+// Source text, on purpose: a reading position is a painted page's — the anchor the reader was
+// at, and where the viewport comes back to, are read off a scrolled message list.
 test("restores an in-page session viewport without the default tail jump", () => {
   assert.match(source, /const initialScrollDoneRef = useRef\(Boolean\(opts\.deferInitialScroll\)\)/);
   assert.match(source, /const scrollToMessage = useCallback\(\(element: HTMLElement, viewportOffset = 16\)/);
@@ -1531,6 +1684,8 @@ test("restores an in-page session viewport without the default tail jump", () =>
   assert.match(chatWindowSource, /visibility: pendingScrollRestore \? "hidden" : undefined/);
 });
 
+// Source text, on purpose: the spacer, its measurement and the scrollTop it produces are layout,
+// so the arithmetic is lib/chat-lazy-load.test.mjs and the positions need a painted list.
 test("keeps a newly sent user message at the top while its response starts", () => {
   const streamUpdateSource = source.slice(
     source.indexOf('case "message_start"'),
@@ -1561,6 +1716,8 @@ test("keeps a newly sent user message at the top while its response starts", () 
   assert.match(chatWindowSource, /const isInitialMeasurement = !promptAnchorAdjustmentDoneRef\.current;[\s\S]*?promptAnchorAdjustmentDoneRef\.current = true;[\s\S]*?if \(needsInitialAdjustment\) scrollUserMsgToTop\(\)/);
 });
 
+// Source text, on purpose: the claim is about a layout effect and a ResizeObserver's timing
+// against a real box — a size change no renderer in this tree produces.
 test("keeps prompt anchor measurement outside the React update cycle", () => {
   const anchorEffectStart = chatWindowSource.indexOf(
     "useLayoutEffect(() => {\n    const spacer = promptAnchorSpacerRef.current;",
@@ -1594,10 +1751,15 @@ test("keeps prompt anchor measurement outside the React update cycle", () => {
   assert.match(chatWindowSource, /<div ref=\{attachTranscript\}[^>]*style=\{\{/);
 });
 
+// Source text, on purpose: which spacer the message list ends with is its markup around the
+// transcript, and rendering that needs the whole list; the spacer's arithmetic is
+// lib/chat-lazy-load.test.mjs.
 test("uses the prompt anchor as the only trailing message spacer", () => {
   assert.match(chatWindowSource, /<div ref=\{promptAnchorSpacerRef\} aria-hidden="true" \/>[\s\S]*?<\/div>/);
 });
 
+// Source text, on purpose: a detached viewport is a scroll position on a painted page, and the
+// condition that keeps it is read there.
 test("keeps a detached viewport in place when streaming completes", () => {
   const scrollEffectSource = source.slice(
     source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
@@ -1609,42 +1771,62 @@ test("keeps a detached viewport in place when streaming completes", () => {
   assert.match(source, /addEventListener\("scroll", handleScrollPositionChange/);
 });
 
-test("auto-compact slash command toggles session auto-compaction", () => {
-  const commandSource = source.slice(
-    source.indexOf('case "auto-compact"'),
-    source.indexOf('case "reload"'),
-  );
-  assert.ok(commandSource.length > 0, "auto-compact case not found before reload case");
-  assert.match(commandSource, /sendAgentCommand<AgentStateResponse>\(sid, \{\s*type: "get_state"\s*\}\)/);
-  assert.match(commandSource, /!\(liveState\?\.autoCompactionEnabled \?\? true\)/);
-  assert.match(commandSource, /sendAgentCommand\(sid, \{\s*type: "set_auto_compaction",\s*enabled: nextEnabled,\s*\}\)/);
-  assert.match(commandSource, /setAutoCompactionEnabled\(nextEnabled\)/);
-  assert.doesNotMatch(commandSource, /!autoCompactionEnabled/);
-  // State mirrors the wrapper so the toggle reflects server-side changes too.
-  assert.match(source, /setAutoCompactionEnabled\(state\?\.autoCompactionEnabled \?\? true\)/);
-  assert.match(source, /setAutoCompactionEnabled\(liveState\.autoCompactionEnabled \?\? true\)/);
+test("auto-compact slash command toggles session auto-compaction", async () => {
+  let compactionEnabled = true;
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => (entry.body?.type === "get_state"
+      ? json({ success: true, data: { autoCompactionEnabled: compactionEnabled } })
+      : undefined),
+  }, async (env) => {
+    await env.connect();
+    assert.deepEqual(await env.hook.result.handleBuiltinSlashCommand("/auto-compact"), {
+      handled: true,
+      message: "Auto-compaction disabled",
+    });
+    await env.settle();
+    assert.deepEqual(commandBody(env, "set_auto_compaction"), [{ type: "set_auto_compaction", enabled: false }]);
+    assert.equal(env.hook.result.autoCompactionEnabled, false);
+
+    // It reads the live wrapper, so the toggle follows what settings.json says, not the React
+    // default of on.
+    compactionEnabled = false;
+    assert.deepEqual(await env.hook.result.handleBuiltinSlashCommand("/auto-compact"), {
+      handled: true,
+      message: "Auto-compaction enabled",
+    });
+    await env.settle();
+    assert.deepEqual(commandBody(env, "set_auto_compaction").at(-1), { type: "set_auto_compaction", enabled: true });
+    assert.equal(env.hook.result.autoCompactionEnabled, true);
+  });
+
+  // A session's own state is the source, so a change made elsewhere (settings, another tab)
+  // shows here too.
+  await withAgentSession({
+    session: SESSION,
+    handle: (entry) => (entry.url === `/api/sessions/${SESSION.id}/state`
+      ? json({ running: true, state: { autoCompactionEnabled: false } })
+      : undefined),
+  }, async (env) => {
+    await env.connect();
+    assert.equal(env.hook.result.autoCompactionEnabled, false);
+  });
 });
 
 test("keeps the compaction control reachable while a turn is auto-compacting", () => {
-  // Auto-compaction starts mid-turn, so `isStreaming` (sessionBusy) is already true. Hiding
-  // the control behind `!isStreaming` left only the generic stop button, which aborts the
-  // whole prompt instead of the compaction.
+  // Auto-compaction starts mid-turn, so `isStreaming` (sessionBusy) is already true; hiding the
+  // control behind `!isStreaming` left only the generic Stop, which aborts the whole prompt
+  // rather than the compaction. What the control looks like in a run — its slot, its disabled
+  // state, the tooltip that explains the wait — is rendered by components/ChatInput.test.mjs.
+  // Source text, on purpose: which handler a click on a compacting turn's control reaches is a
+  // browser's to show, and no renderer here fires one.
   const controlBlock = chatInputSource.slice(
     chatInputSource.indexOf("{onCompact && (() => {"),
     chatInputSource.indexOf("{onSoundToggle !== undefined && ("),
   );
   assert.ok(controlBlock.length > 0, "compaction control not found before the sound toggle");
 
-  // The control keeps its slot through the run and goes inert, rather than handing it to
-  // Stop: it is the only way to abort a compaction that a turn started on its own.
-  assert.match(controlBlock, /const compactBlocked = isStreaming && !isCompacting;/);
+  // The same control aborts the compaction it started, and says so while it does.
   assert.match(controlBlock, /onClick=\{isCompacting \? onAbortCompaction : \(e\) => \{ if \(!isStrayClick\(e\)\) onCompact\(\); \}\}/);
-  assert.match(controlBlock, /disabled=\{compactBlocked\}/);
-  // Never the old gate that hid the only compaction abort mid-turn, and never an unmount:
-  // the slot holds its place so nothing slides under the pointer at the run boundary.
-  assert.doesNotMatch(controlBlock, /\{!isStreaming && onCompact && \(/);
-  assert.doesNotMatch(controlBlock, /\{\(!isStreaming \|\| isCompacting\) && onCompact && \(/);
   assert.match(controlBlock, /title=\{isCompacting \? t\("chat\.stopCompaction"\) : compactBlocked \? undefined : t\("chat\.compactContext"\)/);
-  // A disabled button shows no tooltip of its own, so its wrapper explains the wait.
-  assert.match(controlBlock, /title=\{compactBlocked \? t\("chat\.busyWhileRunning"\) : undefined\}/);
 });
