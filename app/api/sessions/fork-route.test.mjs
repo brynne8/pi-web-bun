@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
 import { resetSessionScanIndex } from "../../../lib/__fixtures__/session-scan-index.mjs";
 
-const routeSource = await readFile(new URL("./[id]/fork/route.ts", import.meta.url), "utf8");
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
   interopDefault: true,
@@ -234,6 +233,10 @@ test("{ cwd } refusals: a relative or missing folder, a source whose folder stil
   assert.equal(side.status, 400);
 });
 
-test("the route refuses cross-origin requests itself", () => {
-  assert.match(routeSource, /if \(!isApiRequestAllowed\(req\)\) return refusal\(403, "request-denied"/);
+test("the route refuses cross-origin requests itself", async () => {
+  // `proxy.ts` guards the app's routes, and this one answers a bare POST as well,
+  // so the guard is read as the reply a cross-site page would actually get.
+  const response = await post("no-such-session", { ...JSON_HEADERS, Origin: "https://evil.example" });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "request-denied");
 });
