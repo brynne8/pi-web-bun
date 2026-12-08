@@ -33,6 +33,56 @@ function takePageGlobals() {
   return () => {};
 }
 
+// Timers armed while the hook is mounted, cleared at teardown. Bun's runner exits the process
+// whether or not a timer is still pending, so a hook that arms one and is unmounted without
+// clearing it passes here and hangs Node's runner — which waits for the event loop to drain —
+// past the last test of the file, every test green and no name to point at. So the harness that
+// mounted the hook takes its timers back, and says so: clearing alone would hide a real leak
+// (the same armed timer polls a view that is gone in the browser too). A test that takes the
+// clock itself (`mock.timers`) shadows these wrappers and owns its timers.
+const TIMER_LEAK_MS = 5_000;
+function trackArmableTimers() {
+  const pending = { timeout: new Map(), interval: new Map() };
+  const real = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+  };
+  const wrapped = {};
+  for (const kind of ["timeout", "interval"]) {
+    const setter = kind === "timeout" ? "setTimeout" : "setInterval";
+    const clearer = kind === "timeout" ? "clearTimeout" : "clearInterval";
+    globalThis[setter] = (fn, ms, ...rest) => {
+      const id = real[setter](fn, ms, ...rest);
+      pending[kind].set(id, { ms: ms ?? 0, stack: new Error().stack ?? "" });
+      return id;
+    };
+    globalThis[clearer] = (id) => {
+      pending[kind].delete(id);
+      return real[clearer](id);
+    };
+    wrapped[setter] = globalThis[setter];
+    wrapped[clearer] = globalThis[clearer];
+  }
+  return () => {
+    const armed = [...pending.timeout.entries(), ...pending.interval.entries()];
+    for (const id of pending.timeout.keys()) real.clearTimeout(id);
+    for (const id of pending.interval.keys()) real.clearInterval(id);
+    // Only take the globals back while they are still ours: a test that replaced them keeps
+    // whatever it installed rather than being handed this wrapper after its own teardown.
+    for (const key of Object.keys(wrapped)) {
+      if (globalThis[key] === wrapped[key]) globalThis[key] = real[key];
+    }
+    const leaked = armed.filter(([, info]) => info.ms > TIMER_LEAK_MS);
+    if (leaked.length > 0) {
+      const longest = Math.max(...leaked.map(([, info]) => info.ms));
+      const at = (leaked[0][1].stack.split("\n").find((line) => line.includes(".ts:")) ?? "unknown").trim();
+      console.warn(`pi-web harness: ${leaked.length} timer(s) still armed when the session hook unmounted (longest ${longest}ms, armed ${at}) — cleared so the runner can exit. See docs/agents/tests.md.`);
+    }
+  };
+}
+
 // The store the composer writes drafts to, loaded through the harness' own jiti so a test
 // reads the copy the hook wrote.
 export { clearDraft, getDraft };
@@ -69,6 +119,7 @@ export async function setupAgentSession({
   const requests = [];
   const realFetch = globalThis.fetch;
   const realEventSource = globalThis.EventSource;
+  const stopTrackingTimers = trackArmableTimers();
   takePageGlobals();
   globalThis.EventSource = class {
     readyState = 0;
@@ -183,6 +234,7 @@ export async function setupAgentSession({
   };
   const teardown = () => {
     unmount();
+    stopTrackingTimers();
     for (const key of draftKeys) clearDraft(key);
     for (const key of ["A", "s1", ...draftKeys]) deleteSessionViewSnapshot(key);
     globalThis.fetch = realFetch;

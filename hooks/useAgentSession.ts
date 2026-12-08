@@ -367,8 +367,21 @@ function createNoticeId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  // An un-cancellable sleep is the leak: a retry loop that aborts on unmount still leaves the
+  // timer it was awaiting armed, which is harmless in the browser and hangs a test runner that
+  // waits for the loop to drain. Aborting settles it and releases the timer; each caller keeps
+  // its own `signal.aborted` check as the stop, so nothing here decides whether work resumes.
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (!signal) return;
+    if (signal.aborted) {
+      clearTimeout(timer);
+      resolve();
+      return;
+    }
+    signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
 }
 
 /** The browser asked for as little movement as it can give, so a follow lands where it is going. */
@@ -1827,6 +1840,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [onAgentEnd]);
 
   const scheduleEventStreamClose = useCallback((sid: string) => {
+    // A reconcile that is still in flight when the view goes away lands here after the
+    // unmount cleanup has closed the stream, and nothing will clear what it arms: the check
+    // it schedules keeps failing and re-arms on each poll. The hook's other late-landing
+    // reads guard the same way (`sessionHookMountedRef`, as in the state poll above).
+    if (!sessionHookMountedRef.current) return;
     if (sessionPropIdRef.current === sid) {
       cancelEventStreamGrace();
       return;
@@ -3918,7 +3936,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (controller.signal.aborted) return;
           if (e instanceof DOMException && e.name === "AbortError") return;
           if (attempt >= MODELS_RETRY_DELAYS_MS.length) return;
-          await delay(MODELS_RETRY_DELAYS_MS[attempt]);
+          await delay(MODELS_RETRY_DELAYS_MS[attempt], controller.signal);
           if (controller.signal.aborted) return;
         }
       }
