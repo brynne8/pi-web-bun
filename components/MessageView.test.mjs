@@ -114,6 +114,9 @@ test("updates a reused message when it gains or loses its place in a turn", () =
   // A cached message copy is the same object whether or not the turn was split
   // into segments: ignoring this would keep a footer painted that no longer belongs.
   assert.equal(MessageView.compare({ ...props, isTurnPart: true }, props), false);
+  // A turn's parts are slices of stored messages; a slice that shifted its
+  // blockIndexOffset would fetch the wrong deferred-thinking block.
+  assert.equal(MessageView.compare({ ...props, blockIndexOffset: 3 }, props), false);
 });
 
 test("a collapsed grep card shows what was searched for", () => {
@@ -1757,6 +1760,10 @@ test("one column names a file section by the file's own path, not by Before and 
 test("the layout is the viewport's choice, taken once for both the patch input and the patch result", () => {
   const source = readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8");
 
+  // Source text, on purpose: useIsMobile uses useSyncExternalStore whose getServerSnapshot
+  // always returns false, so renderToStaticMarkup always renders layout="split" and a phone
+  // render cannot be reached without a browser. The claim is that all three SplitFilesView
+  // call-sites go through the one component, so a phone never gets one stacked and two split.
   // The applied-patch card, a result's patch and a pending edit's preview all
   // render through SplitFilesView, so a phone never gets one of each.
   assert.match(source, /const layout: PatchDiffLayout = useIsMobile\(\) \? "stacked" : "split";/);

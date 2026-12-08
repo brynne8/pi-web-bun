@@ -14,7 +14,8 @@ test("centres a one-line notice in the card the entrance animation pins", () => 
   // card. Filling the card's min-height from the top instead leaves its
   // leftover under the text, which pushes the line above the centre.
   // Source text, on purpose: where the line lands is layout, which this branch adds no check
-  // to; the arithmetic is all a unit test can hold, and the constants beside it are exported.
+  // to; the arithmetic is all a unit test can hold. The three constants are module-private (not
+  // exported), so the test reads their values from source; only ChatWindow itself is exported.
   assert.match(source, /const NOTICE_TEXT_PADDING_Y_PX = \(NOTICE_MIN_HEIGHT_PX - 2 - NOTICE_LINE_BOX_PX\) \/ 2;/);
   const padding = (minHeight - 2 - lineBox) / 2;
 

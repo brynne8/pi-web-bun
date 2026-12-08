@@ -16,9 +16,9 @@ const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { MessageView } = await jiti.import("./MessageView.tsx");
 
 /**
- * Most of this file reads `ChatWindow`'s body, on purpose: the component is mounted by no
- * test here — its render runs `useAgentSession`, and it opens an event stream — and the tree
- * carries no DOM harness, so the transcript loop's own decisions are read where they sit, as
+ * Most of this file reads `ChatWindow`'s body, on purpose: the transcript loop fills `messages`
+ * through `useAgentSession` in effects, so a static render sees an empty array and the loop
+ * renders nothing — the loop's own decisions are read where they sit, as
  * `AppShell.side-tabs.test.mjs` reads its handlers. Each test says below it what would show
  * the claim instead, and where the rule beside it (the pure part, the rendering part) is held.
  */
@@ -106,9 +106,10 @@ test("a turn's failure renders below the fold, not inside it", () => {
   );
   // Only a run the output limit cut off, with no answer anywhere in the turn and the session's
   // tail still where it stopped, offers to compact. Its parts are held where they live —
-  // `turnHasAnswer` by `lib/turn-segments.test.mjs`, `isAssistantTruncated` by
-  // `lib/message-display.test.mjs` (`hasAssistantAnswer` is called by no test) — and the
-  // composition, which needs the turn's range and the run's state, is the loop's.
+  // `turnHasAnswer` by `lib/turn-segments.test.mjs`, `isAssistantTruncated` and
+  // `hasAssistantAnswer` by `lib/message-display.test.mjs` ("a reply counts as answered by
+  // what it offers the reader, not by its length") — and the composition, which needs the
+  // turn's range and the run's state, is the loop's.
   assert.match(
     source,
     /const canRecover = !answered && isAssistantTruncated\(notice\) && !hasAssistantAnswer\(notice\)\s*&& endIdx === messages\.length && !isStreaming;/,
@@ -247,20 +248,6 @@ test("a process group sits in the same vertical rhythm as a message", () => {
   // not inside it.
   assert.match(source, /<div ref=\{attachFolding\} style=\{\{ marginBottom: 16 \}\}>/);
   assert.match(messageSource, /marginBottom: 16 }}\n\s+onMouseEnter/);
-});
-
-test("the memoized MessageView notices a part that gained or lost the turn", () => {
-  // The `isTurnPart` half of this claim is gone rather than kept: `MessageView.test.mjs`
-  // ("updates a reused message when it gains or loses its place in a turn") calls
-  // `MessageView.compare` with that prop, so reading its line here checked the rule twice.
-  // Source text, on purpose: a memo's comparator runs on a re-render, which
-  // `renderToStaticMarkup` never does — only a call of `compare` itself sees it, and that call
-  // belongs to `MessageView.test.mjs`, which does not yet pass a `blockIndexOffset`. Until it
-  // does, this is the only thing holding the rule.
-  // A turn's parts are cached copies: a message copy is the same object whether or not it belongs
-  // to a segmented turn, so a comparator that ignores these props keeps the footer painted, or
-  // missing, from the previous layout.
-  assert.match(messageSource, /&& prev\.blockIndexOffset === next\.blockIndexOffset/);
 });
 
 test("rebuilds the transcript only when its own data changes", () => {
