@@ -656,6 +656,8 @@ test("the meter's slots say what holds them: SSE, File, Term; a connecting one d
     "debug-slot is-empty: ",
   ]);
   assert.match(meter, /title="Terminal · app · connecting · opened 1× · 0 errors · 30s ago">Term</);
+  // Source text, on purpose: a dotted border is a declaration; a render gives class names, and no
+  // browser check on this branch paints this panel.
   assert.match(panelSource, /\.debug-slot\.is-empty \{\s*border: 1px dotted var\(--border\);/);
   // The words follow the language; "SSE" stays as it is.
   const zh = (key, params) => interpolateMessage(zhCNLocale.messages[key], params);
@@ -684,6 +686,8 @@ test("sessions on the server: grouped by project, the chat's first, and a subage
   assert.match(current, /<span class="debug-row-status"><span class="debug-status" role="img" aria-label="alive"/);
   assert.match(current, /aria-label="SSE: 2 \(this page 1, other page 1\)"/);
   assert.match(current, /<\/div><div class="debug-detail"><div class="debug-detail-line"><span class="debug-detail-id">s1<\/span>/);
+  // Source text, on purpose: the radius that squares a row's bottom edge and the pseudo-element's
+  // bar are painted, not rendered — the markup beside these carries only the class names.
   assert.match(panelSource, /\.debug-row\.has-detail \{\s*border-radius: 4px 4px 0 0;/);
   assert.match(panelSource, /\.debug-row\.is-current::before \{\s*content: "";\s*position: absolute;\s*top: 5px;\s*left: 0;\s*width: 3px;\s*height: 14px;/);
   assert.match(list, /<span class="session-tree-awaiting" role="img" aria-label="awaiting input" title="awaiting input"><\/span>/, "the sidebar's awaiting dot");
@@ -918,6 +922,7 @@ test("a session closing after Stop carries a stop square, not the amber alone", 
   // Kept at every width: the narrow rules hide the bar, never the square.
   const narrow = panelSource.slice(panelSource.indexOf("@container debug-panel (max-width: 520px)"));
   assert.doesNotMatch(narrow, /debug-row-forced/);
+  // Source text, on purpose: a dotted ring is a declaration; the render above carries its classes.
   assert.match(panelSource, /\.debug-status-ring\.is-none \{\s*border-style: dotted;\s*border-color: var\(--text-dim\);/, "the no-wrapper ring is visible");
 });
 
@@ -936,6 +941,8 @@ test("the sparklines draw the poll samples against the give-up mark", () => {
   const labels = ariaLabels(html);
   assert.ok(labels.includes("3 answers · median 41 ms · max 1s"), labels.join("\n"));
   // The values line up on the right, in ms in every language.
+  // Source text, on purpose: alignment and width are layout, computed by a browser from these
+  // declarations; the render above can only carry the element's classes and text.
   assert.match(panelSource, /\.debug-measures > \.debug-value \{\s*justify-self: end;\s*text-align: right;/);
   assert.equal(zhCNLocale.messages["debug.duration.ms"], "{count} ms");
   assert.ok(labels.includes("40 polls · 1 failed · not yet"));

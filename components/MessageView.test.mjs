@@ -16,6 +16,8 @@ const React = await jiti.import("react");
 // Through this jiti: `lib/message-keys.ts` imports its sibling by its extensionless name,
 // which only a loader that fills the extension in resolves (docs/agents/tests.md).
 const { blockRenderKey } = await jiti.import("../lib/message-keys.ts");
+// The bash tool's own exec, so a card's promise is checked against what reaches pi.
+const { createProjectCommandBashOperations } = await jiti.import("../lib/project-command-env.ts");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const {
   AssistantMessageHeader,
@@ -1424,7 +1426,7 @@ test("marks a shell call that asked to run in the background, collapsed and expa
   }
 });
 
-test("prints a timeout only where the command gets one", (t) => {
+test("prints a timeout only where the command gets one", async (t) => {
   // lib/project-command-env.ts forwards a timeout to pi exec only when it is a
   // finite positive number, so anything else runs with no limit at all. A dim
   // `(timeout 0s)` on such a card promises a hard limit the process does not have.
@@ -1448,13 +1450,34 @@ test("prints a timeout only where the command gets one", (t) => {
 
   assert.equal(expandedTextOf(30), "sleep 1 (timeout 30s)");
   assert.equal(expandedTextOf(0.5), "sleep 1 (timeout 0.5s)");
-  for (const timeout of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "30", null, undefined]) {
+  const shown = [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "30", null, undefined];
+  for (const timeout of shown) {
     assert.equal(expandedTextOf(timeout), "sleep 1", `${String(timeout)} is no timeout`);
   }
 
-  // The display and the sanitizer are one rule, not two that happen to agree.
-  const sanitizer = readFileSync(new URL("../lib/project-command-env.ts", import.meta.url), "utf8");
-  assert.match(sanitizer, /typeof timeout === "number" && Number\.isFinite\(timeout\) && timeout > 0/);
+  // The display and the sanitizer are one rule, not two that happen to agree: each value above
+  // goes through the tool's own exec, and what reaches pi has to be exactly what the card
+  // promised. No source read — the sanitizer is reached by calling it.
+  for (const timeout of [30, 0.5, ...shown]) {
+    let received;
+    const operations = createProjectCommandBashOperations({
+      baseEnvironment: process.env,
+      localOperations: {
+        async exec(command, cwd, options) {
+          received = options;
+          options.onData(Buffer.from(""));
+          return { exitCode: 0, content: [{ type: "text", text: "" }] };
+        },
+      },
+    });
+    await operations.exec("sleep 1", process.cwd(), { timeout });
+    const promised = expandedTextOf(timeout).match(/\(timeout ([\d.]+)s\)/);
+    assert.equal(
+      received.timeout,
+      promised ? Number(promised[1]) : undefined,
+      `${String(timeout)}: pi gets what the card promised`,
+    );
+  }
 });
 
 test("keeps the registered name where no result names the server and tool", (t) => {
