@@ -26,7 +26,7 @@ import { editPreviewFile } from "@/lib/edit-preview";
 import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatchPaths, getApplyPatchInputText, parseApplyPatchInput } from "@/lib/apply-patch";
 import { isApplyPatchToolName, isEditToolName, isPowerShellToolName, isShellToolName } from "@/lib/tool-names";
 import { readSnapshotOfCall, type ReadSnapshot } from "@/lib/read-snapshot";
-import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
+import { isToolCallCollapsedByUser, isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { isThinkingExpandedByDefault, isThinkingFolded, setThinkingFolded, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
 import { resolveThinkingVisibleText, type ThinkingFlushCheckpoint } from "@/lib/thinking-flush";
 import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-display";
@@ -1289,12 +1289,21 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
     status: webCardStatus,
     ...(result ? { result: { content: result.content, details: result.details } } : {}),
   }), [block.toolCallId, block.toolName, block.input, webCardStatus, result]);
-  const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
+  // A card reporting an outcome is up from the start; the reader closing it is the only
+  // thing that keeps it down (lib/tool-call-expansion.ts).
+  const cardOpensOpen = webCard?.outcome === true;
+  const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId, { defaultOpen: cardOpensOpen }));
   const toggleExpanded = () => {
     const next = !expanded;
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
   };
+  // The session's card list can arrive after this call rendered, so a call that turns out
+  // to report an outcome opens as soon as the page knows it.
+  useEffect(() => {
+    if (!cardOpensOpen || expanded || isToolCallCollapsedByUser(block.toolCallId)) return;
+    setExpanded(true);
+  }, [block.toolCallId, cardOpensOpen, expanded]);
   const inputStr = useMemo(() => getToolCallInputText(block), [block]);
   const isStreamingInput = block.rawInput !== undefined;
   const isEditTool = isEditToolName(block.toolName);
@@ -1376,14 +1385,17 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
     : null;
   // The body a snapshot replaces: what the read returned is what the panel shows.
   const showBody = readSnapshot === null && expanded;
-  // A card the reader opened, folded once the whole card has left the screen. A
-  // card whose content lives in the right panel, and one a web card is waiting
-  // on an answer for, is never folded.
+  // A card the reader opened, folded once the whole card has left the screen. A card whose
+  // content lives in the right panel, one a web card is waiting on an answer for, and one
+  // reporting an outcome are never folded.
   const foldCard = useCallback(() => {
     setToolCallExpanded(block.toolCallId, false);
     setExpanded(false);
   }, [block.toolCallId]);
-  const attachFolding = useOffscreenCollapse(expanded && readSnapshot === null && (!webCard || webCard.requestId === null), foldCard);
+  const attachFolding = useOffscreenCollapse(
+    expanded && readSnapshot === null && !cardOpensOpen && (!webCard || webCard.requestId === null),
+    foldCard,
+  );
 
   return (
     <div

@@ -26,8 +26,8 @@ export interface TurnPart {
 }
 
 export interface TurnSegment {
-  /** `answer` is the model's own output; `process` is what it did to get there. */
-  kind: "answer" | "process";
+  /** `answer` is the model's own output; `process` is what it did to get there; `outcome` is a call its extension says the reader has to see. */
+  kind: "answer" | "process" | "outcome";
   parts: TurnPart[];
   /** Stored messages in the segment, for the group's "N messages". */
   messageCount: number;
@@ -35,13 +35,19 @@ export interface TurnSegment {
 }
 
 /**
- * What reads as the turn's output rather than as its workings: text the model
- * wrote and an image it returned.
+ * The segment a block belongs to. What reads as the turn's output rather than as its
+ * workings is what stays on screen: text the model wrote and an image it returned, and
+ * a call registered as an outcome — a card that reports what the turn produced (a run
+ * asking to be accepted) is something the reader came for, not a step shown on demand.
  */
-function isOutputBlock(block: AssistantContentBlock): boolean {
-  if (block.type === "image") return true;
-  return block.type === "text" && block.text.trim().length > 0;
+function segmentKindOf(block: AssistantContentBlock, isOutcome: (toolName: string) => boolean): TurnSegment["kind"] {
+  if (block.type === "image") return "answer";
+  if (block.type === "text") return block.text.trim().length > 0 ? "answer" : "process";
+  if (block.type === "toolCall") return isOutcome(block.toolName) ? "outcome" : "process";
+  return "process";
 }
+
+const noOutcome = () => false;
 
 /**
  * A block that renders nothing: empty thinking once the turn is finished, and a
@@ -69,7 +75,12 @@ function countToolCalls(blocks: AssistantContentBlock[], start: number, end: num
  * their own place on screen. A displayed custom message belongs with the workings
  * around it: it joins the group it follows, and opens one after an answer.
  */
-export function splitTurnSegments(messages: AgentMessage[], from: number, to: number): TurnSegment[] {
+export function splitTurnSegments(
+  messages: AgentMessage[],
+  from: number,
+  to: number,
+  isOutcome: (toolName: string) => boolean = noOutcome,
+): TurnSegment[] {
   const segments: TurnSegment[] = [];
   let current: TurnSegment | null = null;
 
@@ -124,7 +135,8 @@ export function splitTurnSegments(messages: AgentMessage[], from: number, to: nu
     for (let block = 0; block < blocks.length; block++) {
       const entry = blocks[block];
       if (!entry || rendersNothing(entry)) continue;
-      const kind = isOutputBlock(entry) ? "answer" : "process";
+      // With no outcome tool registered, every call is workings, as it always was.
+      const kind = segmentKindOf(entry, isOutcome);
       if (runKind === null) {
         runKind = kind;
         runStart = block;

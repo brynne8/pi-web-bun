@@ -2210,7 +2210,7 @@ test("a web card shows when the call is unfolded, and while it waits on an answe
       ),
     ),
   ));
-  const cardsFor = (waits) => render(new Set(["ask_user"]), waits);
+  const cardsFor = (waits) => render(new Map([["ask_user", { outcome: false }]]), waits);
   const frame = (html) => /<iframe[^>]*data-web-card="ask_user"/.test(html);
 
   setToolCallExpanded(block.toolCallId, false);
@@ -2226,7 +2226,69 @@ test("a web card shows when the call is unfolded, and while it waits on an answe
   assert.ok(!textOf(open).includes("ANSWERED: the second one"), "the card takes the body's place");
 
   // A tool no plugin has a card for is an ordinary tool card, body and all.
-  const plain = render(new Set(), new Map());
+  const plain = render(new Map(), new Map());
   assert.ok(!frame(plain), "no card for a tool none claims");
   assert.ok(textOf(plain).includes("ANSWERED: the second one"), "and its result is its own again");
+});
+
+test("a card reporting an outcome is up without being opened, and only the reader closes it", (t) => {
+  const block = { type: "toolCall", toolCallId: "call-goal", toolName: "finish_goal", input: { summary: "every requirement verified" } };
+  const result = { role: "toolResult", toolCallId: "call-goal", content: [{ type: "text", text: "RECORDED: awaiting review" }] };
+  t.after(() => clearExpandedToolCalls());
+
+  const renderCard = () => withCardHost(() => renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(
+        WebCardContext.Provider,
+        {
+          value: {
+            sessionId: "s-1", cwd: "/p", cards: new Map([["finish_goal", { outcome: true }]]),
+            waits: new Map(), answer: () => {}, fallBack: () => {},
+          },
+        },
+        React.createElement(MessageView, {
+          message: { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] },
+          toolResults: new Map([[block.toolCallId, result]]),
+        }),
+      ),
+    ),
+  ));
+  const frame = (html) => /<iframe[^>]*data-web-card="finish_goal"/.test(html);
+
+  clearExpandedToolCalls();
+  assert.ok(frame(renderCard()), "nothing was unfolded, and the report is on the page anyway");
+
+  // What the reader did outranks what the registration said: a report they put away is not
+  // reopened by the next redraw of the chat.
+  setToolCallExpanded(block.toolCallId, false);
+  assert.ok(!frame(renderCard()), "the reader closed it, and it stays closed");
+  assert.ok(!/RECORDED: awaiting review/.test(textOf(renderCard())), "with its body, as any folded card's");
+
+  setToolCallExpanded(block.toolCallId, true);
+  assert.ok(frame(renderCard()), "opened again it is up, as it was before they touched it");
+
+  // The same tool without the registration is an ordinary card: folded until opened.
+  clearExpandedToolCalls();
+  const plain = withCardHost(() => renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(
+        WebCardContext.Provider,
+        {
+          value: {
+            sessionId: "s-1", cwd: "/p", cards: new Map([["finish_goal", { outcome: false }]]),
+            waits: new Map(), answer: () => {}, fallBack: () => {},
+          },
+        },
+        React.createElement(MessageView, {
+          message: { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] },
+          toolResults: new Map([[block.toolCallId, result]]),
+        }),
+      ),
+    ),
+  ));
+  assert.ok(!frame(plain), "a card that reports no outcome waits to be opened");
 });

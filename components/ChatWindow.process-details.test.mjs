@@ -63,7 +63,7 @@ test("renders a turn as its segments, so nothing the model wrote is filed away",
   // them rendered in place — a mounted chat is what shows that, and the turn's words used to sit
   // inside the group. That a text part groups as a singleton and so is pushed as it came is
   // `lib/tool-call-runs.test.mjs` ("the model's own words end a run").
-  assert.match(source, /const segments = splitTurnSegments\(messages, userIdx \+ 1, endIdx\)/);
+  assert.match(source, /const segments = splitTurnSegments\(messages, userIdx \+ 1, endIdx, isOutcomeTool\)/);
   assert.match(source, /for \(const \[segmentIdx, segment\] of segments\.entries\(\)\)/);
   assert.match(source, /if \(segment\.kind === "process"\) \{/, "only a run of workings becomes a fold");
   assert.match(source, /rendered\.push\(\.\.\.mergeSegmentViews\(views, messages, t, locale, revealSegment\)\)/, "an answer segment renders directly");
@@ -192,10 +192,20 @@ test("passes a grouped turn's MessageViews the same copies on every render (#100
 
 test("a group's contents are not the turn's scroll target", () => {
   // Source text, on purpose: which element a jump scrolls to is measured by the browser; what is
-  // read here is which part asks for the ref. Both render paths give it to an answer only: the
-  // minimap and the jump-to-message refs belong on the answer, and a collapsed group holds the
-  // workings, which the user cannot see at that moment.
-  assert.equal(paths(/attachRef: segment\.kind === "answer"/g), 2, "the running turn's path and history's");
+  // read here is which part asks for the ref. Both render paths give it to what stays on screen —
+  // the turn's words and a card reporting an outcome — and never to a collapsed group, whose
+  // workings the user cannot see at that moment.
+  assert.equal(paths(/attachRef: segment\.kind !== "process"/g), 2, "the running turn's path and history's");
+});
+
+test("a call reporting an outcome is never merged into a run of its neighbours", () => {
+  // Source text, on purpose: which calls merge at all is `lib/tool-call-runs.test.mjs`; what is
+  // read here is this page refusing a run for a part that holds an outcome call, since a report
+  // folded into `tool ×3` is the one thing on the turn the reader would not find.
+  assert.match(
+    source,
+    /if \(calls\.some\(\(call\) => isOutcomeTool\(call\.toolName\)\)\) return \{ family: null, callCount: calls\.length \}/,
+  );
 });
 
 test("skips custom messages without display and counts them nowhere (#1043)", () => {

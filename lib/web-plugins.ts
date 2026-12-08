@@ -33,7 +33,13 @@ export type WebPluginEventBus = {
   on(channel: string, handler: (data: unknown) => void): () => void;
 };
 
-export type WebCardRegistration = { tool: string; entry: string };
+/**
+ * `pi-web/v1/tool-card`. `outcome` says what the tool's result is for: a report the reader
+ * has to see (a run asking to be accepted, a job that finished) rather than one step among
+ * many. pi-web keeps such a card out of the folded workings and unfolded; nothing else about
+ * a card changes, and a registration without it is an ordinary card.
+ */
+export type WebCardRegistration = { tool: string; entry: string; outcome: boolean };
 
 /** A card's module: read only inside its extension's own folder. */
 export type WebCardModuleRef = {
@@ -43,7 +49,7 @@ export type WebCardModuleRef = {
   entry: string;
 };
 
-export type WebCard = WebCardModuleRef & { tool: string };
+export type WebCard = WebCardModuleRef & { tool: string; outcome: boolean };
 
 /** Where a command's card shows: in the extension panel's place, or in a right-panel tab. */
 export type WebCardPlacement = "float" | "panel";
@@ -73,9 +79,9 @@ function isEntry(entry: unknown): entry is string {
 
 export function parseToolCardMessage(data: unknown): WebCardRegistration | null {
   if (!data || typeof data !== "object") return null;
-  const { tool, entry } = data as { tool?: unknown; entry?: unknown };
+  const { tool, entry, outcome } = data as { tool?: unknown; entry?: unknown; outcome?: unknown };
   if (!isWebCardToolName(tool) || !isEntry(entry)) return null;
-  return { tool, entry };
+  return { tool, entry, outcome: outcome === true };
 }
 
 export function parseClaimMessage(data: unknown): WebCardClaim | null {
@@ -109,13 +115,13 @@ export function parseClaimMessage(data: unknown): WebCardClaim | null {
  * which knows the custom request being opened.
  */
 export class WebPluginHost {
-  private readonly registrations = new Map<string, string>();
+  private readonly registrations = new Map<string, WebCardRegistration>();
   private claimHandler: ((claim: WebCardClaim) => void) | null = null;
 
   constructor(bus: WebPluginEventBus) {
     bus.on(WEB_CARD_CHANNEL, (data) => {
       const registration = parseToolCardMessage(data);
-      if (registration) this.registrations.set(registration.tool, registration.entry);
+      if (registration) this.registrations.set(registration.tool, registration);
     });
     bus.on(WEB_CLAIM_CHANNEL, (data) => {
       const claim = parseClaimMessage(data);
@@ -127,7 +133,7 @@ export class WebPluginHost {
     this.claimHandler = handler;
   }
 
-  getRegistrations(): ReadonlyMap<string, string> {
+  getRegistrations(): ReadonlyMap<string, WebCardRegistration> {
     return this.registrations;
   }
 }
@@ -174,17 +180,17 @@ function isWithin(root: string, path: string): boolean {
  * untrusted, Chat only, a side chat's allow-list) resolves to nothing.
  */
 export function resolveWebCards(
-  registrations: ReadonlyMap<string, string>,
+  registrations: ReadonlyMap<string, WebCardRegistration>,
   tools: readonly { name: string; sourceInfo?: unknown }[],
 ): Map<string, WebCard> {
   const cards = new Map<string, WebCard>();
   if (registrations.size === 0) return cards;
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
-  for (const [tool, entry] of registrations) {
-    const info = byName.get(tool);
+  for (const registration of registrations.values()) {
+    const info = byName.get(registration.tool);
     if (!info) continue;
-    const card = resolveWebCardModule(info.sourceInfo, entry);
-    if (card) cards.set(tool, { tool, ...card });
+    const card = resolveWebCardModule(info.sourceInfo, registration.entry);
+    if (card) cards.set(registration.tool, { tool: registration.tool, outcome: registration.outcome, ...card });
   }
   return cards;
 }
