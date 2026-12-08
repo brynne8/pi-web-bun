@@ -144,11 +144,13 @@ try {
   // Eight calls in one turn, no two of the same family in a row (so none of them
   // merges into a `bash ×N` run) with tall results: every card of the process
   // details folds away once it leaves the screen (e2e/offscreen-collapse.mjs).
-  // Seeded first of all the fixtures on purpose: a session's place in the sidebar
-  // is its file's mtime, newest first, and a row written last lands at the top of
-  // its group and shifts every row under it — out of the virtualized tree's
-  // rendered band, which is where the checks below click a row by its title.
+  // A folder of its own, for the same reason as the folders above: a project group
+  // lists six of its sessions and hides the rest behind "Show more", so a seventh
+  // one here would take the scroll-restore row below out of the page, where the
+  // check that clicks a row by its title could never reach it.
   const COLLAPSE = "e2e-offscreen-collapse-session";
+  const collapseDir = join(agentDir, "collapse");
+  mkdirSync(collapseDir, { recursive: true });
   const collapseEntries = [message("root", null, "user", "E2E offscreen collapse")];
   for (let i = 0; i < 8; i++) {
     const shell = i % 2 === 0;
@@ -167,7 +169,7 @@ try {
     collapseEntries.push(result);
   }
   collapseEntries.push(message("answer", "result7", "assistant", "E2E offscreen collapse answer"));
-  writeSession(COLLAPSE, collapseEntries);
+  writeSession(COLLAPSE, collapseEntries, collapseDir);
   const longEntries = Array.from({ length: 5000 }, (_, i) =>
     message(`e${i}`, i ? `e${i - 1}` : null, i % 2 ? "assistant" : "user", text(i)));
   longEntries.splice(1, 0, message("alternate", "e0", "user", "E2E alternate history branch"));

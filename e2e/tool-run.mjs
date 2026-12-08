@@ -31,11 +31,17 @@ const step = ({ cardSelector, pattern }) => {
   if (!header) {
     const fold = [...document.querySelectorAll(".chat-content button[aria-expanded='false']")]
       .find((b) => /tool calls/.test(b.getAttribute("aria-label") ?? ""));
+    // A DOM click works on a row nobody can see, and a card entirely out of view is
+    // one the fold puts away, so the click below would open it and have it close
+    // again on the next round, forever. Scrolling it in first is what a reader does
+    // before clicking it, and it is the state the fold leaves alone.
+    fold?.scrollIntoView({ block: "center" });
     if (fold) fold.click();
     return { state: fold ? "opened the turn's fold" : "no run row yet" };
   }
   const button = header.querySelector("button");
   if (button.getAttribute("aria-expanded") === "false") {
+    header.scrollIntoView({ block: "center" });
     button.click();
     return { state: "opened the run row" };
   }
