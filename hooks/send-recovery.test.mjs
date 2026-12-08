@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { mock, test, after } from "node:test";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import { mock, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
@@ -20,32 +18,11 @@ const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", imp
 // tryNative: false — Bun imports a .ts file natively and answers its `react` import
 // from node_modules, so jiti's alias to the hook shim would never apply and every
 // render would fail as an invalid hook call.
-// Bun runs the whole suite in one process with one module registry, so a file that
-// ran earlier may already have loaded the hook natively, with the real React; drop
-// that copy so this file gets its own. Under Node each file runs in a process of
-// its own and the cache is empty.
-const nodeRequire = createRequire(import.meta.url);
-for (const id of ["./useAgentSession.ts"]) {
-  delete nodeRequire.cache[realpathSync(fileURLToPath(new URL(id, import.meta.url)))];
-}
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
 const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
 const { deleteSessionViewSnapshot, getSessionViewSnapshot } = await jiti.import("@/lib/session-view-cache");
-
-// Bun runs the whole suite in one process with one globalThis, so the stubs this file
-// installs are handed back afterwards: a later file's real request would otherwise be
-// answered here, which is how the MCP sign-in flows and the debug page's stream ids broke.
-const originals = {
-  document: globalThis.document,
-  window: globalThis.window,
-  fetch: globalThis.fetch,
-  EventSource: globalThis.EventSource,
-};
-after(() => {
-  Object.assign(globalThis, originals);
-});
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();

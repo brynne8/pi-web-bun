@@ -6,13 +6,8 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-manage-route-")));
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-const previousRoots = globalThis.__piAllowedRootsCache;
 process.env.PI_CODING_AGENT_DIR = path.join(base, "agent");
 test.after(() => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  globalThis.__piAllowedRootsCache = previousRoots;
   fs.rmSync(base, { recursive: true, force: true });
 });
 

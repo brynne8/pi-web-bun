@@ -17,8 +17,6 @@ const untrusted = join(root, "untrusted");
 const fresh = join(root, "fresh");
 const outer = join(root, "outer");
 const inner = join(outer, "inner");
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-const previousDisable = process.env.PI_WEB_DISABLE_MCP;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 delete process.env.PI_WEB_DISABLE_MCP;
 await mkdir(agentDir, { recursive: true });
@@ -29,10 +27,6 @@ const { GET, POST } = await jiti.import("./route.ts");
 for (const folder of [trusted, untrusted, fresh, outer, inner, root]) allowFileRoot(folder);
 
 after(async () => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  if (previousDisable === undefined) delete process.env.PI_WEB_DISABLE_MCP;
-  else process.env.PI_WEB_DISABLE_MCP = previousDisable;
   await rm(root, { recursive: true, force: true });
 });
 

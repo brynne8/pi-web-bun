@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
-import { resetSessionScanIndex } from "../../../../lib/__fixtures__/session-scan-index.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
@@ -20,20 +19,12 @@ const {
   invalidateSessionPathCache,
 } = await jiti.import("../../../../lib/session-reader.ts");
 
-// The scan index and the path cache are module globals: under Bun this file shares
-// them with every other file's listings, so start and end with an empty pair.
-await resetSessionScanIndex();
-after(resetSessionScanIndex);
-
 const timestamp = "2026-08-23T00:00:00.000Z";
 const agentDir = await mkdtemp(join(tmpdir(), "pi-web-context-route-"));
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 invalidateSessionListCache();
 after(async () => {
   invalidateSessionListCache();
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   await rm(agentDir, { recursive: true, force: true });
 });
 

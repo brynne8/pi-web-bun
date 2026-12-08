@@ -48,15 +48,6 @@ class FakeElement {
   }
 }
 
-const FAKE_GLOBALS = ["HTMLElement", "document", "getComputedStyle", "requestAnimationFrame", "window"];
-const originalGlobals = new Map(FAKE_GLOBALS.map((key) => [key, globalThis[key]]));
-test.after(() => {
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globalThis[key];
-    else globalThis[key] = value;
-  }
-});
-
 const frames = [];
 let probe = null;
 globalThis.HTMLElement = FakeElement;

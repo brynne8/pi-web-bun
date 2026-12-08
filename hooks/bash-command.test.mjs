@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
-
-// The fetch stub a test installs must not answer another file's requests: the suite
-// shares one process, so put the real one back when this file is done.
-const realFetch = globalThis.fetch;
-test.after(() => { globalThis.fetch = realFetch; });
 
 // A `!` command typed in the composer (`executeBash()`): its `user_bash`
 // handlers may ask through a dialog, which reaches the page only through the
@@ -18,12 +11,7 @@ test.after(() => { globalThis.fetch = realFetch; });
 // waits, with pi's TUI notice.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 // tryNative: false — Bun imports a .ts file natively and answers its `react` import
-// from node_modules, so jiti's alias to the hook shim would never apply. Bun runs the
-// whole suite in one process with one module registry, so a file that ran earlier may
-// already have loaded the hook natively, with the real React; drop that copy so this
-// file gets its own. Under Node each file has its own process.
-const nodeRequire = createRequire(import.meta.url);
-delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useAgentSession.ts", import.meta.url)))];
+// from node_modules, so jiti's alias to the hook shim would never apply.
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");

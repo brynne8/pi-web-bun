@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import test, { after } from "node:test";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 
@@ -11,26 +9,10 @@ import { createJiti } from "jiti";
 // read at the moved leaf, and a message that was queued into the run still gets its own run.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 // tryNative: false — Bun imports the hook's .ts natively and answers its `react` import from
-// node_modules, so jiti's alias to the hook shim would never apply. One process and one module
-// registry for the whole suite means an earlier file may already hold a copy with the real
-// React, so drop it. See docs/agents/tests.md.
-const nodeRequire = createRequire(import.meta.url);
-for (const id of ["./useAgentSession.ts"]) {
-  delete nodeRequire.cache[realpathSync(fileURLToPath(new URL(id, import.meta.url)))];
-}
+// node_modules, so jiti's alias to the hook shim would never apply.
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(shimPath);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
-
-const originals = {
-  document: globalThis.document,
-  window: globalThis.window,
-  fetch: globalThis.fetch,
-  EventSource: globalThis.EventSource,
-};
-after(() => {
-  Object.assign(globalThis, originals);
-});
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();

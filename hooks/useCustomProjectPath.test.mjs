@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 
 // The hook runs against the React stand-in and a scripted fetch: each request
 // takes the next answer in line.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
-const nodeRequire = createRequire(import.meta.url);
-delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useCustomProjectPath.ts", import.meta.url)))];
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useCustomProjectPath } = await jiti.import("./useCustomProjectPath.ts");

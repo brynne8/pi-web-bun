@@ -15,8 +15,6 @@ const execFileAsync = promisify(execFile);
 const root = realpathSync(await mkdtemp(join(tmpdir(), "pi-web-models-worktree-")));
 const agentDir = join(root, "agent");
 const repo = join(root, "repo");
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-const previousOffline = process.env.PI_OFFLINE;
 const preservedEnv = {};
 for (const key of ["DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) {
   if (key in process.env) {
@@ -51,32 +49,15 @@ async function initRepo(name) {
 await initRepo("repo");
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() } });
-delete globalThis.__piWebProviderModelCatalog;
 const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
 const { invalidateModelsCache } = await jiti.import("../../../lib/models-cache.ts");
 const { GET } = await jiti.import("./route.ts");
-// `lib/deferred-provider-models.ts` remembers every provider seen in any ModelRuntime of
-// this process on a global, so a listing can show a provider that registers late. Under a
-// runner that keeps one process for the whole suite (Bun) that memory holds the extension
-// providers other files started sessions with — faux, a claude-bridge, an alpha-provider —
-// and they appear in the list below. A process of its own, which is what Node's runner
-// gives each file, starts with no memory; drop what other files left, and what this one
-// learns, so the list asserted here is the one this file's models.json gives.
-delete globalThis.__piWebProviderModelCatalog;
 // The repo of the removed worktree below is a project some session named, which is what
 // makes it an allowed root; the fallback never adds one of its own.
 allowFileRoot(repo);
 
 after(async () => {
-  for (const [key, val] of Object.entries(preservedEnv)) {
-    process.env[key] = val;
-  }
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  if (previousOffline === undefined) delete process.env.PI_OFFLINE;
-  else process.env.PI_OFFLINE = previousOffline;
   await rm(root, { recursive: true, force: true });
-  delete globalThis.__piWebProviderModelCatalog;
 });
 
 async function models(cwd, scope) {

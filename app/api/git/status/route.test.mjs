@@ -7,11 +7,6 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-git-status-route-")));
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-const previousRootsCache = globalThis.__piAllowedRootsCache;
-const previousAdditionalRoots = globalThis.__piAdditionalAllowedRoots;
-delete globalThis.__piAllowedRootsCache;
-delete globalThis.__piAdditionalAllowedRoots;
 process.env.PI_CODING_AGENT_DIR = path.join(base, "agent");
 fs.mkdirSync(process.env.PI_CODING_AGENT_DIR);
 
@@ -23,10 +18,6 @@ const { allowFileRoot } = await jiti.import("../../../../lib/file-access.ts");
 const { NextRequest } = await jiti.import("vinext/shims/server");
 
 test.after(() => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  globalThis.__piAllowedRootsCache = previousRootsCache;
-  globalThis.__piAdditionalAllowedRoots = previousAdditionalRoots;
   fs.rmSync(base, { recursive: true, force: true });
 });
 

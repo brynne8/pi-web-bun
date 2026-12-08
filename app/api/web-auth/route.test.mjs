@@ -3,7 +3,6 @@ import test, { after, before, beforeEach } from "node:test";
 import { createJiti } from "jiti";
 import { NextRequest } from "vinext/shims/server";
 
-const originalPassword = process.env.PI_WEB_PASSWORD;
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
   interopDefault: true,
@@ -16,8 +15,6 @@ before(() => { process.env.PI_WEB_PASSWORD = "correct horse battery staple"; });
 beforeEach(() => { recordAuthSuccess(); });
 after(() => {
   recordAuthSuccess();
-  if (originalPassword === undefined) delete process.env.PI_WEB_PASSWORD;
-  else process.env.PI_WEB_PASSWORD = originalPassword;
 });
 
 function request(method, body, headers = {}) {

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import test, { after } from "node:test";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
@@ -10,27 +8,14 @@ import { createJiti } from "jiti";
 // is out and lets go of it after, so a background tab that only typed "/" holds no connection.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 // tryNative: false — Bun imports a .ts file natively and answers its `react` import from
-// node_modules, so jiti's alias to the hook shim would never apply and every render would
-// fail as an invalid hook call. Bun runs the whole suite in one process with one module
-// registry, so a file that ran earlier may already have loaded the hook natively, with the
-// real React; drop that copy so this file gets its own.
-const nodeRequire = createRequire(import.meta.url);
-delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useAgentSession.ts", import.meta.url)))];
+// node_modules, so jiti's alias to the hook shim would never apply and every render
+// would fail as an invalid hook call.
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
-// Bun runs the whole suite in one process with one globalThis: what this file installs is
-// restored once its tests have run, so a later file never meets this file's stubs.
-const previousEventSource = globalThis.EventSource;
-const previousFetch = globalThis.fetch;
-after(() => {
-  globalThis.EventSource = previousEventSource;
-  globalThis.fetch = previousFetch;
-});
-
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const settle = async () => { for (let index = 0; index < 10; index++) await new Promise((resolve) => setImmediate(resolve)); };
 

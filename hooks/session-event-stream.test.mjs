@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 import { createJiti } from "jiti";
 
 // useSessionEventStream: a session the page left mid-run (a fresh composer took
@@ -10,12 +8,8 @@ import { createJiti } from "jiti";
 // decides through checkGraceEnd(). The hidden page's release and the lease are
 // covered through the whole session hook in hidden-page-stream.test.mjs.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
-// tryNative: false and a dropped cache, as hooks/useSessionUiState.test.mjs: under Bun a native .ts
-// import answers `react` from node_modules, past jiti's alias.
-const nodeRequire = createRequire(import.meta.url);
-for (const id of ["./useSessionEventStream.ts"]) {
-  delete nodeRequire.cache[realpathSync(fileURLToPath(new URL(id, import.meta.url)))];
-}
+// tryNative: false: under Bun a native .ts import answers `react` from
+// node_modules, past jiti's alias.
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useSessionEventStream } = await jiti.import("./useSessionEventStream.ts");

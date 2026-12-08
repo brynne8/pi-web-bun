@@ -13,8 +13,6 @@ const agentDir = join(root, "agent");
 const cwd = join(root, "project");
 const fresh = join(root, "fresh");
 const outside = join(root, "outside");
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-const previousHostKey = process.env.HOST_API_KEY;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 // A host variable the project's entry references: its name is listed, never its value.
 process.env.HOST_API_KEY = "host-variable-secret";
@@ -31,10 +29,6 @@ allowFileRoot(cwd);
 allowFileRoot(fresh);
 
 after(async () => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  if (previousHostKey === undefined) delete process.env.HOST_API_KEY;
-  else process.env.HOST_API_KEY = previousHostKey;
   await rm(root, { recursive: true, force: true });
 });
 

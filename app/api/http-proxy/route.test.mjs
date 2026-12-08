@@ -16,7 +16,6 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 test.after(async () => {
   for (const [key, value] of originalEnv) {
     if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
   }
   await rm(agentDir, { recursive: true, force: true });
 });

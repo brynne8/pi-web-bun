@@ -61,16 +61,16 @@ bun run dev                            # dev server on 127.0.0.1:30141
 bun run dev:lan                        # dev server on 0.0.0.0:30141
 bun run build                          # production build into dist/
 bun run start                          # serve dist/ on 127.0.0.1:30141
-bun test                               # run the test suite
-bun check                     # typecheck
+bun run test                           # the suite: bun test --isolate
+bun check                              # typecheck
 bun run lint                           # lint
 ```
 
 Three notes on running the checks:
 
-- `bun test` replaces `npm test`. The `test` script in `package.json` still calls Node's test runner, which Bun cannot expand the glob arguments for; `bun test` needs no arguments and picks up every test file itself. Likewise `bun check` replaces `node_modules/.bin/tsc --noEmit`, because the `.bin` shims carry a `#!/usr/bin/env node` shebang and fail without Node on `PATH`.
-- **Both runners are supported here, and both are kept green.** `npm test` on a real Node.js 22.19.0+ is the second opinion, and the only one upstream has, so it is the runner to compare after a rebase onto upstream. The two do not count alike — Node counts subtests and suites of its own accord — so compare failures, never totals. [docs/agents/tests.md](./docs/agents/tests.md) records what behaves differently under Bun and what to write instead.
-- The whole suite passes under `bun test` as well: every file under `app/`, `components/`, `hooks/`, `lib/` and `public/`. Where a behaviour can only be observed on one runtime the test says so and skips that half instead of failing — Bun's `fetch` ignores undici's global dispatcher, and Bun's `node:module` exports neither `stripTypeScriptTypes` nor `registerHooks`.
+- `bun run test` runs the suite (`bun test --isolate`); `npm run test:node` is Node's own runner, which is what CI runs. Bun's runner needs no arguments and picks up every test file itself, where the glob arguments Node's runner takes are expanded by its shell. The flag is what makes one run mean what the other does: without it the whole suite shares one global and one module registry, so a file sees what its neighbours left behind — 31 red where `--isolate` is green, measured on the same tree. Likewise `bun check` replaces `node_modules/.bin/tsc --noEmit`, because the `.bin` shims carry a `#!/usr/bin/env node` shebang and fail without Node on `PATH`.
+- **Both runners are supported here, and both are kept green.** `npm run test:node` on a real Node.js 22.19.0+ is the second opinion, and the only one upstream has, so it is the runner to compare after a rebase onto upstream. The two do not count alike — Node counts subtests and suites of its own accord — so compare failures, never totals. [docs/agents/tests.md](./docs/agents/tests.md) records what behaves differently under Bun and what to write instead.
+- The whole suite passes under Bun's runner as well: every file under `app/`, `components/`, `hooks/`, `lib/` and `public/`. Where a behaviour can only be observed on one runtime the test says so and skips that half instead of failing — Bun's `fetch` ignores undici's global dispatcher, and Bun's `node:module` exports neither `stripTypeScriptTypes` nor `registerHooks`.
 
 ### Plugin installs on Bun
 
@@ -97,7 +97,7 @@ Two kinds of difference. [Running on Bun](#running-on-bun) is what it takes to r
 | HTTP proxy | undici's `EnvHttpProxyAgent` installed as the global dispatcher, which reads the proxy variables when a request starts | Bun's fetch consults no dispatcher and reads the proxy variables itself, so a saved address is written to `HTTP_PROXY` and `HTTPS_PROXY` for it to read, an address the process started with is left to whoever set it, and one `ALL_PROXY` serving both protocols is not offered, since Bun takes one proxy per protocol |
 | Skills install | `npx skills add …` | `bun x skills add …` |
 | Plugin update check | `npm view … version --json` | `bun pm view … version --json` |
-| Test suite | Node's runner (`npm test`) | Both runners, both green: `bun test` and `npm test` |
+| Test suite | Node's runner (`npm test`) | `npm test` runs Bun's runner (`bun test --isolate`), and `npm run test:node` keeps Node's. Both are green |
 | Browser regression tests | Playwright Chromium (`npx playwright install --with-deps chromium`) | Playwright's Apple WebKit build: `npm run test:e2e:install` fetches it, and CI runs the e2e job inside Playwright's own image, which carries the matching WebKit and its Linux libraries; no Chromium binary is installed or launched here ([docs/agents/tests.md](./docs/agents/tests.md#e2e-playwright)) |
 | Build toolchain | Next.js 16 (Turbopack; dev state and build output in `.next/`) | vinext on Vite 8/Rolldown, configured by `vite.config.ts` and `next-config.ts`: `bun run dev` keeps state in `.vinext/`, `bun run build` writes `dist/`, and `bun run start` serves it |
 | Stopping the server | `next start` answers SIGINT/SIGTERM with `server.close()` and waits for the connections to end; an IPC channel also stops the server when its launcher dies | `bun run start` puts a parent observer (`bin/start-supervised.cjs`) in front of `vinext start`, which still answers no signal itself: the observer records the signal, forwards it to the server, and exits with the child's status once the cleanups settle (`lib/server-shutdown.ts`; [note](./docs/agents/sessions.md#stopping-the-server-libserver-shutdownts)). Bun has no child-process IPC, so if the observer itself is killed the server checks its recorded parent pid once a second and runs the same cleanup |

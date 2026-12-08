@@ -2708,7 +2708,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // above the fresh composer picks another worktree. The group's own key and
   // root go along, so a worktree is never taken for another project, and a
   // pinned project without sessions keeps its server identity.
-  const handleGroupNew = useCallback((project: SidebarProject, _opener: HTMLElement) => {
+  const handleGroupNew = useCallback((project: SidebarProject) => {
     setMenu(null);
     const target = newSessionTargetForProject(project, newSessionCwd);
     if (newSessionCwdGone && target.cwd === newSessionCwd) askFolderForNewSession(groupHeaderButton(project.key));

@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run lint:eslint
       - run: npx tsc --noEmit
-      - run: npm test
+      - run: npm run test:node
 
   playwright-version:
     runs-on: ubuntu-latest

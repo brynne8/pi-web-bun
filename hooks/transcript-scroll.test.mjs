@@ -2,15 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 
 // useTranscriptScroll against a stand-in scroll container: the first jump to the newest
 // message, the sent prompt anchored at the top, and the live follow that stops once the
 // reader scrolls up. The browser check of the real transcript compared these with main.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
-const nodeRequire = createRequire(import.meta.url);
-delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useTranscriptScroll.ts", import.meta.url)))];
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useTranscriptScroll } = await jiti.import("./useTranscriptScroll.ts");

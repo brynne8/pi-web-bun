@@ -24,8 +24,8 @@ const { deleteSessionViewSnapshot } = await jiti.import("@/lib/session-view-cach
 export const SESSION = { id: "A", cwd: "/project", path: "/A.jsonl", name: "A" };
 
 // The page globals the hook reads (visibility, the window's online event). Installed
-// once for the whole suite and left in place: another test file may have installed its
-// own at its module load and would find it gone if this harness took it back.
+// once per file and left in place: the file's own tests share them, and one that sets
+// its own would find it taken back if this harness restored anything.
 const PAGE_DOCUMENT = () => Object.assign(new EventTarget(), { visibilityState: "visible" });
 function takePageGlobals() {
   globalThis.document ??= PAGE_DOCUMENT();

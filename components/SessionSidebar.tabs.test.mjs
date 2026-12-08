@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test, { after } from "node:test";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 import { createJiti } from "jiti";
 
 // The tabs layout's markup (the desktop setting's other choice; phones),
@@ -17,23 +15,7 @@ const placementHook = fileURLToPath(new URL("../hooks/useFilesPlacement", import
   .replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 // tryNative: false — Bun imports a .tsx file natively and
 // answers its imports out of Bun's own registry, so the alias would never
-// apply. Bun also runs the whole suite in one process with one module
-// registry, where SessionSidebar.test.mjs has already loaded the sidebar
-// with the real hook: the sidebar and the hook it imports are dropped from
-// the require cache here, and this file's own copies — the ones built on the
-// fixture — in after(), so a later file that loads the sidebar gets the real
-// hook again. Under Node each file has its own process.
-const nodeRequire = createRequire(import.meta.url);
-const reloaded = ["./SessionSidebar.tsx", "../hooks/useFilesPlacement.ts"];
-function clearReloadedModules() {
-  for (const id of reloaded) {
-    const absolute = realpathSync(fileURLToPath(new URL(id, import.meta.url)));
-    delete nodeRequire.cache[absolute];
-    delete nodeRequire.cache[absolute.replaceAll("\\", "/")];
-  }
-}
-clearReloadedModules();
-after(clearReloadedModules);
+// apply.
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,

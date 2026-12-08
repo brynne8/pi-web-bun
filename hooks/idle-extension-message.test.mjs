@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 import { createJiti } from "jiti";
-
-// The fetch stub a test installs must not answer another file's requests: the suite
-// shares one process, so put the real one back when this file is done.
-const realFetch = globalThis.fetch;
-test.after(() => { globalThis.fetch = realFetch; });
 
 // An extension's sendMessage({ display: true }) while no run goes: the page
 // reads the branch's newest entries and appends them after its window, keeping
@@ -16,12 +9,7 @@ test.after(() => { globalThis.fetch = realFetch; });
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 // tryNative: false — Bun imports a .ts file natively and answers its `react` import
 // from node_modules, so jiti's alias to the hook shim would never apply and every
-// render would fail as an invalid hook call. Bun also runs the whole suite in one
-// process with one module registry, so drop a copy an earlier file loaded natively.
-const nodeRequire = createRequire(import.meta.url);
-for (const id of ["./useAgentSession.ts"]) {
-  delete nodeRequire.cache[realpathSync(fileURLToPath(new URL(id, import.meta.url)))];
-}
+// render would fail as an invalid hook call.
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");

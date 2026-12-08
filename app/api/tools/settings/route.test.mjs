@@ -10,13 +10,10 @@ import { createJiti } from "jiti";
 const root = realpathSync(await mkdtemp(path.join(os.tmpdir(), "pi-web-tool-settings-route-")));
 const agentDir = path.join(root, "agent");
 const cwd = path.join(root, "project");
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 await mkdir(agentDir, { recursive: true });
 await mkdir(path.join(cwd, ".pi"), { recursive: true });
 test.after(async () => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -51,24 +48,7 @@ function put(body, query = "", headers = { host: "localhost", "Content-Type": "a
   }));
 }
 
-/**
- * The self-test runs once per process and remembers its result on this symbol,
- * and Bun runs every file of the suite in one process — so a session an earlier
- * file started may already have settled it. Node's runner gives each file a
- * process of its own, where the symbol is always empty.
- */
-async function withoutSandboxResult(t) {
-  const key = Symbol.for("pi-web.codemodeSandboxCheck");
-  const previous = globalThis[key];
-  delete globalThis[key];
-  t.after(() => {
-    if (previous === undefined) delete globalThis[key];
-    else globalThis[key] = previous;
-  });
-}
-
-test("reports the Code mode settings, with nothing configured read as Always on, on every platform", async (t) => {
-  await withoutSandboxResult(t);
+test("reports the Code mode settings, with nothing configured read as Always on, on every platform", async () => {
   await writeFile(settingsPath, JSON.stringify({ defaultModel: "m" }));
   const initial = await get();
   assert.equal(initial.status, 200);

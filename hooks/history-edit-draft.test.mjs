@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import test, { after } from "node:test";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
@@ -11,8 +9,6 @@ import { createJiti } from "jiti";
 // tryNative: false — Bun imports the hook's .ts natively and answers its `react` import from
 // node_modules, so jiti's alias to the hook shim would never apply. See docs/agents/tests.md.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
-const nodeRequire = createRequire(import.meta.url);
-delete nodeRequire.cache[realpathSync(fileURLToPath(new URL("./useAgentSession.ts", import.meta.url)))];
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useAgentSession } = await jiti.import("./useAgentSession.ts");
@@ -26,10 +22,6 @@ const storage = {
   setItem: (key, value) => values.set(key, String(value)),
   removeItem: (key) => values.delete(key),
 };
-const originals = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, EventSource: globalThis.EventSource };
-after(() => {
-  Object.assign(globalThis, originals);
-});
 
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();

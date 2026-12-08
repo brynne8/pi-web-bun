@@ -14,7 +14,6 @@ import {
 import { createJiti } from "jiti";
 
 const agentDir = await mkdtemp(join(tmpdir(), "pi-web-rename-agent-"));
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 
 const jiti = createJiti(import.meta.url, {
@@ -27,8 +26,6 @@ const { AgentSessionWrapper } = await jiti.import("../../../lib/rpc-manager.ts")
 const { cacheSessionPath, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
 
 test.after(async () => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   await rm(agentDir, { recursive: true, force: true });
 });
 

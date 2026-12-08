@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
 
-const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const testAgentDir = await mkdtemp(join(tmpdir(), "pi-web-models-config-route-"));
 process.env.PI_CODING_AGENT_DIR = testAgentDir;
 
@@ -18,8 +17,6 @@ const { GET, PUT } = await jiti.import("./route.ts");
 const modelsPath = join(testAgentDir, "models.json");
 
 after(async () => {
-  if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
   await rm(testAgentDir, { recursive: true, force: true });
 });
 

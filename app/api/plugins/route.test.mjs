@@ -8,7 +8,6 @@ import { createJiti } from "jiti";
 const root = await mkdtemp(join(tmpdir(), "pi-web-plugin-route-"));
 const agentDir = join(root, "agent");
 const cwd = join(root, "project");
-const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 process.env.PI_CODING_AGENT_DIR = agentDir;
 await mkdir(join(agentDir, "extensions"), { recursive: true });
 await mkdir(cwd);
@@ -20,8 +19,6 @@ const { GET, POST } = await jiti.import("./route.ts");
 allowFileRoot(cwd);
 
 after(async () => {
-  if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-  else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   await rm(root, { recursive: true, force: true });
 });
 

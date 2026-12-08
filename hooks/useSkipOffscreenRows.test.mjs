@@ -50,22 +50,6 @@ class FakeElement extends FakeNode {
 
 const observers = { intersection: new Map(), resize: [], mutation: [] };
 const fontListeners = new Set();
-// Bun runs the whole suite in one globalThis, where Node's runner gives this file a process of its
-// own. Every browser object faked below would answer a later file's real DOM reads (a
-// `CSS.escape` that is not a function, a document with no elements), so each key goes back to what
-// this process had before the file ends.
-const FAKE_GLOBALS = [
-  "HTMLElement", "CSS", "window", "document", "getComputedStyle",
-  "IntersectionObserver", "ResizeObserver", "MutationObserver",
-];
-const originalGlobals = new Map(FAKE_GLOBALS.map((key) => [key, globalThis[key]]));
-test.after(() => {
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globalThis[key];
-    else globalThis[key] = value;
-  }
-});
-
 globalThis.HTMLElement = FakeElement;
 globalThis.CSS = { supports: () => true };
 globalThis.window = {

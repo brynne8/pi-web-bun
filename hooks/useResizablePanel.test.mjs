@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import test, { after } from "node:test";
+import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
 import { createJiti } from "jiti";
 
 // The hook runs here against a stand-in for React's hooks (one component,
@@ -11,13 +9,6 @@ import { createJiti } from "jiti";
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 // tryNative: false — Bun imports a .ts file natively and answers its `react` import
 // from node_modules, so jiti's alias to the hook shim would never apply.
-// Bun runs the whole suite in one process with one module registry, so a file that
-// ran earlier may already have loaded the hook natively, with the real React; drop
-// those copies so this file gets its own. Under Node each file has its own process.
-const nodeRequire = createRequire(import.meta.url);
-for (const id of ["./useResizablePanel.ts", "../lib/panel-layout.ts"]) {
-  delete nodeRequire.cache[realpathSync(fileURLToPath(new URL(id, import.meta.url)))];
-}
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useResizablePanel } = await jiti.import("./useResizablePanel.ts");
@@ -44,14 +35,6 @@ globalThis.window = emitter({
   },
 });
 globalThis.document = emitter({ body: { style: { cursor: "", userSelect: "" } } });
-// These globals are this file's own under Node, which gives each file a process of
-// its own; under Bun they are the whole suite's, so a later file asking for a real
-// window or a real document would be handed this panel's. Take them back afterwards.
-after(() => {
-  delete globalThis.window;
-  delete globalThis.document;
-});
-
 // One panel at a time: the previous test's stops listening to the window.
 let mounted = null;
 

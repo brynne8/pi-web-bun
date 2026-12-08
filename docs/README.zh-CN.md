@@ -63,15 +63,15 @@ bun run dev                            # 开发服务器，监听 127.0.0.1:3014
 bun run dev:lan                        # 开发服务器，监听 0.0.0.0:30141
 bun run build                          # 生产构建，输出到 dist/
 bun run start                          # 在 127.0.0.1:30141 上提供 dist/
-bun test                               # 运行测试
-bun check                     # 类型检查
+bun run test                           # 运行测试，即 bun test --isolate
+bun check                              # 类型检查
 bun run lint                           # 代码检查
 ```
 
 在 Bun 下运行检查命令有三点说明：
 
-- 用 `bun test` 代替 `npm test`。`package.json` 里的 `test` 脚本仍调用 Node 的测试运行器，Bun 无法展开它传入的 glob；`bun test` 不需要任何参数，会自己找出全部测试文件。同理用 `bun check` 代替 `node_modules/.bin/tsc --noEmit`，因为 `.bin` 下的启动脚本带 `#!/usr/bin/env node` shebang，没有 Node 时会执行失败。
-- **两种运行器在本分支都受支持，并且都必须保持全绿**：真实的 Node.js 22.19.0+ 上跑 `npm test` 是第二意见，也是上游唯一有的那个，所以 rebase 上游后要靠它对比。两边计数方式不同——Node 会自己统计 subtest 与 suite——所以只比失败项，不比总数。Bun 下哪里行为不同、该怎么写，记在 [docs/agents/tests.md](./agents/tests.md)。
+- `bun run test` 运行整套测试（即 `bun test --isolate`）；`npm run test:node` 是 Node 自己的运行器，CI 跑的就是它。Bun 的运行器不需要任何参数，会自己找出全部测试文件，而 Node 运行器收到的 glob 由它的 shell 展开。`--isolate` 让两边的一次运行含义相同：不加它时整套测试共用一个全局与一份模块注册表，所以一个文件会看到邻居留下的东西——同一棵树上 31 个失败，加了就是全绿。同理用 `bun check` 代替 `node_modules/.bin/tsc --noEmit`，因为 `.bin` 下的启动脚本带 `#!/usr/bin/env node` shebang，没有 Node 时会执行失败。
+- **两种运行器在本分支都受支持，并且都必须保持全绿**：真实的 Node.js 22.19.0+ 上跑 `npm run test:node` 是第二意见，也是上游唯一有的那个，所以 rebase 上游后要靠它对比。两边计数方式不同——Node 会自己统计 subtest 与 suite——所以只比失败项，不比总数。Bun 下哪里行为不同、该怎么写，记在 [docs/agents/tests.md](./agents/tests.md)。
 - 整个测试套件在 `bun test` 下也全部通过——`app/`、`components/`、`hooks/`、`lib/`、`public/` 下的每个文件。只有在某个运行时才能观察到的行为，测试会说明并跳过不适用的那一半，而不是失败：Bun 的 `fetch` 不使用 undici 的全局 dispatcher，Bun 的 `node:module` 既不导出 `stripTypeScriptTypes` 也不导出 `registerHooks`。
 
 ### Bun 下的插件安装
@@ -99,7 +99,7 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 | HTTP 代理 | 把 undici 的 `EnvHttpProxyAgent` 装成全局 dispatcher，请求开始时再读代理变量 | Bun 的 fetch 不查 dispatcher，代理变量它自己读，所以保存的地址会写进 `HTTP_PROXY` 和 `HTTPS_PROXY` 供它读取；进程启动时已有的地址原样留给设它的人；`ALL_PROXY` 一个地址管两种协议这里不提供，因为 Bun 是一种协议一个代理 |
 | 技能安装 | `npx skills add …` | `bun x skills add …` |
 | 插件更新检查 | `npm view … version --json` | `bun pm view … version --json` |
-| 测试套件 | Node 运行器（`npm test`） | 两种运行器都跑、都绿：`bun test` 与 `npm test` |
+| 测试套件 | Node 运行器（`npm test`） | `npm test` 跑 Bun 的运行器（`bun test --isolate`），`npm run test:node` 保留 Node 的；两边都绿 |
 | 浏览器回归测试 | Playwright Chromium（`npx playwright install --with-deps chromium`） | 用 Playwright 自带的 Apple WebKit：`npm run test:e2e:install` 拉取，CI 则把 e2e 整个 job 跑在 Playwright 官方镜像里——匹配版本的 WebKit 和它的 Linux 依赖都在镜像中；本分支不安装也不启动任何 Chromium 二进制（见 [docs/agents/tests.md](./agents/tests.md#e2e-playwright)） |
 | 构建工具链 | Next.js 16（Turbopack；开发状态与构建产物都在 `.next/`） | vinext 跑在 Vite 8/Rolldown 上，由 `vite.config.ts` 与 `next-config.ts` 配置：`bun run dev` 的状态在 `.vinext/`，`bun run build` 输出到 `dist/`，`bun run start` 提供 `dist/` |
 | 停止服务器 | `next start` 用 `server.close()` 应答 SIGINT/SIGTERM，并等连接结束 | `bun run start` 在 `vinext start` 前面加一个父观察者（`bin/start-supervised.cjs`），后者本身仍然不应答信号：观察者记下信号、转发给服务器，等清理动作跑完后带子进程的状态退出（`lib/server-shutdown.ts`；[说明](./agents/sessions.md#stopping-the-server-libserver-shutdownts)） |

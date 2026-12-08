@@ -5,8 +5,6 @@ import { createJiti } from "jiti";
 // tryNative: false — under Bun jiti would import the component's .tsx natively, and its
 // `@/hooks/useI18n` would be a second copy of the module: the component and the provider
 // above would read two Context instances (`useI18n must be used inside I18nProvider`).
-// One process and one module registry for the whole suite means an earlier file may
-// already hold a copy loaded the other way. See docs/agents/tests.md.
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
