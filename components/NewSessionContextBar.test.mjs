@@ -98,7 +98,7 @@ test("the header: the brand and its versions line, then the bar right above the 
   // The composer's side padding and width; the logo, then "Pi Web" over its
   // versions line; then the bar, the header's last child, so the composer
   // follows it. Nothing on the right: no versions block, no float.
-  const shape = hero.match(/^\{isEmptyNew && \(\s*<div className="new-session-hero" style=\{\{ paddingLeft: 16, paddingRight: isMobile \? 16 : 52 \}\}>\s*<div className="new-session-hero-inner" style=\{\{ maxWidth: "var\(--chat-content-max-width, 820px\)" \}\}>\s*<div className="new-session-brand">\s*<Image src="\/icons\/apple-touch-icon\.png" width=\{40\} height=\{40\} alt="" priority className="new-session-logo" \/>\s*<div className="new-session-brand-text">\s*<span className="new-session-brand-name">Pi Web<\/span>\s*<span className="new-session-meta">([\s\S]*?)<\/span>\s*<\/div>\s*<\/div>\s*\{newSessionContextBar\}\s*<\/div>\s*<\/div>\s*\)\}\s*$/);
+  const shape = hero.match(/^\{isEmptyNew && \(\s*<div className="new-session-hero" style=\{\{ paddingLeft: 16, paddingRight: isMobile \? 16 : 52 \}\}>\s*<div className="new-session-hero-inner" style=\{\{ maxWidth: "var\(--chat-content-max-width, 820px\)" \}\}>\s*<div className="new-session-brand">\s*<Image src="\/icons\/icon-192\.png" width=\{40\} height=\{40\} alt="" priority className="new-session-logo" \/>\s*<div className="new-session-brand-text">\s*<span className="new-session-brand-name">Pi Web<\/span>\s*<span className="new-session-meta">([\s\S]*?)<\/span>\s*<\/div>\s*<\/div>\s*\{newSessionContextBar\}\s*<\/div>\s*<\/div>\s*\)\}\s*$/);
   assert.ok(shape, hero);
   // The versions line: the version in use, the update link when there is
   // one (→ v<latest> ↗), then pi's.

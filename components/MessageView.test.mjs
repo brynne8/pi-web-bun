@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
 import { createJiti } from "jiti";
 
 // tryNative: false — under Bun jiti would import MessageView.tsx natively, and
@@ -25,6 +26,7 @@ const {
   MessageView,
   PatchDiffFiles,
   ThinkingBlock,
+  customMessagePreview,
   formatToolDuration,
   getCustomMessagePreview,
   getModelDisplayName,
@@ -852,6 +854,30 @@ test("a part of a turn shows no failure notice, because the turn shows it once",
     renderToStaticMarkup(React.createElement(I18nProvider, null,
       React.createElement(AssistantNotice, { message: { ...message, stopReason: "stop" } }))),
     "");
+});
+
+test("the Compact context button does not hand its click event to the compaction", () => {
+  // onClick={onCompact} passed the React click event as the compaction's
+  // instructions. The event is not JSON-serializable, so the POST failed with
+  // "Converting circular structure to JSON" and nothing was compacted.
+  const source = ts.createSourceFile("MessageView.tsx", readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const buttons = [];
+  (function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === "button"
+      && node.getText(source).includes("chat.compactContext")) {
+      buttons.push(node);
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  assert.equal(buttons.length, 1, "the truncation notice keeps one Compact context button");
+  const onClick = buttons[0].openingElement.attributes.properties
+    .filter(ts.isJsxAttribute)
+    .find((attribute) => attribute.name.getText(source) === "onClick");
+  assert.ok(
+    onClick?.initializer && ts.isJsxExpression(onClick.initializer)
+      && onClick.initializer.expression && ts.isArrowFunction(onClick.initializer.expression),
+    "the Compact context button must call the compaction without its click event",
+  );
 });
 
 test("renders partial assistant content before the provider error", () => {
@@ -1982,4 +2008,29 @@ test("a card reporting an outcome is up without being opened, and only the reade
   // The same tool without the registration is an ordinary card: folded until opened.
   clearExpandedToolCalls();
   assert.ok(!frame(renderCard(false)), "a card that reports no outcome waits to be opened");
+});
+
+test("a collapsed custom message's preview never ends in half an emoji", () => {
+  // 299 letters, then an emoji whose two UTF-16 halves straddle the 300th place.
+  const preview = customMessagePreview(`${"a".repeat(299)}\u{1F680} and more`);
+  assert.equal(preview, "a".repeat(299));
+  assert.equal(preview.isWellFormed(), true);
+  assert.equal(customMessagePreview(`${"a".repeat(298)}\u{1F680} and more`), `${"a".repeat(298)}\u{1F680}`);
+});
+
+test("an apply_patch header's file list never ends in half an emoji", () => {
+  // The joined paths are cut at 120 units: 119 letters, then an emoji across the cut.
+  const html = renderMessage({
+    role: "assistant",
+    provider: "openai",
+    model: "gpt-test",
+    content: [{
+      type: "toolCall",
+      toolCallId: "call-patch-emoji",
+      toolName: "apply_patch",
+      input: { input: `*** Begin Patch\n*** Add File: ${"a".repeat(119)}\u{1F680}.md\n+x\n*** End Patch` },
+    }],
+  });
+  assert.match(html, new RegExp(`${"a".repeat(119)}<`));
+  assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });

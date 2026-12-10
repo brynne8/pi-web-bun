@@ -2,9 +2,10 @@ import { enLocale } from "./messages/en.ts";
 import { zhCNLocale } from "./messages/zh-CN.ts";
 import { zhTWLocale } from "./messages/zh-TW.ts";
 import { koLocale } from "./messages/ko.ts";
+import { ruLocale } from "./messages/ru.ts";
 import type { Locale, LocalePlugin } from "./types.ts";
 
-const localePlugins: LocalePlugin[] = [enLocale, zhCNLocale, zhTWLocale, koLocale];
+const localePlugins: LocalePlugin[] = [enLocale, zhCNLocale, zhTWLocale, koLocale, ruLocale];
 
 /**
  * 根据标识获取已注册的语言包。
@@ -38,6 +39,7 @@ export function resolveBrowserLocale(languages: readonly string[]): Locale {
       || normalized === "zh-hant" || normalized.startsWith("zh-hant-")) return "zh-TW";
     if (normalized.startsWith("zh-")) return "zh-CN";
     if (normalized === "ko" || normalized.startsWith("ko-")) return "ko";
+    if (normalized === "ru" || normalized.startsWith("ru-")) return "ru";
   }
   return "en";
 }

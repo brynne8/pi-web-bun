@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
-import { SESSION, json, withAgentSession } from "./__fixtures__/agent-session-harness.mjs";
+import { SESSION, json, settle, withAgentSession } from "./__fixtures__/agent-session-harness.mjs";
 
 // A models read that fails stays visible through bounded retries (2 s, 5 s, 10 s) and
 // clears when one succeeds; a folder that no longer exists is reported as that.
@@ -201,4 +201,60 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
     assert.equal(load, 2, "the reload answered a catalog without the pick");
     assert.deepEqual(env.hook.result.newSessionModel, { provider: "custom", modelId: "fast" });
   });
+});
+
+test("a fresh composer shows the level pi starts the model on, and a session started behind it runs the picked one (#1986)", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // models.json maps medium to null for `qwen`: pi starts it on the next level up.
+    const levels = {
+      "local:plain": ["off", "minimal", "low", "medium", "high"],
+      "local:qwen": ["off", "low", "high", "xhigh"],
+    };
+    await withAgentSession({
+      session: null,
+      newSessionCwd: "/project",
+      modelPayload: {
+        models: { "local:plain": "Plain", "local:qwen": "Qwen" },
+        modelList: [{ provider: "local", id: "plain", name: "Plain" }, { provider: "local", id: "qwen", name: "Qwen" }],
+        defaultModel: { provider: "local", modelId: "qwen" },
+        defaultThinkingLevel: "medium",
+        thinkingLevels: levels,
+        thinkingLevelPins: { "local/qwen": "xhigh" },
+      },
+    }, async (env) => {
+      // The composer shows the level pi will run, not one models.json maps away.
+      assert.equal(env.hook.result.thinkingLevel, "xhigh", "the pinned level of the default model");
+
+      // A switch made after a start already happened reaches that session: pi's set_model
+      // takes the model's own level, so the one the composer shows is sent after it.
+      void env.hook.result.handleSend("hello");
+      await settle();
+      env.requests.length = 0;
+      await env.hook.result.handleModelChange("local", "plain");
+      await settle();
+      assert.deepEqual(env.requests
+        .filter((entry) => entry.method === "POST" && entry.body?.type?.startsWith("set_"))
+        .map((entry) => entry.body.type), ["set_model"]);
+
+      env.requests.length = 0;
+      await env.hook.result.handleModelChange("local", "qwen");
+      await settle();
+      assert.deepEqual(env.requests
+        .filter((entry) => entry.method === "POST" && entry.body?.type?.startsWith("set_"))
+        .map((entry) => entry.body.type === "set_model" ? "set_model" : `set_thinking_level ${entry.body.level}`),
+      ["set_model", "set_thinking_level xhigh"]);
+
+      // Back to automatic sends the automatic level the composer shows, since the session
+      // still runs the earlier pick.
+      env.requests.length = 0;
+      await env.hook.result.handleThinkingLevelChange("auto");
+      await settle();
+      assert.deepEqual(env.requests
+        .filter((entry) => entry.method === "POST" && entry.body?.type === "set_thinking_level")
+        .map((entry) => entry.body.level), ["xhigh"]);
+    });
+  } finally {
+    mock.timers.reset();
+  }
 });

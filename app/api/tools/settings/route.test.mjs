@@ -23,6 +23,7 @@ const jiti = createJiti(import.meta.url, {
   moduleCache: false,
 });
 const { allowFileRoot } = await jiti.import("@/lib/file-access.ts");
+const { CODEMODE_INLINE_BUDGET_DEFAULT } = await jiti.import("@/lib/codemode-settings.ts");
 const { GET, PUT } = await jiti.import("./route.ts");
 allowFileRoot(cwd);
 
@@ -64,7 +65,7 @@ test("reports the Code mode settings, with nothing configured read as Always on,
       // application's default, not a setting every install has to write.
       preference: "always",
       mode: { settingsPath, value: "on" },
-      inlineBudget: { settingsPath, default: 3000, max: 1_000_000 },
+      inlineBudget: { settingsPath, default: CODEMODE_INLINE_BUDGET_DEFAULT, max: 1_000_000 },
     },
   });
 });
@@ -87,14 +88,14 @@ test("saves the Code mode inline budget, and null gives sessions pi's default ag
   await writeFile(settingsPath, JSON.stringify({ defaultModel: "m", codemode: { mode: "on" } }));
   const saved = await put({ codemodeInlineBudget: 1000 });
   assert.equal(saved.status, 200);
-  assert.deepEqual((await saved.json()).codemode.inlineBudget, { settingsPath, value: 1000, default: 3000, max: 1_000_000 });
+  assert.deepEqual((await saved.json()).codemode.inlineBudget, { settingsPath, value: 1000, default: CODEMODE_INLINE_BUDGET_DEFAULT, max: 1_000_000 });
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { defaultModel: "m", codemode: { mode: "on", inlineBudget: 1000 } });
 
   const zero = await put({ codemodeInlineBudget: 0 });
   assert.equal((await zero.json()).codemode.inlineBudget.value, 0);
 
   const reset = await put({ codemodeInlineBudget: null });
-  assert.deepEqual((await reset.json()).codemode.inlineBudget, { settingsPath, default: 3000, max: 1_000_000 });
+  assert.deepEqual((await reset.json()).codemode.inlineBudget, { settingsPath, default: CODEMODE_INLINE_BUDGET_DEFAULT, max: 1_000_000 });
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { defaultModel: "m", codemode: { mode: "on" } });
 
   // A codemode that is not an object is refused, not replaced.

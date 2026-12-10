@@ -45,6 +45,7 @@ app/api/home/route.ts                                               GET user hom
 app/api/open-in-explorer/route.ts                                   GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
 app/api/files/[...path]/route.ts                                    GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete|write
 app/api/file-index/route.ts                                         GET file list for @-mentions
+app/api/file-index/browse/route.ts                                  GET a folder's entries at a typed @ path
 app/api/git/status/route.ts                                         GET changed files for a cwd
 app/api/git/diff/route.ts                                           GET diff of one changed file
 app/api/git/revert/route.ts                                         POST { cwd, path } revert one changed file, or every changed file under a folder (index + working tree)
@@ -124,7 +125,8 @@ lib/browser-flag.ts                     client-safe: one per-browser boolean in 
 lib/agent-strip-lock.ts                 client-safe: keeps the Agents strip on the main agent too, per browser
 lib/append-system-prompt.ts             the APPEND_SYSTEM.md a session's loader discovers (project when trusted, else global), so a subagent appends the file its parent session reads
 lib/startup-issues.ts                   client-safe: what pi's TUI prints as a session starts (extension load errors and conflicts, warnings, session_start errors), as notices; the page shows each id once
-lib/rpc-manager.ts                      AgentSessionWrapper, registry, startRpcSession
+lib/rpc-manager.ts                      the registry of live wrappers, startRpcSession and the routes' session queries
+lib/agent-session-wrapper.ts            one live session: its commands, extension UI, subagents, events
 lib/web-plugins.ts                      per-session web card registrations, tool roots and type stripping
 lib/web-card-shell.ts                   the sandboxed card frame's shell and bridge messages
 lib/retry-http2-stream-drops.ts         temporary wrap over AgentSession._isRetryableError, so a relay's dropped HTTP/2 stream retries (the private name is pinned by its test)

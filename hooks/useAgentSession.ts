@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useReducer } from "react";
 import { arrivingNotifications, RAIL_NOTIFICATION_EVENT_TYPE, type RailNotification, type RailNotificationEvent } from "@/lib/background-notifications";
 import { stripAnsi } from "@/lib/ansi";
+import { clampThinkingLevel } from "@/lib/thinking-levels";
 import type {
   AgentMessage,
   BlockingExtensionUiRequest,
@@ -135,6 +136,8 @@ type AgentStateResponse = {
   autoCompactionEnabled?: boolean;
   extensionStatuses?: ExtensionStatusItem[];
   extensionWidgets?: ExtensionWidgetItem[];
+  extensionFooter?: string[] | null;
+  extensionHeader?: string[] | null;
   queuedMessages?: { steering?: string[]; followUp?: string[] } | null;
 };
 
@@ -560,7 +563,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
   const [toolPreset, setToolPreset] = useState<ToolPreset>(CONFIGURED_TOOL_PRESET);
   const [newSessionThinkingLevel, setNewSessionThinkingLevel] = useState<ConcreteThinkingLevel | null>(() => initialChoices?.thinkingLevel ?? null);
-  const [newSessionDefaultThinkingLevel, setNewSessionDefaultThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
+  const [newSessionDefaultThinkingLevel, setNewSessionDefaultThinkingLevelState] = useState<ConcreteThinkingLevel | null>(null);
+  // The same, for a switch back to automatic to send once a pending start has answered.
+  const newSessionDefaultThinkingLevelRef = useRef<ConcreteThinkingLevel | null>(null);
+  const setNewSessionDefaultThinkingLevel = useCallback((level: ConcreteThinkingLevel | null) => {
+    newSessionDefaultThinkingLevelRef.current = level;
+    setNewSessionDefaultThinkingLevelState(level);
+  }, []);
   const [savedDefaultThinkingLevel, setSavedDefaultThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
   const [currentThinkingOverride, setCurrentThinkingOverride] = useState<ConcreteThinkingLevel | null>(null);
   const [liveThinkingLevel, setLiveThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
@@ -599,6 +608,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [webCardsRevision, setWebCardsRevision] = useState(0);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
+  const [extensionFooter, setExtensionFooter] = useState<string[] | null>(null);
+  const [extensionHeader, setExtensionHeader] = useState<string[] | null>(null);
+  /** What a state read or a page event says the extensions' displays are now. */
+  const applyExtensionDisplays = useCallback((state: {
+    extensionStatuses?: ExtensionStatusItem[];
+    extensionWidgets?: ExtensionWidgetItem[];
+    extensionFooter?: string[] | null;
+    extensionHeader?: string[] | null;
+  }) => {
+    if (state.extensionStatuses !== undefined) setExtensionStatuses(state.extensionStatuses ?? []);
+    if (state.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
+    if (state.extensionFooter !== undefined) setExtensionFooter(state.extensionFooter);
+    if (state.extensionHeader !== undefined) setExtensionHeader(state.extensionHeader);
+  }, []);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
 
   const eventConnectionRef = useRef<AgentEventConnection | null>(null);
@@ -857,9 +880,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       : null,
   );
   const currentThinkingLevel = currentThinkingOverride ?? liveThinkingLevel ?? contextThinkingLevel;
+  // A level the session has yet to start with shows as pi will run it on the shown model: a
+  // level the model does not offer (a `null` in its thinkingLevelMap) moves to the nearest one
+  // it does (#1986). A live session's level is already pi's.
+  const displayModelLevels = displayModel
+    ? modelThinkingLevels[`${displayModel.provider}:${displayModel.modelId}`]
+    : undefined;
+  const startingThinkingLevel = (level: ConcreteThinkingLevel | null) =>
+    level && displayModelLevels ? clampThinkingLevel(level, displayModelLevels) : level;
   const displayThinkingLevel = isNew
-    ? (newSessionThinkingLevel ?? newSessionDefaultThinkingLevel)
-    : currentThinkingLevel ?? (data?.context.messages.length === 0 ? newSessionDefaultThinkingLevel : null);
+    ? startingThinkingLevel(newSessionThinkingLevel ?? newSessionDefaultThinkingLevel)
+    : currentThinkingLevel ?? (data?.context.messages.length === 0 ? startingThinkingLevel(newSessionDefaultThinkingLevel) : null);
   const composerDraftKey = session?.id ?? newSessionDraftKey ?? undefined;
 
   const syncLiveModel = useCallback((state?: AgentStateResponse) => {
@@ -1262,7 +1293,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setNewSessionDefaultThinkingLevel(asConcreteThinkingLevel(state.thinkingLevel));
       }
     }
-  }, []);
+  }, [setNewSessionDefaultThinkingLevel]);
 
   const ensureNewSession = useCallback(async () => {
     if (sessionIdRef.current) return sessionIdRef.current;
@@ -2508,6 +2539,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "editor_paste":
         if (typeof event.text === "string") opts.chatInputRef?.current?.pasteText(stripAnsi(event.text));
         break;
+      case "extension_footer":
+        applyExtensionDisplays({ extensionFooter: event.lines });
+        break;
+      case "extension_header":
+        applyExtensionDisplays({ extensionHeader: event.lines });
+        break;
       case "extension_ui_request":
         handleExtensionUiRequest(event as ExtensionUiRequest);
         break;
@@ -2515,7 +2552,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [addNotice, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2940,16 +2977,32 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       newSessionModelOverrideRef.current = selectedModel;
       setNewSessionModel(selectedModel);
       setPendingModel(selectedModel);
-      if (thinkingLevelOverrideRef.current === null) {
-        const pinned = thinkingLevelPinsRef.current[`${provider}/${modelId}`];
-        setNewSessionDefaultThinkingLevel(
-          asConcreteThinkingLevel(pinned) ?? defaultThinkingLevelRef.current,
-        );
-      }
+      // The new model's automatic level, which a pick hides until it goes back to automatic.
+      setNewSessionDefaultThinkingLevel(
+        asConcreteThinkingLevel(thinkingLevelPinsRef.current[`${provider}/${modelId}`]) ?? defaultThinkingLevelRef.current,
+      );
       const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
       if (!sid) return;
+      // A session already started behind the composer (a `/` menu, the System panel) runs the
+      // level a start with these picks would: pi's set_model takes the new model's own level or
+      // the default instead, while the composer still showed the pick (#1986).
+      const stillShown = () => sessionHookMountedRef.current && sessionIdRef.current === sid
+        && newSessionModelOverrideRef.current === selectedModel;
       try {
         await sendAgentCommand(sid, { type: "set_model", provider, modelId });
+        if (!stillShown()) return;
+        // Read once pi has switched: a level picked meanwhile may have reached it first.
+        const startLevel = thinkingLevelOverrideRef.current
+          ?? asConcreteThinkingLevel(thinkingLevelPinsRef.current[`${provider}/${modelId}`]);
+        if (startLevel) {
+          await sendAgentCommand(sid, { type: "set_thinking_level", level: startLevel });
+        } else {
+          // Without a pick or pin the composer shows the level pi took, as a start's answer does.
+          const res = await fetch(agentStatusUrl(sid)).catch(() => null);
+          const d = res?.ok ? await res.json().catch(() => null) as { state?: { thinkingLevel?: string } } | null : null;
+          const level = asConcreteThinkingLevel(d?.state?.thinkingLevel);
+          if (level && stillShown() && thinkingLevelOverrideRef.current === null) setNewSessionDefaultThinkingLevel(level);
+        }
       } catch (e) {
         console.error("Failed to set model:", e);
       }
@@ -3000,7 +3053,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       modelSwitchPendingRef.current = false;
       setModelSwitching(false);
     }
-  }, [addNotice, currentModelOverride, isNew, loadSession, setNewSessionModel, syncLiveModel]);
+  }, [addNotice, currentModelOverride, isNew, loadSession, setNewSessionDefaultThinkingLevel, setNewSessionModel, syncLiveModel]);
 
   /**
    * Manual compaction (the Compact button and `/compact`). Never awaited by a
@@ -3115,7 +3168,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         );
       }
     }
-  }, [isNew, newSessionCwd, session?.cwd]);
+  }, [isNew, newSessionCwd, session?.cwd, setNewSessionDefaultThinkingLevel]);
 
   // pi's /model "all" scope: names and reasoning levels of models outside
   // `enabledModels` join the maps, so a picked unscoped model shows them too.
@@ -3467,6 +3520,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       thinkingLevelOverrideRef.current = null;
       setNewSessionThinkingLevel(null);
       setCurrentThinkingOverride(null);
+      if (!isNew) return;
+      // A session already started behind the composer still runs the earlier pick: it gets the
+      // automatic level the composer now shows, as a start without a pick would (#1986).
+      const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
+      const automatic = newSessionDefaultThinkingLevelRef.current;
+      if (!sid || !automatic || !sessionHookMountedRef.current || sessionIdRef.current !== sid
+        || thinkingLevelOverrideRef.current !== null) return;
+      await sendAgentCommand(sid, { type: "set_thinking_level", level: automatic })
+        .catch((e) => console.error("Failed to set thinking level:", e));
       return;
     }
     if (isNew) {
@@ -3537,6 +3599,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       clearSlashCommands();
       setExtensionStatuses([]);
       setExtensionWidgets([]);
+      setExtensionFooter(null);
+      setExtensionHeader(null);
       const [state] = await Promise.all([
         sendAgentCommand<AgentStateResponse>(activeSessionId, { type: "get_state" }),
         loadTools(activeSessionId),
@@ -3544,11 +3608,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (sessionHookMountedRef.current && sessionIdRef.current === activeSessionId) {
         setSystemPrompt(state.systemPrompt ?? "");
         syncLiveModel(state);
+        // A tool change that kept the wrapper kept its extensions' displays too, and no event
+        // will repeat them: the cleared ones come back from the state.
+        applyExtensionDisplays(state);
       }
     } catch (e) {
       console.error("Failed to set tools:", e);
     }
-  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
 
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
     const container = scrollContainerRef.current;
@@ -4015,7 +4082,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,

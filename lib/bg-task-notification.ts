@@ -1,3 +1,4 @@
+import { shortenText } from "./text-cut.ts";
 /**
  * The background-bash report, in the one form it takes: a plain-text message
  * the agent reads. Client-safe (no node imports) so the chat view can also
@@ -52,13 +53,13 @@ export function describeBgTaskOutcome(outcome: BgTaskOutcome): string {
 export function buildBgTaskNotification(outcome: BgTaskOutcome, tail: string): string {
   const duration = Math.max(0, Math.round((outcome.finishedAtMs - outcome.startedAtMs) / 100) / 10);
   const status = describeBgTaskOutcome(outcome);
-  const command = outcome.command.length > 500 ? `${outcome.command.slice(0, 500)}…` : outcome.command;
+  const command = outcome.command.length > 500 ? `${shortenText(outcome.command, 500)}` : outcome.command;
   return `${BG_TASK_NOTIFICATION_PREFIX}Background bash task ${status} in ${duration}s.\n${COMMAND_MARKER}${command}${RESULT_MARKER}${bgTaskFetchHint(bgTaskHandle(outcome.logPath))}${TAIL_MARKER}${tail || "(no output)"}\n\`\`\``;
 }
 
 /** What the model reads after the user stops a task; no guard, because a person did this. */
 export function buildBgTaskKilledNote(task: { command: string; logPath: string }): string {
-  const command = task.command.length > 500 ? `${task.command.slice(0, 500)}…` : task.command;
+  const command = task.command.length > 500 ? `${shortenText(task.command, 500)}` : task.command;
   return `The user stopped this background bash task.\nCommand: ${command}${RESULT_MARKER}${bgTaskFetchHint(bgTaskHandle(task.logPath))}\nThe command is no longer running; do not wait for its result.`;
 }
 

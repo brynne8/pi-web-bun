@@ -96,6 +96,7 @@ import { GIT_REVERT_REFUSAL_KEYS, gitRevertAction } from "@/lib/git-revert-rule"
 import { revertGitFileChanges } from "@/lib/git-revert-request";
 import { encodeFilePathForApi } from "@/lib/file-paths";
 import { noteRunningPoll } from "@/lib/page-debug";
+import { useDropReadMarks } from "@/hooks/useDropReadMarks";
 import {
   createServerClock,
   manualMarkTime,
@@ -105,7 +106,6 @@ import {
   serializeUnreadMarks,
   unreadIdsOf,
   UNREAD_SESSIONS_STORAGE_KEY,
-  withoutReadMarks,
 } from "@/lib/unread-markers";
 import { isPageAttended, subscribePageAttention } from "@/lib/user-attention";
 import { useFilesPlacement } from "@/hooks/useFilesPlacement";
@@ -494,8 +494,10 @@ function createTempSessionId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** `title` cut to `max` code points and an ellipsis: an emoji is never cut in half. */
 function shortTitle(title: string, max: number): string {
-  return title.length > max ? `${title.slice(0, max)}…` : title;
+  const points = Array.from(title);
+  return points.length > max ? `${points.slice(0, max).join("")}…` : title;
 }
 
 /**
@@ -831,12 +833,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   } = useSessionUiState();
 
   // Reads shared across browsers (#1559, lib/unread-markers.ts): the rows
-  // show this browser's markers that no read covers, and covered ones go.
+  // show this browser's markers that no read covers, and a new read drops
+  // the ones it covers.
   const readAt = uiState.readAt;
   const unreadSessionIds = useMemo(() => unreadIdsOf(unreadMarks, readAt), [unreadMarks, readAt]);
-  useEffect(() => {
-    setUnreadMarks((prev) => withoutReadMarks(prev, readAt));
-  }, [readAt, unreadMarks]);
+  useDropReadMarks(setUnreadMarks, readAt);
 
   // What the read triggers below read when they fire: an input, a poll's
   // answer, a selection; never a closure from an older render.

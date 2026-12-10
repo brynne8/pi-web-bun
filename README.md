@@ -34,7 +34,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 - **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
 - **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
 - **Code mode on, and a Tools page**: Code mode's choice, mode, tool-list budget and sandbox live under Settings › Tools, beside the names of the tools the open session offers.
-- **English, Simplified Chinese, Traditional Chinese, and Korean UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
+- **English, Simplified Chinese, Traditional Chinese, Korean, and Russian UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
 
 ## Bun setup
 
@@ -350,6 +350,7 @@ Settings › General › Network can hold one address instead of an environment:
   ```
 
   `/ask-user-demo` has the agent ask you multiple-choice questions in a card; `/tic-tac-toe` opens a board you play against the agent. A card an extension registers as its result (`outcome: true`) stays outside the folded workings and stays open until you close it yourself. Writing your own: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
+- **pi plugins**: plugins written for the pi CLI work as they are. How to install them, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md).
 - **Integration hooks**: apps that embed Pi Web can replace the session row's context menu, and server-side pi extensions can keep a session from idle shutdown; see [Integration Hooks](./docs/integrations.md).
 
 ## Development
@@ -392,7 +393,7 @@ e2e/             Playwright regression checks on Apple WebKit and their harness
 demo/            Upstream's static browser demo, kept in sync; not published by this fork
 ```
 
-See [AGENTS.md](./AGENTS.md) for the architecture notes, API routes and topic notes.
+See [AGENTS.md](./AGENTS.md) for the development notes and the topic notes in `docs/agents/`.
 
 ## License
 

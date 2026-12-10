@@ -12,7 +12,7 @@ Standard pi package — the mechanism is entirely pi's, and a package behaves id
 - **Model request** — `before_provider_request` / `before_provider_headers` / `after_provider_response` / `provider_stream_event`; `model_select` / `thinking_level_select` veto or rewrite choices.
 - **Tools and messages** — `registerTool`, `registerCommand`, `tool_call` / `tool_result`, `tool_execution_*`, `user_bash`, `input`.
 
-pi-web adds **no hook, event, or field of its own** to the extension API — pi-web-only API is deliberately forbidden so a package behaves the same here as in the CLI (see *Extension compatibility* above). Everything above is pi's; the full event list and the rest of the API are in the SDK's `docs/extensions.md` and `docs/packages.md` under `node_modules/@earendil-works/pi-coding-agent/`, and findable by search.
+pi-web adds **no hook, event, or field of its own** to the extension API — pi-web-only API is deliberately forbidden so a package behaves the same here as in the CLI (see *Extension compatibility* above). Everything above is pi's; the full event list and the rest of the API are in the SDK package's own `docs/` under `node_modules/@earendil-works/pi-coding-agent/`, and findable by search.
 
 Minimal extension — a package is a directory with `package.json` and an `extensions/` dir holding this:
 

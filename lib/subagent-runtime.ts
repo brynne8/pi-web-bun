@@ -40,7 +40,7 @@ import type { SessionEntry, SessionInfo } from "./types.ts";
 import { refusal } from "./errors.ts";
 import { readSessionToolSelection } from "./session-tool-selection.ts";
 import type { DebugParentNotification, DebugSubagentRun } from "./debug-types.ts";
-import { buildSubagentPromptPlan } from "./subagent-prompt.ts";
+import { buildSubagentPromptPlan, serializeParentContext } from "./subagent-prompt.ts";
 import { appendSystemPromptSources } from "./append-system-prompt.ts";
 import { createSubagentSkillsBinding } from "./subagent-skills.ts";
 import { getProjectTrustStatus } from "./project-trust.ts";
@@ -59,8 +59,7 @@ import type { SettledReportHandoff, SettledReportSink } from "./settled-report-n
 import { SETTLED_REPORTS_CUSTOM_TYPE } from "./settled-report.ts";
 import { SubagentQueue } from "./subagent-queue.ts";
 import { isShortSessionId, shortSessionId } from "./session-short-id.ts";
-import { addWorktree, removeWorktree } from "./worktree.ts";
-import { randomUUID } from "node:crypto";
+import { addWorktree, removeWorktree } from "./worktree.ts";import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
@@ -518,10 +517,7 @@ export function parseSubagentModel(runtime: ModelRuntime, value: string | undefi
 }
 
 function parentContextText(parent: HostSession): string {
-  const messages = parent.inner.sessionManager.buildSessionContext().messages;
-  const serialized = JSON.stringify(messages);
-  if (serialized.length <= SUBAGENT_CONTEXT_LIMIT) return serialized;
-  return `${serialized.slice(0, SUBAGENT_CONTEXT_LIMIT)}\n[Parent context truncated]`;
+  return serializeParentContext(parent.inner.sessionManager.buildSessionContext().messages, SUBAGENT_CONTEXT_LIMIT);
 }
 
 /**

@@ -37,6 +37,14 @@ export function translateMessage(
   return interpolateMessage(message, params);
 }
 
+/** Each unit, its length in ms, and the rounded count that moves on to the next unit. */
+const RELATIVE_TIME_UNITS: ReadonlyArray<readonly [Intl.RelativeTimeFormatUnit, number, number]> = [
+  ["second", 1_000, 60],
+  ["minute", 60_000, 60],
+  ["hour", 3_600_000, 24],
+  ["day", 86_400_000, Number.POSITIVE_INFINITY],
+];
+
 /**
  * 按当前语言格式化相对时间。
  * @param date 要格式化的时间
@@ -47,16 +55,12 @@ export function translateMessage(
 export function formatRelativeTime(date: Date | string, locale: Locale, now = new Date()): string {
   const target = date instanceof Date ? date : new Date(date);
   const diffMs = target.getTime() - now.getTime();
-  const absMs = Math.abs(diffMs);
-  const [unit, divisor] = absMs < 60_000
-    ? ["second", 1_000]
-    : absMs < 3_600_000
-      ? ["minute", 60_000]
-      : absMs < 86_400_000
-        ? ["hour", 3_600_000]
-        : ["day", 86_400_000];
+  // The unit follows the rounded value: 59.6 s is "1 minute ago", not "60 seconds ago", and
+  // 23.5 h is "1 day ago", not "24 hours ago".
+  const [unit, divisor] = RELATIVE_TIME_UNITS.find(([, unitMs, limit]) => Math.abs(Math.round(diffMs / unitMs)) < limit)
+    ?? RELATIVE_TIME_UNITS[RELATIVE_TIME_UNITS.length - 1];
   const value = Math.round(diffMs / divisor);
-  return new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(value, unit as Intl.RelativeTimeFormatUnit);
+  return new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(value, unit);
 }
 
 /**
@@ -121,6 +125,7 @@ const SHORT_TIME_UNITS: Record<Locale, { now: string; minute: string; hour: stri
   "zh-CN": { now: "刚刚", minute: "分", hour: "小时", day: "天", week: "周", month: "个月", year: "年" },
   "zh-TW": { now: "剛剛", minute: "分", hour: "小時", day: "天", week: "週", month: "個月", year: "年" },
   ko: { now: "방금", minute: "분", hour: "시간", day: "일", week: "주", month: "개월", year: "년" },
+  ru: { now: "сейчас", minute: "мин", hour: "ч", day: "д", week: "нед", month: "мес", year: "г" },
 };
 
 /**

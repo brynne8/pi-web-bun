@@ -29,7 +29,7 @@ import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInpu
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
-import { ExtensionStatusBar } from "./ExtensionStatusBar";
+import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
@@ -520,7 +520,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -877,10 +877,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef, pendingScrollRestore]);
 
   // A page prepended above the window widens it by that page, so what the
-  // reader was looking at stays mounted and the scroll restore below has the
-  // same content to hold. Appends (a run's own messages) need nothing: the
-  // window always ends at the tail.
-  useEffect(() => {
+  // reader was looking at stays mounted and the layout-effect scroll restore
+  // below has the same content to hold. Appends (a run's own messages) need
+  // nothing: the window always ends at the tail. A layout effect: passive, the
+  // restore below would run against the un-widened height, and the browser
+  // would paint the grown window before it caught up.
+  useLayoutEffect(() => {
     const head = `${messageKeys[0] ?? ""}|${entryIds[0] ?? ""}`;
     const previous = historyHeadRef.current;
     const previousLength = previousLengthRef.current;
@@ -896,14 +898,31 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [entryIds, messageKeys, messages.length]);
 
   // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump.
-  useEffect(() => {
+  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // scroll after the page has been painted is the jump itself.
+  useLayoutEffect(() => {
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -1016,6 +1035,37 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
+  // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
+  // stable), so its column centres in a box that much narrower than the
+  // composer's. Its width depends on the browser (Chromium's styled 10px, 6px
+  // on a coarse pointer, Firefox's native one, which zoom resizes, none for an
+  // overlay scrollbar), so it is measured into --chat-scrollbar for the
+  // composer and the scroll-to-bottom button to centre on the same box (#1991).
+  // The container has no side padding or border: its border box less its
+  // content box is the gutter, fractional where zoom makes it so.
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
+  const transcriptShown = !loading && !error && !isEmptyNew;
+  useLayoutEffect(() => {
+    const root = chatRootRef.current;
+    const container = scrollContainerRef.current;
+    if (!transcriptShown || !root || !container || typeof ResizeObserver === "undefined") return;
+    let width: string | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const border = entry?.borderBoxSize?.[0]?.inlineSize;
+      const content = entry?.contentBoxSize?.[0]?.inlineSize;
+      // A hidden tab has no box to measure; keep the last width.
+      if (!border || content === undefined) return;
+      const next = `${Math.max(0, border - content)}px`;
+      if (next === width) return;
+      width = next;
+      root.style.setProperty("--chat-scrollbar", next);
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--chat-scrollbar");
+    };
+  }, [scrollContainerRef, transcriptShown]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const webCardSessionId = session?.id;
   const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
@@ -1640,6 +1690,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   return (
     <WebCardContext.Provider value={webCardContext}>
     <div
+      ref={chatRootRef}
       className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       onDragEnter={handleDragEnter}
@@ -1726,6 +1777,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         >
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={attachTranscript} className="transcript-rows" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+            {/* An extension's header stands where pi's does: above the session's first message. */}
+            {!hasEarlierMessages && <ExtensionHeader lines={extensionHeader} />}
             {transcript}
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} />
@@ -1779,16 +1832,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {isMobile || pendingScrollRestore ? null : (
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-            turnAnchors={turnAnchors}
-          />
+        {/* The minimap's room is kept while it hides (a transcript that does
+            not scroll yet, a scroll restore): the column stays put when it
+            shows, and the composer's 52px keeps matching it (#1991). */}
+        {isMobile ? null : (
+          <div style={{ display: "flex", width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }}>
+            {pendingScrollRestore ? null : (
+              <ChatMinimap
+                messages={messages}
+                getStreamingMessage={getStreamingMessage}
+                scrollContainer={scrollContainerRef}
+                messageRefs={messageRefs}
+                onRevealHistory={revealHistoryForMinimap}
+                turnsBefore={earlierTurnCount}
+                turnAnchors={turnAnchors}
+              />
+            )}
+          </div>
         )}
         </>}
       </div>
@@ -1808,7 +1868,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+              // Centred over the transcript's column: the minimap and the scrollbar's gutter stay out.
+              right: `calc(${isMobile ? 0 : CHAT_MINIMAP_WIDTH}px + var(--chat-scrollbar, 0px))`,
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,
@@ -1838,7 +1899,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           <div className="new-session-hero" style={{ paddingLeft: 16, paddingRight: isMobile ? 16 : 52 }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
               <div className="new-session-brand">
-                <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />
+                <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
                 <div className="new-session-brand-text">
                   <span className="new-session-brand-name">Pi Web</span>
                   <span className="new-session-meta">
@@ -1857,6 +1918,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         <ExtensionStatusBar
           statuses={extensionStatuses}
           widgets={extensionWidgets}
+          footer={extensionFooter}
           onCommand={handleSend}
           commandsDisabled={sessionBusy}
         />

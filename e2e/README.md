@@ -104,8 +104,8 @@ Coverage:
   unavailable directory shows the validation error instead of another session.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
-  filter focused and the list in the visible viewport. Native phone keyboards
-  still need real-device verification.
+  filter focused and the list in the visible viewport, sideways pan included.
+  Native phone keyboards and iOS auto-zoom still need real-device verification.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts
@@ -115,6 +115,8 @@ Coverage:
 - `/compact` leaves the composer focused and accepts the next draft while its
   POST is pending, on desktop and phone widths. The compaction response is mocked;
   no model is called (`composer-focus.mjs`).
+- Text typed at full speed reaches the composer with no character lost
+  (`composer-focus.mjs`).
 - A local extension checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`

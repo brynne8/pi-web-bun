@@ -30,7 +30,9 @@ export interface SharedProse {
  */
 const IGNORE = /docs-lint:\s*ignore/;
 
-const CITATION = /(?<![\w/.\\-])(?:lib|components|hooks|bin|app)\/[\w./*[\]-]+/g;
+const CITATION = /(?:lib|components|hooks|bin|app)\/[\w./*[\]-]+/g;
+/** A citation opens at a word's start: `ourlib/x.ts` and `../lib/x.ts` name no path of ours. */
+const CITATION_BOUNDARY = /[\w/.\\-]/;
 
 /** The citation's own text, without the sentence's punctuation behind it. */
 function trimCitation(raw: string): string {
@@ -42,7 +44,13 @@ function trimCitation(raw: string): string {
 /** Every documented path on a line, punctuation trimmed and duplicates of one line dropped. */
 export function codePathsIn(text: string): string[] {
   const out = new Set<string>();
-  for (const match of text.matchAll(CITATION)) out.add(trimCitation(match[0]));
+  for (const match of text.matchAll(CITATION)) {
+    // A lookbehind is refused in this tree (Safari < 16.4 cannot parse it), so the
+    // character before the match decides here.
+    const before = match.index > 0 ? text[match.index - 1]! : "";
+    if (before && CITATION_BOUNDARY.test(before)) continue;
+    out.add(trimCitation(match[0]));
+  }
   return [...out];
 }
 

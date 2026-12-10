@@ -46,12 +46,11 @@ export interface MarkdownBlockSplit {
  * and is not a list item: never inside a code fence or a `$$` math block,
  * never inside a loose list or an indented continuation. Raw HTML may wrap
  * blank lines (`<details>`, an inline `<b>` left open), so nothing after the
- * first line with a tag outside inline code is split, nor is a document
- * opening with front matter. A definition line outside a fence (`[guide]: …`,
- * `[^1]: …`) keeps the whole message one block, since its references may sit
- * in any other block. A rare miss only makes a block larger
- * or, at worst, renders one transiently apart while streaming: the finished
- * message is rendered whole.
+ * first line with a tag outside inline code is split. A definition line
+ * outside a fence (`[guide]: …`, `[^1]: …`) keeps the whole message one block,
+ * since its references may sit in any other block. A rare miss only makes a
+ * block larger or, at worst, renders one transiently apart while streaming:
+ * the finished message is rendered whole.
  */
 export function splitMarkdownBlocks(markdown: string): string[] {
   return splitMarkdownBlocksIncremental(markdown, null).blocks;
@@ -101,10 +100,6 @@ export function splitMarkdownBlocksIncremental(
   let inMath = resume.state.inMath;
   let rawHtml = resume.state.rawHtml;
   let afterBlank = resume.state.afterBlank;
-  // Front matter opens a document that is never cut; a growing one keeps the
-  // state the first pass left behind. The first line only counts once it is
-  // complete: a line that starts as `---` and keeps growing is not front matter.
-  if (resume.lineCount === 0 && lines.length > 1 && /^---[ \t]*\r?$/.test(lines[0])) rawHtml = true;
   const last = lines.length - 1;
   let checkpoint: BlockSplitCheckpoint = {
     source: markdown,

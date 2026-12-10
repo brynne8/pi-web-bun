@@ -1,3 +1,4 @@
+import { sliceText } from "./text-cut.ts";
 /**
  * One table over every kind of background work a session started: the tool's name, its row shape,
  * and the answer `list_bg_runs` prints.
@@ -54,10 +55,7 @@ const BG_RUN_FILTERS = ["recent", "active", "unfinished", "completed", "all"] as
 /** A row's description: one line, whitespace collapsed, capped short of a split code point. */
 export function bgRunField(value: string, max = BG_RUN_DESCRIPTION_MAX): string {
   const flat = value.replace(/[\t\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  const last = flat.charCodeAt(max - 1);
-  const cut = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
-  return `${flat.slice(0, cut)}…`;
+  return flat.length <= max ? flat : `${sliceText(flat, 0, max)}…`;
 }
 
 /** A subagent's description: which profile ran it, then what it was asked to do. */

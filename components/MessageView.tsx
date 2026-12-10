@@ -19,6 +19,7 @@ import { stripAnsi } from "@/lib/ansi";
 import { collapseTerminalOverwrites } from "@/lib/ansi-overwrite";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock } from "@/lib/message-display";
 import { recordedMs } from "@/lib/turn-duration";
+import { sliceText } from "@/lib/text-cut";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { blockRenderKey } from "@/lib/message-keys";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
@@ -308,6 +309,59 @@ export function formatTime(ts?: number): string | null {
   return `${date} ${time}`;
 }
 
+const MESSAGE_ACTION_STYLE: React.CSSProperties = {
+  display: "flex", alignItems: "center", gap: 4,
+  padding: "3px 8px", height: 22,
+  background: "none", border: "none",
+  borderRadius: 5,
+  color: "var(--text-dim)",
+  cursor: "pointer",
+  fontSize: 11, fontWeight: 400,
+  whiteSpace: "nowrap",
+};
+
+/** A message's Copy action, the same on user, assistant and extension messages. */
+function MessageCopyButton({ text, visible = true }: { text: string; visible?: boolean }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    // A refused copy is silent: no "Copied", and the rejection is handled
+    // so it never surfaces as an unhandled one (lib/clipboard.ts).
+    copyText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title={t("i18n.copyMessage")}
+      style={{
+        ...MESSAGE_ACTION_STYLE,
+        color: copied ? "var(--accent)" : "var(--text-dim)",
+        opacity: visible ? 1 : 0,
+        pointerEvents: visible ? "auto" : "none",
+        transition: "opacity 0.12s",
+      }}
+      onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
+      onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
+    >
+      {copied ? (
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      ) : (
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      )}
+      <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
+    </button>
+  );
+}
+
 export function replaceUserMessageText(message: UserMessage, text: string): UserMessage {
   if (typeof message.content === "string") return { ...message, content: text };
 
@@ -402,7 +456,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 }) {
   const { t } = useI18n();
   const [hovered, setHovered] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   // Session files can hold `\r\n` or lone `\r` line endings (#680). Chrome renders
   // a lone `\r` as a space even in the pre-wrap raw-text view.
@@ -459,15 +512,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const canEdit = !!entryId && !!onEditContent;
   const canCancelEdit = !!isEditing && !!onCancelEdit;
 
-  const copyContent = () => {
-    // A refused copy is silent: no "Copied", and the rejection is handled
-    // so it never surfaces as an unhandled one (lib/clipboard.ts).
-    copyText(copyTarget).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }, () => {});
-  };
-
   return (
     <div
       style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end" }}
@@ -516,41 +560,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
           display: "flex", alignItems: "center", justifyContent: "flex-end",
           gap: 6, marginTop: 3,
         }}>
-          <div style={{
-            display: "flex", gap: 3,
-            opacity: hovered ? 1 : 0,
-            pointerEvents: hovered ? "auto" : "none",
-            transition: "opacity 0.12s",
-          }}>
-            <button
-              onClick={copyContent}
-               title={t("i18n.copyMessage")}
-              style={{
-                display: "flex", alignItems: "center", gap: 4,
-                padding: "3px 8px", height: 22,
-                background: "none", border: "none",
-                borderRadius: 5,
-                color: copied ? "var(--accent)" : "var(--text-dim)",
-                cursor: "pointer",
-                fontSize: 11, fontWeight: 400,
-                whiteSpace: "nowrap",
-              }}
-              onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
-              onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
-            >
-              {copied ? (
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              ) : (
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
-              )}
-               <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
-            </button>
-          </div>
+          <MessageCopyButton text={copyTarget} visible={hovered} />
           {(canFork || canEdit || canCancelEdit) && (
             <div style={{
               display: "flex", gap: 3,
@@ -685,7 +695,7 @@ export function AssistantNotice({ message, isStreaming, onCompact, isCompacting,
           {unansweredTruncation && onCompact && (
             <button
               type="button"
-              onClick={onCompact}
+              onClick={() => onCompact()}
               disabled={isCompacting}
               style={{
                 display: "block",
@@ -811,7 +821,6 @@ function AssistantMessageView({
   const aborted = isAssistantAborted(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
   const [hovered, setHovered] = useState(false);
-  const [copied, setCopied] = useState(false);
   const streamStartRef = useRef<StreamRateStart | null>(null);
   const rateKey = streamRateKey(message);
   const streamRateKeyRef = useRef(rateKey);
@@ -882,15 +891,6 @@ function AssistantMessageView({
   // A stop leads the line it ended on: "Stopped · ↑1.2k ↓567". A turn's mark is
   // TurnFooter's, once at its end; this row is a message rendered on its own.
   if (aborted) stats.unshift({ text: t("chat.operationAborted") }, ...(stats.length > 0 ? [{ text: "·" }] : []));
-
-  const copyContent = () => {
-    // A refused copy is silent: no "Copied", and the rejection is handled
-    // so it never surfaces as an unhandled one (lib/clipboard.ts).
-    copyText(textContent).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }, () => {});
-  };
 
   useEffect(() => {
     if (!isStreaming) {
@@ -995,36 +995,7 @@ function AssistantMessageView({
           </div>
         )}
         {textContent && showsTurnFooter && !isStreaming && (
-          <button
-            onClick={copyContent}
-             title={t("i18n.copyMessage")}
-            style={{
-              display: "flex", alignItems: "center", gap: 4,
-              padding: "3px 8px", height: 22,
-              background: "none", border: "none",
-              borderRadius: 5,
-              color: copied ? "var(--accent)" : "var(--text-dim)",
-              cursor: "pointer",
-              fontSize: 11, fontWeight: 400,
-              whiteSpace: "nowrap",
-              opacity: hovered ? 1 : 0,
-              pointerEvents: hovered ? "auto" : "none",
-            }}
-            onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
-            onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
-          >
-            {copied ? (
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            ) : (
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-            )}
-             <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
-          </button>
+          <MessageCopyButton text={stripAnsi(textContent)} visible={hovered} />
         )}
         {time && !isStreaming && (
           <span style={{ fontSize: 10, color: "var(--text-dim)", marginLeft: "auto", whiteSpace: "nowrap" }}>{time}</span>
@@ -1967,7 +1938,7 @@ function getApplyPatchFiles(block: ToolCallContent, result?: ToolResultMessage):
 function summarizeApplyPatchInput(block: ToolCallContent): string | null {
   const paths = extractApplyPatchPaths(getApplyPatchInputText(block.input, block.rawInput));
   if (paths.length === 0) return null;
-  return paths.join(", ").slice(0, 120);
+  return sliceText(paths.join(", "), 0, 120);
 }
 
 function getResultDiff(result: ToolResultMessage): ResultDiff | null {
@@ -2289,12 +2260,17 @@ function CompactionFileList({ title, files }: { title: string; files: string[] }
   );
 }
 
+/** A collapsed custom message's one-line preview: its first 300 units, never half an emoji. */
+export function customMessagePreview(text: string): string {
+  return sliceText(text, 0, 300).replace(/\s+/g, " ").trim();
+}
+
 function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessage; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
   const { t } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const text = getMessageText(message.content);
   const images = getMessageImages(message.content);
   const hasDetails = message.details !== undefined;
@@ -2316,15 +2292,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
         .filter((block): block is TextContent => block.type === "text")
         .map((block) => block.text);
   const time = formatTime(message.timestamp);
-
-  const copyContent = () => {
-    // A refused copy is silent: no "Copied", and the rejection is handled
-    // so it never surfaces as an unhandled one (lib/clipboard.ts).
-    copyText(text || detailsText).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }, () => {});
-  };
+  const copyTarget = text || detailsText;
 
   // One card per report: the report's own custom type picks the body, its own `details` rides
   // along, and the header, the collapse and the copy are the ones that card always had. The
@@ -2355,7 +2323,11 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
   if (isSettledReportBatch && batchBlocks.length === 0) return null;
 
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div
+      style={{ marginBottom: 16 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       <div
         style={{
           border: "1px solid var(--border)",
@@ -2404,8 +2376,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
                 {getCustomMessagePreview(text)}
               </span>
             )}
-            {time && <span style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: 10, flexShrink: 0 }}>{time}</span>}
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: contentExpanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginLeft: "auto", transform: contentExpanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
               <polyline points="2 3.5 5 6.5 8 3.5" />
             </svg>
           </button>
@@ -2442,49 +2413,6 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
                 : <span style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("i18n.noMessage")}</span>}
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "4px 9px",
-                borderTop: "1px solid var(--border)",
-                background: "var(--bg-subtle)",
-              }}
-            >
-              {text || detailsText ? (
-                <button
-                  onClick={copyContent}
-                  style={{
-                    padding: "3px 7px",
-                    border: "none",
-                    background: "none",
-                    color: copied ? "var(--accent)" : "var(--text-dim)",
-                    cursor: "pointer",
-                    fontSize: 11,
-                  }}
-                >
-                   {copied ? t("i18n.copied") : t("i18n.copy")}
-                </button>
-              ) : null}
-              {hasDetails && (
-                <button
-                  onClick={() => setDetailsExpanded((v) => !v)}
-                  style={{
-                    marginLeft: "auto",
-                    padding: "3px 7px",
-                    border: "none",
-                    background: "none",
-                    color: "var(--text-dim)",
-                    cursor: "pointer",
-                    fontSize: 11,
-                  }}
-                >
-                  {detailsExpanded ? t("i18n.hideDetails") : t("i18n.showDetails")}
-                </button>
-              )}
-            </div>
-
             {hasDetails && detailsExpanded && (
               <pre
                 style={{
@@ -2507,6 +2435,24 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
             )}
           </>
         )}
+      </div>
+
+      {/* The row under an assistant reply: Copy on hover, the time at the end. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+        {copyTarget && <MessageCopyButton text={copyTarget} visible={hovered} />}
+        {hasDetails && contentExpanded && (
+          <button
+            type="button"
+            onClick={() => setDetailsExpanded((v) => !v)}
+            aria-expanded={detailsExpanded}
+            style={MESSAGE_ACTION_STYLE}
+            onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-dim)"; }}
+          >
+            {detailsExpanded ? t("i18n.hideDetails") : t("i18n.showDetails")}
+          </button>
+        )}
+        {time && <span style={{ fontSize: 10, color: "var(--text-dim)", marginLeft: "auto", whiteSpace: "nowrap" }}>{time}</span>}
       </div>
     </div>
   );
@@ -2549,7 +2495,7 @@ function formatCustomType(type: string): string {
  */
 export function getCustomMessagePreview(text: string): string {
   const body = stripReportGuards(text);
-  return body.slice(0, 300).replace(/\s+/g, " ").trim();
+  return sliceText(body, 0, 300).replace(/\s+/g, " ").trim();
 }
 
 

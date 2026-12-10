@@ -120,6 +120,8 @@ export interface SkillContentResponse {
 export interface SkillToggleResult {
   filePath: string;
   error?: string;
+  /** `read_only`: the file the skill loads from could not be written. */
+  code?: "read_only";
 }
 
 export interface ProjectTrustStatus {

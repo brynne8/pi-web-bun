@@ -87,12 +87,12 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
 ): void {
   const nativeEvent = e.nativeEvent;
   const enterKey = e.key === "Enter" && !e.shiftKey;
-  const sendShortcut = deps.isMobile || deps.enterSendMode === "ctrlEnter"
+  const sendShortcut = deps.enterSendMode === "ctrlEnter"
     ? enterKey && (e.ctrlKey || e.metaKey)
     : enterKey;
   // Popup menus and the IME guard take plain Enter in either send mode on a
-  // desktop keyboard. Mobile keyboards insert a line break on Enter, so they
-  // keep using the send shortcut there.
+  // desktop keyboard. On a phone they take the send shortcut: plain Enter
+  // breaks the line there unless Enter is the one that sends.
   const acceptShortcut = deps.isMobile ? sendShortcut : enterKey;
   const recentlyComposed = deps.now() - deps.lastCompositionEndAtRef.current < COMPOSITION_END_ENTER_GRACE_MS;
   const isComposing =

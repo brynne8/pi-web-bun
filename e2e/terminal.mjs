@@ -270,6 +270,37 @@ try {
       await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
       await ready();
       await run("export PR695_WORKSPACE=retained");
+
+      // A second terminal in the same folder: its own shell, its own numbered tab, both kept by a reload.
+      const createdBeforeSecond = created.size;
+      await page.getByRole("button", { name: "New terminal in this folder", exact: true }).click();
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).waitFor();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1);
+      // The shell compares its folder itself: a long temp path wraps in xterm's text, so it cannot be read back whole.
+      await run(`printf '\\nSECOND:%s:%s:%s\\n' "\${PR695_WORKSPACE:-none}" "$$" "$([ "$PWD" = ${JSON.stringify(workspace)} ] && echo same-folder || echo other-folder)"`);
+      await waitOutput("SECOND:none:[0-9]+:same-folder");
+      const secondPid = (await text()).match(/SECOND:none:(\d+)/)[1];
+      await page.reload();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1, "refresh must reconnect both, not create");
+      await run("printf '\\nSECOND_AGAIN:%s\\n' \"$$\"");
+      await waitOutput(`SECOND_AGAIN:${secondPid}`);
+      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await run("printf '\\nFIRST_AGAIN:%s\\n' \"$PR695_WORKSPACE\"");
+      await waitOutput("FIRST_AGAIN:retained");
+      // The Files pane's terminal button still shows the folder's terminal and starts no other.
+      await hidePanel();
+      await showSidebar();
+      await showTab("Files");
+      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1, "the terminal button must not start another shell");
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).click();
+      await page.getByRole("button", { name: "Terminate terminal workspace-a (2)", exact: true }).click();
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).waitFor({ state: "detached" });
+      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await ready();
       await hidePanel();
       await showSidebar();
       // Switch projects with the files' project menu (its button and items carry the root as title;
@@ -294,7 +325,7 @@ try {
       await page.locator(".terminal-panel").waitFor({ state: "detached" });
       for (const terminalId of created) assert.equal((await fetch(`${base}/api/terminal/${terminalId}`)).status, 404);
       assert.deepEqual(errors, []);
-      console.log(`PASS ${viewport.width}: real shell, files, sessions, refresh, reconnect, restart, exit, close during creation, workspace isolation`);
+      console.log(`PASS ${viewport.width}: real shell, files, sessions, refresh, reconnect, restart, exit, close during creation, a second terminal in one folder, workspace isolation`);
     } catch (error) {
       await page.screenshot({ path: join(artifacts, `failure-${viewport.width}.png`), fullPage: true });
       console.error(await page.locator("body").innerText());
@@ -303,9 +334,74 @@ try {
       await context.close();
     }
   }
+  await touchPaste(browser);
 } finally {
   await browser?.close();
   server.kill("SIGTERM");
   await serverExit;
   log.end();
+}
+
+// --- Paste on a phone: the Paste key and press-and-hold (lib/terminal-touch-paste.ts) ---
+
+async function touchPaste(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, locale: "en-US",
+    hasTouch: true, isMobile: true, permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const run = async (command) => {
+    await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+  };
+  const waitOutput = (pattern) => page.waitForFunction((source) => {
+    const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+    return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
+  }, pattern);
+  const count = async (pattern) => ((await page.locator(".terminal-panel:visible .xterm-rows").innerText()).match(new RegExp(pattern, "g")) ?? []).length;
+  const readLine = async (label) => {
+    // READY_<label> is printed only by the command, not by its echo: `read` is about to wait.
+    await run(`printf '%s_%s\\n' READY ${label}; read -r X; printf '\\n${label}:[%s]\\n' "$X"`);
+    await waitOutput(`READY_${label}`);
+    await page.waitForTimeout(200);
+  };
+  try {
+    await page.goto(`${base}/?session=terminal-a1`);
+    await page.getByText("Terminal session one message", { exact: true }).waitFor();
+    const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+    if (await showSidebar.count() && await showSidebar.isVisible()) await showSidebar.click();
+    await showSidebarFiles(page);
+    await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+    await page.locator(".terminal-panel:visible .is-ready").waitFor();
+    const textarea = page.locator(".terminal-panel:visible .xterm-helper-textarea");
+
+    // The Paste key reads the clipboard and types it into the terminal once.
+    const pasteKey = page.getByRole("button", { name: "Paste", exact: true });
+    await pasteKey.waitFor();
+    await readLine("KEY");
+    await page.evaluate(() => navigator.clipboard.writeText("key-pw-1"));
+    await pasteKey.click();
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Enter");
+    await waitOutput("KEY:\\[key-pw-1\\]");
+    assert.equal(await count("KEY:\\[key-pw-1\\]"), 1);
+    assert.ok(await textarea.evaluate((el) => el === document.activeElement), "the Paste key keeps the focus in the terminal");
+
+    // The press-and-hold menu is iOS's own: this suite runs Apple WebKit, which has no CDP
+    // to send a held touch through, so the held text box is only reachable by hand there
+    // (`lib/terminal-touch-paste.ts`, and docs/agents/tests.md's e2e note).
+    await page.getByRole("button", { name: /^Terminate terminal/ }).click();
+    await page.locator(".terminal-panel").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log("PASS touch paste: the Paste key types once and keeps the focus");
+  } catch (error) {
+    await page.screenshot({ path: join(artifacts, "failure-touch-paste.png") });
+    throw error;
+  } finally {
+    await context.close();
+  }
 }

@@ -1,3 +1,4 @@
+import { shortenText } from "./text-cut.ts";
 /**
  * Background results that have finished but have not reached the conversation yet.
  *
@@ -151,7 +152,7 @@ export function pendingNotificationsFor(parentSessionId: string, entries: readon
 /** One recognizable line out of a longer string: first non-empty line, collapsed, capped. */
 export function pendingTitleFrom(text: string): string {
   const line = text.split("\n").map((part) => part.trim()).find(Boolean) ?? "";
-  return line.length > PENDING_TITLE_LIMIT ? `${line.slice(0, PENDING_TITLE_LIMIT - 1)}…` : line;
+  return shortenText(line, PENDING_TITLE_LIMIT);
 }
 
 /** Minutes and hours, rounded down: enough to tell "just now" from "a while ago". */

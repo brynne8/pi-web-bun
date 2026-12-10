@@ -9,6 +9,7 @@ import {
 } from "./global-settings-file.ts";
 import { DEFAULT_SESSION_TOOLS, isToolModifier, resolveDefaultToolEntries } from "./powershell-settings.ts";
 import { PROJECT_SETTINGS_MAX_BYTES, readRegularFileText } from "./regular-file.ts";
+import { shortenText } from "./text-cut.ts";
 
 // Code mode offers one choice (ADR 0006, "Code mode"):
 // - "always", the default: a session starts with `codemode` active. Nothing
@@ -190,8 +191,7 @@ const INVALID_VALUE_MAX_CHARS = 60;
 
 /** A value pi does not use, as JSON shortened for a notice. */
 function invalidValueText(raw: unknown): string {
-  const json = JSON.stringify(raw) ?? String(raw);
-  return json.length > INVALID_VALUE_MAX_CHARS ? `${json.slice(0, INVALID_VALUE_MAX_CHARS - 1)}…` : json;
+  return shortenText(JSON.stringify(raw) ?? String(raw), INVALID_VALUE_MAX_CHARS);
 }
 
 /** Both global `codemode` settings, in one read. */
@@ -339,12 +339,13 @@ export function readProjectCodemodeMode(cwd: string): ProjectCodemodeMode | unde
 // ---------------------------------------------------------------------------
 
 /**
- * pi's `DEFAULT_CODEMODE_INLINE_BUDGET`: the estimated tokens (characters / 4)
- * the codemode tool's description spends on tool declarations when the
- * setting is unset or ignored. The SDK root does not export it;
+ * pi's `SETTINGS_DEFAULTS.codemode.inlineBudget`: the estimated tokens
+ * (characters / 4) the prompt's `codemode` section spends on tool
+ * declarations when the setting is unset or ignored. The SDK root does not
+ * export it;
  * `lib/codemode-settings.test.mjs` pins it to the SDK's value.
  */
-export const CODEMODE_INLINE_BUDGET_DEFAULT = 3000;
+export const CODEMODE_INLINE_BUDGET_DEFAULT = 0;
 /** The largest budget Settings saves. pi itself takes any finite number of 0 or more. */
 export const CODEMODE_INLINE_BUDGET_MAX = 1_000_000;
 
