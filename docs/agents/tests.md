@@ -86,6 +86,11 @@ Ask git for the file list with `execFileSync("git", ["ls-files", "-z", "--", "*.
 - A note's headings are names, so a repeat is refused in `docs/agents/*.md` whether or not anything links it: a repeated heading resolves to its first anchor, so a link can name one section and land in its twin — which is how a sync that left two copies of `## Which lines wrap` in `docs/agents/files-and-access.md` satisfied every link check. Outside the notes a heading is a name only while something links it, so `docs/release.md` keeps its two `## 中文` sections, one per release-notes template.
 - Translated copies sit one directory down, so their paths differ and a careless copy of a link reaches nothing: `docs/README.ja.md` and `docs/README.ru.md` pointed at `./README.md`, which is `docs/README.md`, and no reader reported the dead link.
 
+`lib/doc-claims.test.mjs` holds what the two gates above do not reach, with the rules in `lib/doc-claims.ts`:
+
+- A path an agent-facing document cites is looked up in `git ls-files` — as a file, a folder, a family stem (`lib/session-fork` for a group of modules) or a pattern. Until now a rename left the sentence standing over a file that was gone: the wrapper's own module was cited four times in `AGENTS.md` after `AgentSessionWrapper` moved into `lib/rpc-manager.ts`, and the Debug panel's component had become `components/ActivityDiagnostics.tsx`. An illustrative path that is deliberately not real takes `<!-- docs-lint: ignore -->` on its own line.
+- A sentence of twelve words or more may not sit in two of these documents. Splitting `sessions.md` into three notes left its paragraphs where they were, and a fifth of the notes became the same words twice — which is not only expense. One copy kept being edited and the other did not, so `sessions.md` and `docs/agents/chat-transcript.md` came to state opposite rules for the Process details fold's default. The specialized note owns its area's words and the general note links to it; a link, a heading and a fragment are the gate above's business, so nothing is checked twice.
+
 ## e2e (Playwright)
 
 ### What a normal test owns first
