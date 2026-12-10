@@ -4,21 +4,21 @@ import vinext from "vinext";
 import { nextConfig } from "./next-config.ts";
 
 const require = createRequire(import.meta.url);
-const { rewriteGfmAutolinkEmailRegex } = require("./lib/gfm-autolink-email-loader.cjs") as {
-  rewriteGfmAutolinkEmailRegex: (source: string) => string;
+const { rewriteGfmAutolinkLookbehind } = require("./lib/gfm-autolink-lookbehind-loader.cjs") as {
+  rewriteGfmAutolinkLookbehind: (source: string) => string;
 };
 
-// mdast-util-gfm-autolink-literal (remark-gfm) ships a RegExp lookbehind that
-// Safari parses only from 16.4, which blanked `/` on iOS 16.2 (#753). The
-// loader swaps it for an equivalent built at runtime.
-function gfmAutolinkEmail(): Plugin {
+// Every mdast-util-gfm-autolink-literal (remark-gfm) pattern starts with a RegExp lookbehind,
+// which Safari parses only from 16.4, and one blanked `/` on iOS 16.2 (#753). The loader
+// rebuilds each pattern from its source and moves that decision into its find function.
+function gfmAutolinkLookbehind(): Plugin {
   return {
-    name: "pi-web:gfm-autolink-email",
+    name: "pi-web:gfm-autolink-lookbehind",
     enforce: "pre",
     transform(code, id) {
       const file = id.split("?", 1)[0];
       if (!/[\\/]mdast-util-gfm-autolink-literal[\\/]lib[\\/]index\.js$/.test(file)) return null;
-      return { code: rewriteGfmAutolinkEmailRegex(code), map: null };
+      return { code: rewriteGfmAutolinkLookbehind(code), map: null };
     },
   };
 }
@@ -36,7 +36,7 @@ export default defineConfig({
   // the time of writing, 0.55 MB brotli), which is what a slower machine
   // waits on first. The build writes .br/.gz beside each asset and the server
   // negotiates on Accept-Encoding.
-  plugins: [gfmAutolinkEmail(), vinext({ nextConfig, precompress: true })],
+  plugins: [gfmAutolinkLookbehind(), vinext({ nextConfig, precompress: true })],
   // Vite 8's baseline is newer than Safari 16.2; mermaid's class `static {}`
   // blocks and the rest of the client graph must be lowered for it (#753).
   build: { target: "safari16.2" },

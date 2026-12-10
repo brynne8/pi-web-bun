@@ -239,7 +239,7 @@ lib/markdown-prose-math.ts              which parsed math is prose: shell variab
 lib/readme-sync.ts                      what a translated README must keep level with the English one, and how a heading's anchor and a relative link resolve
 lib/highlight-queue.ts                  code fences past a task's highlight budget get their colors in idle slices
 lib/prism-languages.ts                  loadPrismLanguages(): every Prism language in a chunk of its own, loaded when a highlighter first needs it
-lib/gfm-autolink-email-loader.cjs       bundler loader: remark-gfm's email regex without a lookbehind literal
+lib/gfm-autolink-lookbehind-loader.cjs  bundler loader: remark-gfm's autolink patterns without a lookbehind literal
 lib/node-cli.ts                         locate bundled npm-cli.js / npx-cli.js to spawn npm/npx without a shell (Windows)
 lib/npx.ts                              npx runner for skill install
 lib/terminal-bun-pty.ts                 node-pty-compatible PTY over Bun.spawn({ terminal }), loaded instead of node-pty on Bun
