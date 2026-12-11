@@ -1,4 +1,4 @@
-import { isRecord } from "./is-record";
+import { isRecord } from "./is-record.ts";
 /**
  * Client/server helpers for a models.json model's `samplingParams` (request
  * body fields such as `temperature`, merged into every request) and

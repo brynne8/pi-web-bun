@@ -1,8 +1,8 @@
 import type { Translate } from "./i18n/types";
 import type { NoticeType } from "./notice-queue";
 import type { SessionReferenceTarget } from "./session-reference-target";
-import { errorMessage } from "./errors";
-import { formatImageBytes } from "./model-image-limits";
+import { errorMessage } from "./errors.ts";
+import { formatImageBytes } from "./model-image-limits.ts";
 import {
   collectDroppedItems,
   dropMentionText,
@@ -12,7 +12,7 @@ import {
   uploadFiles,
   uploadTotalBytes,
   type DroppedItem,
-} from "./file-upload-client";
+} from "./file-upload-client.ts";
 
 // Images attach to the prompt. Other files and folders go through the file
 // explorer's upload into the working directory, never replacing a file

@@ -1,5 +1,5 @@
-import { withoutCwdParameter } from "./initial-navigation";
-import { clearTabOpenNewSession } from "./tab-session";
+import { withoutCwdParameter } from "./initial-navigation.ts";
+import { clearTabOpenNewSession } from "./tab-session.ts";
 
 /** The part of Next's router this needs. */
 interface AddressRouter {

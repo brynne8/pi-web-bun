@@ -2,7 +2,7 @@
 // behavior: @ triggers at line start or after whitespace, entries are ranked
 // with the TUI's scoreEntry ladder, and completions insert "@relative/path ".
 
-import { splitAtPath } from "./at-path";
+import { splitAtPath } from "./at-path.ts";
 
 export interface AtQueryMatch {
   /** Index of the "@" character in the text */

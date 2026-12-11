@@ -9,9 +9,9 @@
  */
 
 import type { MessageKey, Translate } from "./i18n/types";
-import { adjacentProjectMove, isGroupExpanded, type SessionRowContext, type SidebarFamilyStatus, type SidebarProject } from "./session-tree";
+import { adjacentProjectMove, isGroupExpanded, type SessionRowContext, type SidebarFamilyStatus, type SidebarProject } from "./session-tree.ts";
 import type { ProjectMovePosition } from "./session-ui-state-shared";
-import { projectNameMenuEntries, sessionMenuEntries, type SessionMenuActionId } from "./sidebar-actions";
+import { projectNameMenuEntries, sessionMenuEntries, type SessionMenuActionId } from "./sidebar-actions.ts";
 
 /** An item's icon, by name: the sidebar draws it (components/SidebarIcons.tsx). */
 export type SidebarMenuIcon =

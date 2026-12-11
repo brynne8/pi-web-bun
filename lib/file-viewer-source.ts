@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
-import { isDelimitedTablePath } from "./delimited-table";
+import { isDelimitedTablePath } from "./delimited-table.ts";
 import type { FileLineRange } from "./file-links";
-import { HTML_PREVIEW_MAX_BYTES } from "./file-types";
+import { HTML_PREVIEW_MAX_BYTES } from "./file-types.ts";
 import type { FileViewerDisplayMode } from "./file-viewer-state";
 
 // What the text file viewer (components/FileViewer.tsx) shows for a loaded

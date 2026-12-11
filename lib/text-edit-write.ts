@@ -1,8 +1,8 @@
 import fs from "fs";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
-import { FileManageError, resolveManagedEntry } from "./file-manage";
-import { replaceFileContentsSync } from "./file-upload";
-import { encodeEditedText, MAX_TEXT_EDIT_REQUEST_BYTES, sha256Hex, TextEditError } from "./text-edit";
+import { FileManageError, resolveManagedEntry } from "./file-manage.ts";
+import { replaceFileContentsSync } from "./file-upload.ts";
+import { encodeEditedText, MAX_TEXT_EDIT_REQUEST_BYTES, sha256Hex, TextEditError } from "./text-edit.ts";
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 // The largest file a `base` can describe: one this save wrote, its body's

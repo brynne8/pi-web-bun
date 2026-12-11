@@ -1,10 +1,10 @@
 import { readdir } from "fs/promises";
 import { homedir } from "os";
 import path from "path";
-import { splitAtPath, type AtPathPrefix } from "./at-path";
-import { resolveDirentIsDirectory } from "./file-dirent";
-import { filterPathEntries, type FileIndexEntry, type PathListingResponse } from "./file-fuzzy";
-import { isAlwaysHiddenEntry } from "./file-tree-visibility";
+import { splitAtPath, type AtPathPrefix } from "./at-path.ts";
+import { resolveDirentIsDirectory } from "./file-dirent.ts";
+import { filterPathEntries, type FileIndexEntry, type PathListingResponse } from "./file-fuzzy.ts";
+import { isAlwaysHiddenEntry } from "./file-tree-visibility.ts";
 
 /** Matches one completion lists; a broader directory narrows as more is typed. */
 export const PATH_LISTING_LIMIT = 200;

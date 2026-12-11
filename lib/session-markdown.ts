@@ -9,7 +9,7 @@
 // entries come from a SessionManager, never a running wrapper.
 
 import type { SessionEntry } from "@/lib/types";
-import { shortenText } from "./text-cut";
+import { shortenText } from "./text-cut.ts";
 
 export interface SessionMarkdownResult {
   /** The transcript: the beginning, the omitted note when cut, the recent end. */

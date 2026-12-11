@@ -1,8 +1,8 @@
 import { getPackageDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
-import { extensionUiTheme } from "./extension-ui-theme";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
+import { extensionUiTheme } from "./extension-ui-theme.ts";
 
 // `ctx.ui.setFooter()` and `ctx.ui.setHeader()`: a component that replaces pi's own footer or
 // header. The page has neither, so it draws the component's lines where pi's would be: the

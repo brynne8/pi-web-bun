@@ -1,4 +1,4 @@
-import { stripAnsi } from "./ansi";
+import { stripAnsi } from "./ansi.ts";
 import type { ExtensionUiRequest } from "./types";
 
 export type LongLivedUiRequest = Extract<ExtensionUiRequest, { method: "custom" }>;

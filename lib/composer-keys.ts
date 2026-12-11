@@ -1,5 +1,5 @@
-import { cycleListIndex } from "./composer-menus";
-import { submitsSlashCommandOnEnter, type SlashCommandPaletteItem } from "./composer-slash-commands";
+import { cycleListIndex } from "./composer-menus.ts";
+import { submitsSlashCommandOnEnter, type SlashCommandPaletteItem } from "./composer-slash-commands.ts";
 
 // What a key pressed in the composer does: the decision alone, made from the key and the
 // composer's state; ChatInput's handleKeyDown carries it out. A popup menu takes its keys

@@ -3,7 +3,7 @@
 // and the folder to their error body, so the composer names the folder instead
 // of showing the refusal as a model error.
 
-import { refusal } from "./errors";
+import { refusal } from "./errors.ts";
 
 export const CWD_MISSING_REASON = "cwd-missing" as const;
 

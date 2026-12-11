@@ -1,5 +1,5 @@
-import { isRecord } from "./is-record";
-import { normalizeContextWindowOverrides, type ModelContextConfig } from "./model-context";
+import { isRecord } from "./is-record.ts";
+import { normalizeContextWindowOverrides, type ModelContextConfig } from "./model-context.ts";
 
 /**
  * Whether two settings drafts say the same thing, so closing Settings would

@@ -11,9 +11,9 @@ import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@e
 import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
-import { extensionUiTheme } from "./extension-ui-theme";
-import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
+import { extensionUiTheme } from "./extension-ui-theme.ts";
+import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame.ts";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
 import {
   rememberWebCards,
   resolveWebCardModule,
@@ -23,9 +23,9 @@ import {
   type WebCardClaim,
   type WebCardModuleRef,
   type WebCardPlacement,
-} from "./web-plugins";
-import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell";
-import { type McpCommandCandidate } from "./mcp-command";
+} from "./web-plugins.ts";
+import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell.ts";
+import { type McpCommandCandidate } from "./mcp-command.ts";
 
 type PendingUiResponse = {
   resolve: (response: ExtensionUiResponse) => void;
