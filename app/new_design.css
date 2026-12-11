@@ -830,9 +830,8 @@ html.dark .markdown-body strong {
   background: transparent;
 }
 
-/* a tool call is one line in the run's log */
-.chat-content div[style*="rgba(34, 197, 94, 0.04)"],
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] {
+/* a tool call is one line in the run's log, whatever state it is in */
+.chat-content [data-tool-state] {
   margin: 0 0 2px !important;
   --nd-fill-a: color-mix(in srgb, var(--nd-raised) 60%, transparent);
   background: var(--nd-glass) !important;
@@ -840,8 +839,7 @@ html.dark .markdown-body strong {
   border-radius: 10px !important;
   box-shadow: var(--nd-mat) !important;
 }
-.chat-content div[style*="rgba(34, 197, 94, 0.04)"] > div > button[style*="gap: 7px"],
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] > div > button[style*="gap: 7px"] {
+.chat-content [data-tool-state] > div > button[style*="gap: 7px"] {
   padding: 6px 11px 6px 10px !important;
   border-radius: 9px !important;
   color: var(--nd-muted) !important;
@@ -849,18 +847,15 @@ html.dark .markdown-body strong {
   font-size: 11.5px;
   letter-spacing: -0.01em;
 }
-.chat-content div[style*="rgba(34, 197, 94, 0.04)"] > div > button[style*="gap: 7px"]:hover,
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] > div > button[style*="gap: 7px"]:hover {
+.chat-content [data-tool-state] > div > button[style*="gap: 7px"]:hover {
   background: var(--nd-hover);
   color: var(--nd-text);
 }
-.chat-content div[style*="rgba(34, 197, 94, 0.04)"] span[style*="font-weight: 600"],
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] span[style*="font-weight: 600"] {
+.chat-content [data-tool-state] span[style*="font-weight: 600"] {
   color: var(--nd-text) !important;
   font-weight: 500;
 }
-.chat-content div[style*="rgba(34, 197, 94, 0.04)"] span[style*="font-weight: 600"]::before,
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] span[style*="font-weight: 600"]::before {
+.chat-content [data-tool-state] span[style*="font-weight: 600"]::before {
   content: "";
   display: inline-block;
   width: 5px;
@@ -870,13 +865,18 @@ html.dark .markdown-body strong {
   border-radius: 1px;
   background: var(--nd-positive);
 }
-.chat-content div[style*="rgba(248, 113, 113, 0.05)"] span[style*="font-weight: 600"]::before {
+.chat-content [data-tool-state="pending"] span[style*="font-weight: 600"]::before {
+  background: var(--nd-dim);
+}
+.chat-content [data-tool-state="error"] span[style*="font-weight: 600"]::before {
   background: var(--nd-negative);
 }
 .chat-content div[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],
 .chat-content div[style*="border-top: 1px solid rgba(248, 113, 113, 0.25)"],
 .chat-content pre[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],
-.chat-content pre[style*="border-top: 1px solid rgba(248, 113, 113, 0.25)"] {
+.chat-content pre[style*="border-top: 1px solid rgba(248, 113, 113, 0.25)"],
+.chat-content [data-tool-state="pending"] div[style*="border-top: 1px solid var(--border)"],
+.chat-content [data-tool-state="pending"] pre[style*="border-top: 1px solid var(--border)"] {
   background: var(--nd-code-bg) !important;
   border-top: 1px solid var(--nd-hairline) !important;
 }
