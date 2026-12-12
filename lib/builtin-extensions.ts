@@ -508,6 +508,11 @@ export interface PiWebBuiltinExtensions {
   mcpHost: McpHost | undefined;
 }
 
+/** `builtin:codemode` as a normal session loads it: empty while the sandbox cannot run scripts. */
+function codemodeBuiltin(sandbox: BuiltinFeatureStatus): InlineExtension {
+  return builtin("codemode", sandbox.available ? createCodemodeExtension() : unavailableExtension);
+}
+
 /** The built-in extensions of a normal session and the host that feeds the MCP one. */
 export async function createPiWebBuiltinExtensions(
   options: PiWebBuiltinExtensionsOptions,
@@ -518,8 +523,6 @@ export async function createPiWebBuiltinExtensions(
     codemodeAvailable: () => sandbox.available,
     ...(options.mcpHost ? { mcpHost: options.mcpHost } : {}),
   });
-  return {
-    extensions: [builtin("codemode", sandbox.available ? createCodemodeExtension() : unavailableExtension), ...extensions],
-    mcpHost,
-  };
+  return { extensions: [codemodeBuiltin(sandbox), ...extensions], mcpHost };
 }
+

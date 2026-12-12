@@ -20,8 +20,8 @@ import { dropDeletedFileTabs, movedFilePath, openFileTab, retargetFileTabId, ret
 import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
-import { SystemPromptPanel } from "./SystemPromptPanel";
-import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
+import { sessionTitle } from "./AgentSessionPanel";
+import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import type { ReadSnapshot } from "@/lib/read-snapshot";
 import type { TurnFileTab } from "@/lib/turn-changes";
 import type { SplitDiffFile } from "@/lib/patch";
@@ -53,8 +53,11 @@ const ActivityPanel = lazy(() =>
 const SettingsPanel = lazy(() =>
   import("./SettingsPanel").then((module) => ({ default: module.SettingsPanel })),
 );
-const SettingsSectionIcon = lazy(() =>
-  import("./SettingsPanel").then((module) => ({ default: module.SettingsSectionIcon })),
+const SystemPromptPanel = lazy(() =>
+  import("./SystemPromptPanel").then((module) => ({ default: module.SystemPromptPanel })),
+);
+const ToolDefinitionsPanel = lazy(() =>
+  import("./ToolDefinitionsPanel").then((module) => ({ default: module.ToolDefinitionsPanel })),
 );
 import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state.ts";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state.ts";
@@ -1979,7 +1982,7 @@ export function AppShell() {
               onMouseEnter={(event) => { if (!disabled) { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; } }}
               onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
             >
-              <Suspense fallback={null}><SettingsSectionIcon section={section} size={14} strokeWidth={2} /></Suspense>
+              <SettingsSectionIcon section={section} size={14} strokeWidth={2} />
               <span>{label}</span>
             </button>
           );
@@ -2001,7 +2004,7 @@ export function AppShell() {
           onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
           onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
         >
-          <Suspense fallback={null}><SettingsSectionIcon section="general" size={14} strokeWidth={2} /></Suspense>
+          <SettingsSectionIcon section="general" size={14} strokeWidth={2} />
           <span>{translate("common.settings")}</span>
         </button>
       </div>
@@ -2832,19 +2835,22 @@ export function AppShell() {
               overflowY: "auto",
               zIndex: 500,
             }}>
-              {activeTopPanel === "system" && (
-                <SystemPromptPanel
-                  loading={systemInfoLoading}
-                  prompt={systemPrompt}
-                  translate={translate}
-                />
-              )}
-              {activeTopPanel === "tools" && (
-                <ToolDefinitionsPanel
-                  loading={systemInfoLoading}
-                  tools={systemTools}
-                  translate={translate}
-                />
+              {(activeTopPanel === "system" || activeTopPanel === "tools") && (
+                <Suspense fallback={null}>
+                  {activeTopPanel === "system" ? (
+                    <SystemPromptPanel
+                      loading={systemInfoLoading}
+                      prompt={systemPrompt}
+                      translate={translate}
+                    />
+                  ) : (
+                    <ToolDefinitionsPanel
+                      loading={systemInfoLoading}
+                      tools={systemTools}
+                      translate={translate}
+                    />
+                  )}
+                </Suspense>
               )}
               {activeTopPanel === "session" && (
                 <div className="session-info-popover" style={{
@@ -2856,11 +2862,15 @@ export function AppShell() {
                   {sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
-                    const sessionRows = [
+                    // A fork links back to its origin while that session still exists.
+                    const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
+                    const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) : undefined;
+                    const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
                        ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs, locale), copyField: null }] : []),
+                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
                     const projectRows = [
                       ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
@@ -2980,13 +2990,19 @@ export function AppShell() {
                           {sessionRows.map((row) => (
                             <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
                               <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-                              <div style={{
-                                color: "var(--text-muted)",
-                                minWidth: 0,
-                                overflowWrap: "anywhere",
-                                wordBreak: "break-word",
-                                whiteSpace: "normal",
-                              }}>{row.value}</div>
+                              {row.onOpen ? (
+                                <button type="button" className="session-info-link" onClick={row.onOpen}>
+                                  {row.value}
+                                </button>
+                              ) : (
+                                <div style={{
+                                  color: "var(--text-muted)",
+                                  minWidth: 0,
+                                  overflowWrap: "anywhere",
+                                  wordBreak: "break-word",
+                                  whiteSpace: "normal",
+                                }}>{row.value}</div>
+                              )}
                               <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
                             </div>
                           ))}
@@ -3219,7 +3235,7 @@ export function AppShell() {
           </div>
           <button
             type="button"
-            className="file-panel-expand-button"
+            className="right-panel-header-button file-panel-expand-button"
             onClick={handleRightPanelExpandToggle}
             aria-controls="file-panel"
             aria-pressed={rightPanelFullWidth}
@@ -3239,6 +3255,7 @@ export function AppShell() {
             aria-expanded={rightPanelOpen}
             title={translate("files.hidePanel")}
             aria-label={translate("files.hidePanel")}
+            className="right-panel-header-button"
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,

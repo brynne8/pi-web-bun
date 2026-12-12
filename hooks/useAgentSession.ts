@@ -510,6 +510,13 @@ type SessionLoad =
   | { status: "loaded"; agentState: LoadedAgentState | null }
   | { status: "missing" | "stale" | "error" };
 
+/** How `loadSession()` reads: a forced fresh read, and whether a branch move may keep the paged window. */
+type ReadOptions = {
+  force?: boolean;
+  /** False for a read that moves the branch: its window is the branch's, never the one paged in. */
+  keepPagedWindow?: boolean;
+};
+
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
@@ -637,6 +644,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // The lease request in flight: the renewal tick and the release check share it.
   const leaseRequestRef = useRef<{ sid: string; promise: Promise<SessionLeaseOutcome> } | null>(null);
   const reattachEventStreamRef = useRef<(sid: string, reason: "visible" | "activity") => void>(() => {});
+  // A stream that dropped and connected again missed every event sent meanwhile
+  // (`AgentEventConnection`'s `onResumed`): the page reads what it missed, as a
+  // released stream opened again does. Filled in below with the reattach.
+  const readAfterStreamResumeRef = useRef<(sid: string) => void>(() => {});
   // What the debug panel reads (readDebugSnapshot below): written beside the
   // timers and requests they describe, read by nothing that decides anything.
   const leaseDebugRef = useRef<Pick<DebugClientLease, "renewStartedAt" | "inFlightSince" | "requests" | "unanswered" | "errors" | "last">>({
@@ -718,6 +729,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // The context the newest session read found, and the order its request
   // started in: only a read started after the run settled can settle it.
   const sessionReadSeqRef = useRef(0);
+  // Reads started up to this one predate a run's end (invalidateSessionReads()).
+  const readsBeforeRunEndRef = useRef(0);
+  // Filled in once `loadSession` exists: a read that returns after a run ended hops back into it.
+  const loadSessionRef = useRef<(sid: string, showLoading?: boolean, includeState?: boolean, options?: ReadOptions) => Promise<SessionLoad>>(async () => ({ status: "error" }));
   const lastReadContextRef = useRef<{ sid: string; seq: number; messages: AgentMessage[]; entryIds: string[] } | null>(null);
   const markPromptLanded = useCallback(() => {
     landedPromptRunIdRef.current = promptRunIdRef.current;
@@ -781,6 +796,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       staleAfterMs: EVENT_STREAM_STALE_MS,
       onUnexpectedError: (error) => {
         console.error("Failed to maintain the agent event stream:", error);
+      },
+      // A dropped stream lost every event sent until it reconnected: a tool's
+      // result, whole assistant messages, a run that settled.
+      onResumed: (sid) => {
+        if (sessionHookMountedRef.current && sessionIdRef.current === sid) readAfterStreamResumeRef.current(sid);
       },
     });
   }
@@ -1008,11 +1028,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [applyLiveUsage]);
 
-  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, options?: {
-    force?: boolean;
-    /** False for a read that moves the branch: its window is the branch's, never the one paged in. */
-    keepPagedWindow?: boolean;
-  }) => {
+  const rereadAfterRunEnd = (sid: string, showLoading: boolean, includeState: boolean, options?: ReadOptions) => (
+    loadSessionRef.current(sid, showLoading, includeState, options) as Promise<SessionLoad>
+  );
+
+  // A run's end makes every read already out stale: the end's own read, and any
+  // caller after it, must not share one started before (the reconnect's read,
+  // #2070). Those still out read again when they return.
+  const invalidateSessionReads = (sid: string) => {
+    readsBeforeRunEndRef.current = sessionReadSeqRef.current;
+    loadFlightsRef.current.delete(sid);
+    loadFlightsRef.current.delete(`force:${sid}`);
+  };
+
+  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, options?: ReadOptions) => {
     // Single-flight: concurrent reads for the same session (mount + SSE settle +
     // reconcile) share one request unless the caller forces a fresh read.
     const flightKey = options?.force ? `force:${sid}` : sid;
@@ -1045,6 +1074,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json() as SessionData;
       if (sessionIdRef.current !== sid) return { status: "stale" };
+      // A run ended while this read was out: its snapshot lacks the run's last
+      // messages, so read again rather than show it.
+      if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, showLoading, includeState, options);
       if ((lastReadContextRef.current?.seq ?? 0) < readSeq) {
         lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       }
@@ -1153,6 +1185,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as LoadedAgentState;
         if (sessionIdRef.current !== sid) return { status: "stale" };
+        // Taken before the run's end, it would show that run as still going.
+        if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, false, includeState, options);
 
         const liveState = agentState.state;
         syncLiveModel(liveState);
@@ -1184,6 +1218,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     });
     return flight;
   }, [applyLiveUsage, setToolPresetState, syncLiveModel]);
+
+  loadSessionRef.current = loadSession;
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
     try {
@@ -2233,6 +2269,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         dispatch({ type: "end" });
         if (sessionIdRef.current) {
           const sid = sessionIdRef.current;
+          invalidateSessionReads(sid);
           const runId = promptRunIdRef.current;
           const usageRequestId = ++contextUsageRequestIdRef.current;
           loadSession(sid);
@@ -2261,6 +2298,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const wasRunning = settleUiStage();
         setIsCompacting(false);
         if (sid) {
+          // agent_end already let go of the older reads, and the read it started
+          // came after the end: only with none since does one predate it.
+          if (sessionReadSeqRef.current === readsBeforeRunEndRef.current) invalidateSessionReads(sid);
           void loadSession(sid);
           scheduleEventStreamClose(sid);
         }
@@ -3701,7 +3741,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setAgentPhase((prev) => runStatePhase(prev, agentState.state?.isStreaming === true));
         dispatch({ type: "resume" });
         if (!agentState.state.isStreaming && agentState.state.isPromptRunning) {
-          void waitForPromptSettlement(sid);
+          void waitForPromptSettlement(sid, promptRunIdRef.current);
         }
       }
       if (agentState.state?.isBashRunning) {
@@ -3719,11 +3759,25 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
 
-  // Open a released stream again and read what it missed (a run another tab, a
-  // device or an extension started or finished, statuses), shown as the mount
-  // shows it. `connected` resumes a streaming run and replays pending extension
-  // dialogs, so their completion and attention notifications reach the page as
-  // if it had never let go. Nothing is resent.
+  // A released stream opened again, or a dropped one reconnected: read what it
+  // missed (a run another tab, a device or an extension started or finished,
+  // statuses), shown as the mount shows it. `connected` resumes a streaming run
+  // and replays pending extension dialogs, so their completion and attention
+  // notifications reach the page as if it had never let go. Nothing is resent.
+  readAfterStreamResumeRef.current = (sid: string) => {
+    void loadSession(sid, false, true).then((load) => {
+      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
+      const agentState = load.status === "loaded" ? load.agentState : null;
+      applyLoadedAgentState(sid, agentState);
+      // A run that settled while the stream was down sent its end to nobody:
+      // confirm with a fresh status read, then settle it as a missed end would.
+      const live = agentState?.running && (agentState.state?.isStreaming || agentState.state?.isPromptRunning);
+      if (load.status === "loaded" && !live && agentRunningRef.current) void waitForPromptSettlement(sid, promptRunIdRef.current);
+    });
+  };
+
+  // The same, for a stream this page let go of (hidden page, or a grace end) and
+  // now takes up again; `maintainEventsConnected` opens it.
   reattachEventStreamRef.current = (sid: string, reason: "visible" | "activity") => {
     if (!eventStreamReleasedRef.current || endedSessionRef.current === sid) return;
     eventStreamReleasedRef.current = false;
@@ -3731,10 +3785,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setEventStreamReattachCount((count) => count + 1);
     if (!sessionHookMountedRef.current || sessionIdRef.current !== sid || sessionPropIdRef.current !== sid) return;
     maintainEventsConnected(sid);
-    void loadSession(sid, false, true).then((load) => {
-      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
-      applyLoadedAgentState(sid, load.status === "loaded" ? load.agentState : null);
-    });
+    readAfterStreamResumeRef.current(sid);
   };
 
   // The page keeps its selected session alive with a lease renewal every
