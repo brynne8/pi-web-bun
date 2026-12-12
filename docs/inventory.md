@@ -145,7 +145,7 @@ lib/side-chat-client.ts                 client: ask the fork route for a side ch
 lib/session-search-hit.ts               client-safe: what a search hit in a side chat opens (its parent, with the side chat's tab) and the label its row carries
 lib/session-reader.ts                   SessionManager wrappers, path cache, buildSessionContext adapter
 lib/session-fork.ts                     forkSessionBranch(): the sidebar's Fork, a leaf-branch copy on a fresh SessionManager named after its source, typed refusals; createSideSession(): the same copy as a side chat
-lib/side-session.ts                     a side chat's metadata entry, allowed tools, hidden boundary message, own entries for usage
+lib/side-session.ts                     a side chat's metadata entry, hidden boundary message, own entries for usage
 lib/session-fork-name.ts                client-safe Fork naming: source title + " · " + 4 hex; splitting the suffix off for the row and toast
 lib/session-name-source.ts              who set a session's name (a pi-web:session-name entry), so auto-naming keeps a name a person typed
 lib/scroll-parent.ts                    the nearest vertically scrolling ancestor: the box the off-screen row and card folds are measured against

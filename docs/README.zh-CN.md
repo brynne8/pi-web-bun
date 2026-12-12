@@ -207,6 +207,7 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 **你自己回答的子代理也算一次运行。** 在子代理自己的对话里输入内容，它的运行会像任何一次 `resume` 那样被记录下来：agent 切换器显示它正在运行，`get_result` 会等它，结果落进它自己的记录，父会话收到完成报告。这是重启把子代理切断之后的回来之路：给它发一行，状态就不再撒谎。原版把输入到子代理里的提示词留在子代理记录之外，于是没有状态、没有结果，也没有报告跟着来。（[说明](./agents/subagents.md#built-in-subagents)）
 
 **side chat 是一条命令，不是一个按钮。** 输入 `/btw`，这次会话就分叉成一个 side chat，在右侧面板打开，命令后面跟着的东西成为它的第一条消息；单独一个 `/btw` 打开一个空的。它在一轮正在流式输出的时候也能开，因为分叉是文件的一份拷贝，agent 从来看不见它。原版还会从输入框里的 Side chat 图标、Agents 弹出层里的 New side chat，以及选中文字弹出的弹出层开一个（[#1469](https://github.com/agegr/pi-web/pull/1469)）。（[说明](./agents/side-sessions.md#creation)）
+**side chat 完全没有工具。** `/btw` 把这次会话分叉成旁边的一个对话，它只能从你已经有的对话里回答，别的都不行：读不了文件、跑不了命令、改不了任何东西，而且在它发出第一条消息之前就告诉模型这件事，而不是让它对着一个空的工具列表发愣。side chat 自己的扩展、技能和上下文文件照常加载，插件加进提示词的内容和 provider 模型都还在。原版把父会话偏只读的内置工具发给 side chat 并允许执行，父会话跑过 Code mode 时连 `codemode` 一起。（[说明](./agents/side-sessions.md#tools-and-prompt)）
 
 **文中的 shell 变量不再被当成公式。** 一个单独的 `$`，只要后面还有另一个 `$`，就会开一个公式，所以一句讲 `$HOME` 和 `$PATH` 的话会以数学斜体显示出来，夹在两个美元符号中间的中文句子也一样。这个分支会看两个定界符中间是什么——shell 变量名、只有 CJK 文本才有的标点、若干个汉字——并把那段文字原样留下，而 `$E=mc^2$`、`$PV=nRT$` 和一个短汉字量名仍按公式渲染。原版照 remark-math 本来的样子运行：任意两个 `$` 就开一个公式，中间是什么它都不读（[remark-math](https://github.com/remarkjs/remark-math)）。（[说明](./agents/sessions.md#math-delimiters-and-prose-that-only-looks-like-a-formula)）
 
