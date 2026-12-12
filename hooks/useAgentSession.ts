@@ -551,6 +551,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [pendingBash, setPendingBash] = useState<PendingBash | null>(null);
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [modelList, setModelList] = useState<ModelEntry[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   // The session's or composer's folder, once a route said it no longer exists (#1422).
   // Kept apart by source: a model list read from a removed worktree's main repo
@@ -3159,9 +3160,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // A moved or deleted project folder is not a model problem (#1422).
         setModelsMissingCwd(cwdGone);
         setModelError(cwdGone ? null : e instanceof Error ? e.message : String(e));
+        setModelsLoaded(true);
       }
       throw e;
     }
+    setModelsLoaded(true);
     setModelsMissingCwd(typeof d.missingCwd === "string" && d.missingCwd ? d.missingCwd : null);
     setModelNames(d.models);
     setModelError(d.modelError ?? null);
@@ -4129,7 +4132,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    agentRunning, modelNames, modelList, modelsLoading: !modelsLoaded, reloadModels: reloadModelsQuietly, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,

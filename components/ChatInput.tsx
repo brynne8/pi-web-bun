@@ -84,6 +84,9 @@ interface Props {
   modelNames?: Record<string, string>;
   modelList?: { id: string; name: string; provider: string; providerName?: string; input?: string[] }[];
   modelError?: string | null;
+  modelsLoading?: boolean;
+  onOpenModelSettings?: () => void;
+  onReloadModels?: () => void;
   /** The session's folder, when it no longer exists (moved or renamed): said instead of a model error (#1422). */
   missingCwd?: string | null;
   /** Fork the session into another folder: offered while `missingCwd` is shown and the session can be forked. */
@@ -883,7 +886,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelsLoading, modelError, onOpenModelSettings, onReloadModels, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1457,16 +1460,32 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     draftKeyRef,
   }), [attachedImages, clearInput, onBuiltinCommand]);
 
-  const handleSend = useCallback(async () => handleComposerSend({
-    value, attachedImages, isStreaming,
-    attachedReferences,
-    onAudioUnlock, onSend, clearInput,
-    runBuiltinCommand, offersBuiltinSlashCommandWhileStreaming,
-  }), [value, attachedImages, isStreaming, attachedReferences, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
-
   const slashQuery = value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
     : null;
+
+  const isLocalCommand = bashMode
+    || value.trimStart().startsWith("!")
+    || (slashQuery !== null && BUILTIN_SLASH_COMMANDS.some((c) => c.name === slashQuery));
+  const hasAnyModel = Boolean(model) || (modelList ? modelList.length > 0 : false) || (Array.isArray(modelNames) ? modelNames.length > 0 : Boolean(modelNames));
+  const modelAvailability: "ready" | "loading" | "error" | "none" = hasAnyModel
+    ? "ready"
+    : modelError
+      ? "error"
+      : modelsLoading
+        ? "loading"
+        : "none";
+  const blockNormalMessageSubmit = !isLocalCommand && modelAvailability !== "ready";
+
+  const handleSend = useCallback(async () => {
+    if (blockNormalMessageSubmit) return;
+    return handleComposerSend({
+      value, attachedImages, isStreaming,
+      attachedReferences,
+      onAudioUnlock, onSend, clearInput,
+      runBuiltinCommand, offersBuiltinSlashCommandWhileStreaming,
+    });
+  }, [blockNormalMessageSubmit, value, attachedImages, isStreaming, attachedReferences, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const filteredSlashCommands = (() => {
     if (slashQuery === null) return [];
@@ -3119,10 +3138,56 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor" />
                 </svg>
               </button>            </div>
+          ) : (!isLocalCommand && modelAvailability === "error" && onReloadModels) ? (
+            <button
+              type="button"
+              onClick={onReloadModels}
+              title="重新加载"
+              aria-label="重新加载"
+              style={{
+                flexShrink: 0,
+                alignSelf: "flex-end",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                padding: isMobile ? "7px 10px" : "7px 14px",
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                color: "var(--text)",
+                cursor: "pointer",
+                fontSize: 13,
+                fontWeight: 600,
+                letterSpacing: "-0.01em",
+              }}
+            >
+              重新加载
+            </button>
+          ) : (!isLocalCommand && modelAvailability === "none" && onOpenModelSettings) ? (
+            <button
+              type="button"
+              onClick={onOpenModelSettings}
+              title="配置模型"
+              aria-label="配置模型"
+              style={{
+                flexShrink: 0,
+                alignSelf: "flex-end",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                padding: isMobile ? "7px 10px" : "7px 14px",
+                background: "var(--accent)",
+                border: "none",
+                borderRadius: 8,
+                color: "var(--accent-contrast)",
+                cursor: "pointer",
+                fontSize: 13,
+                fontWeight: 600,
+                letterSpacing: "-0.01em",
+              }}
+            >
+              配置模型
+            </button>
           ) : (
             <button
               onClick={handleSend}
-              disabled={!value.trim() && !attachedImages.length}
+              disabled={(!value.trim() && !attachedImages.length) || blockNormalMessageSubmit}
               title={t("chat.send")}
               aria-label={t("chat.send")}
               style={{

@@ -2329,14 +2329,18 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     try {
       // The server deletes the family's subagent sessions with it.
       const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        showToast("未能删除此会话", [{ id: "retry-delete", label: "重试", onClick: () => { void performDelete(family); } }]);
+        return;
+      }
       // Drafts are kept in this browser's storage: they go with their sessions.
-      if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
+      [session, ...family.subagents].forEach((member) => clearDraft(member.id));
       onSessionDeleted?.(session.id);
       void loadSessions();
     } catch {
-      // The row stays; the next refresh shows what happened.
+      showToast("未能删除此会话", [{ id: "retry-delete", label: "重试", onClick: () => { void performDelete(family); } }]);
     }
-  }, [loadSessions, onSessionDeleted]);
+  }, [loadSessions, onSessionDeleted, showToast]);
 
   // Only Shift skips the confirmation (Shift+click, Shift+Enter or Shift+D in the menu).
   const requestDelete = useCallback((family: SessionFamily, shiftKey: boolean) => {

@@ -1750,6 +1750,7 @@ function TextFileViewer({
   const { t } = useI18n();
   const [data, setData] = useState<FileData | null>(null);
   const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(null);
+  const [gitDiffError, setGitDiffError] = useState<string | null>(null);
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
   const [gitDiffResolved, setGitDiffResolved] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1870,6 +1871,7 @@ function TextFileViewer({
   const fetchGitDiff = useCallback(async (targetPath: string) => {
     if (!cwd) {
       setGitDiff(null);
+      setGitDiffError(null);
       setGitDiffLoading(false);
       setGitDiffResolved(true);
       return;
@@ -1883,11 +1885,16 @@ function TextFileViewer({
     try {
       const params = new URLSearchParams({ cwd, path: targetPath });
       const response = await fetch(`/api/git/diff?${params.toString()}`);
-      const next = await response.json() as GitFileDiffResponse & { error?: string };
+      const next = await response.json().catch(() => null) as (GitFileDiffResponse & { error?: string }) | null;
       if (requestId !== gitDiffRequestRef.current) return;
-      setGitDiff(response.ok && next.supported && typeof next.patch === "string" ? next : null);
-    } catch {
-      if (requestId === gitDiffRequestRef.current) setGitDiff(null);
+      if (!response.ok) {
+        setGitDiffError(next?.error || `HTTP ${response.status}`);
+        return;
+      }
+      setGitDiffError(null);
+      setGitDiff(next && next.supported && typeof next.patch === "string" ? next : null);
+    } catch (e) {
+      if (requestId === gitDiffRequestRef.current) setGitDiffError(String(e));
     } finally {
       if (gitDiffInFlightRef.current === requested) gitDiffInFlightRef.current = null;
       if (requestId === gitDiffRequestRef.current) {
@@ -2165,8 +2172,8 @@ function TextFileViewer({
   }, [needsHtmlFull, data, filePath, sourceSessionId]);
 
   useEffect(() => {
-    if (gitDiffResolved && !hasGitDiff && displayMode === "diff") updateDisplayMode("source");
-  }, [displayMode, gitDiffResolved, hasGitDiff, updateDisplayMode]);
+    if (gitDiffResolved && !hasGitDiff && !gitDiffError && displayMode === "diff") updateDisplayMode("source");
+  }, [displayMode, gitDiffError, gitDiffResolved, hasGitDiff, updateDisplayMode]);
 
   // Wait for the git request before restoring diff mode so the unresolved
   // placeholder cannot immediately demote it back to source.
@@ -2635,7 +2642,7 @@ function TextFileViewer({
     : [
         "source",
         ...(hasPreview ? ["preview" as const] : []),
-        ...(hasGitDiff ? ["diff" as const] : []),
+        ...(hasGitDiff || gitDiffError ? ["diff" as const] : []),
       ];
   const metadata = isDeletedDiff
     ? t("files.deleted")
@@ -2939,15 +2946,67 @@ function TextFileViewer({
               onSave={() => { if (!changedOnDisk) void saveDraft(); }}
             />
           </>
+        ) : effectiveDisplayMode === "diff" && gitDiffError && !hasGitDiff ? (
+          <div style={{ padding: 24, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, color: "var(--text-muted)", fontSize: 13 }}>
+            <div style={{ color: "var(--danger)", fontWeight: 500 }}>未能加载 Git 差异（比较基准：HEAD）</div>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>{gitDiffError}</div>
+            <button
+              type="button"
+              onClick={() => { void fetchGitDiff(filePath); }}
+              style={{
+                padding: "5px 12px",
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                fontSize: 12,
+                cursor: "pointer",
+              }}
+            >
+              重试
+            </button>
+          </div>
         ) : effectiveDisplayMode === "diff" && hasGitDiff ? (
-          <MemoizedDiffView
-            patch={gitDiff.patch!}
-            wrapLines={wrapLines}
-            language={language}
-            prismReady={prismReady}
-            isDark={isDark}
-            layout={diffLayout}
-          />
+          <>
+            {gitDiffError && (
+              <div style={{
+                padding: "6px 12px",
+                borderBottom: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--warning)",
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}>
+                <span>未刷新（比较基准：HEAD）· {gitDiffError}</span>
+                <button
+                  type="button"
+                  onClick={() => { void fetchGitDiff(filePath); }}
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: 4,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--text)",
+                    fontSize: 11,
+                    cursor: "pointer",
+                  }}
+                >
+                  重试
+                </button>
+              </div>
+            )}
+            <MemoizedDiffView
+              patch={gitDiff.patch!}
+              wrapLines={wrapLines}
+              language={language}
+              prismReady={prismReady}
+              isDark={isDark}
+              layout={diffLayout}
+            />
+          </>
         ) : isHtml && effectiveDisplayMode === "preview" && data?.truncated && !htmlFull?.text ? (
           <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 12 }}>
             {htmlFull?.error ?? t("i18n.loading")}

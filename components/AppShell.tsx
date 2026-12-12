@@ -430,6 +430,8 @@ export function AppShell() {
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
+  const sidebarToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const wasMobileSidebarOpenRef = useRef(false);
   // The main chat's side of the toolbar (lib/chat-toolbar-feed.ts): branches, system prompt and
   // tools, session stats and context usage, and the chat's actions. Read only while it belongs
   // to the chat now shown: a session switch (a new sessionKey) shows an empty toolbar in the same
@@ -615,6 +617,38 @@ export function AppShell() {
   useEffect(() => {
     setMobileToolbarMoreOpen(false);
   }, [isMobile, isNarrowMobile, selectedSession?.id, newSessionDraftId]);
+
+  useEffect(() => {
+    if (!isMobile || !sidebarOpen) {
+      if (wasMobileSidebarOpenRef.current) {
+        wasMobileSidebarOpenRef.current = false;
+        sidebarToggleButtonRef.current?.focus();
+      }
+      return;
+    }
+    wasMobileSidebarOpenRef.current = true;
+    const panel = sidebarResizer.panelRef.current;
+    if (panel) {
+      const focusable = panel.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable) {
+        focusable.focus();
+      } else {
+        panel.focus();
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [isMobile, sidebarOpen, sidebarResizer.panelRef]);
 
   useEffect(() => {
     if (!activeTopPanel || !topBarRef.current) return;
@@ -2669,7 +2703,8 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
-        inert={rightPanelFullWidth}
+        tabIndex={-1}
+        inert={rightPanelFullWidth || (isMobile && !sidebarOpen)}
         className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
@@ -2697,11 +2732,12 @@ export function AppShell() {
       )}
 
       {/* Center: chat */}
-      <div inert={rightPanelFullWidth} style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+      <div inert={rightPanelFullWidth || (isMobile && sidebarOpen)} style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
         {/* Top bar with sidebar toggle */}
         <div ref={topBarRef} style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           <button
+            ref={sidebarToggleButtonRef}
             onClick={handleSidebarToggle}
              title={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
              aria-label={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
