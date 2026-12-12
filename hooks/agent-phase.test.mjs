@@ -21,7 +21,7 @@ const { useAgentSession } = await jiti.import("./useAgentSession.ts");
 globalThis.document ??= Object.assign(new EventTarget(), { visibilityState: "visible" });
 globalThis.window ??= new EventTarget();
 
-// useSessionEventStream's EVENT_STREAM_RECONNECT_DELAY_MS.
+// useAgentSession's EVENT_STREAM_RECONNECT_DELAY_MS.
 const RECONNECT_DELAY_MS = 1_000;
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
