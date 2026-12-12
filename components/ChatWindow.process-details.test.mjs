@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -26,7 +27,7 @@ test("renders a turn as its segments, so nothing the model wrote is filed away",
   // An answer segment's views render directly: mergeSegmentViews is the identity for
   // them, because a part holding text or an image carries no tool family and every
   // one of its views comes back a singleton, in order.
-  assert.match(source, /rendered\.push\(\.\.\.mergeSegmentViews\(views, messages, t, locale, revealSegment\)\)/, "an answer segment renders directly");
+  assert.match(source, /rendered\.push\(\.\.\.mergeSegmentViews\(views, messages, toolResultsMap, toolClocks, t, locale, revealSegment\)\)/, "an answer segment renders directly");
   assert.match(source, /key=\{`process-group-\$\{entryIds\[groupStartIdx\] \?\? groupStartIdx\}-\$\{segmentIdx\}`\}/);
 });
 
@@ -121,13 +122,26 @@ test("a group's contents are not the turn's scroll target", () => {
   assert.equal(source.match(/attachRef: segment\.kind !== "process"/g)?.length, 2, "the running turn's path and history's");
 });
 
+test("a merged run's header is a call's card, drawn in the run's own state", () => {
+  // `app/new_design.css` replaces a call's raw tinted box with the console's log row by the
+  // one hook `[data-tool-state]`. A run's header is a card of the same kind and had no such
+  // attribute, so it fell back to the plain box and a stretch of `bash ×4` read as the tinted
+  // card the sheet exists to replace (#2064 brought the attribute into the sheet).
+  const css = readFileSync(new URL("../app/new_design.css", import.meta.url), "utf8");
+  assert.match(css, /\.chat-content \[data-tool-state\] \{/);
+  assert.match(source, /data-tool-state=\{state\}/);
+  // The state is the run's own: a failed member colours it, a member still running keeps it
+  // neutral, and a part pi never ran keeps the done look its own cards have.
+  assert.match(source, /state=\{runToolState\(calls, toolResults, toolClocks, group\.items\.some\(\(entry\) => entry\.callsNotRun === true\)\)\}/);
+});
+
 test("a call reporting an outcome is never merged into a run of its neighbours", () => {
   // Source text, on purpose: which calls merge at all is `lib/tool-call-runs.test.mjs`; what is
   // read here is this page refusing a run for a part that holds an outcome call, since a report
   // folded into `tool ×3` is the one thing on the turn the reader would not find.
   assert.match(
     source,
-    /if \(calls\.some\(\(call\) => isOutcomeTool\(call\.toolName\)\)\) return \{ family: null, callCount: calls\.length \}/,
+    /if \(blocks\.some\(\(block\) => block\.type === "toolCall" && isOutcomeTool\(block\.toolName\)\)\) return \{ family: null, callCount: calls\.length, calls \}/,
   );
 });
 

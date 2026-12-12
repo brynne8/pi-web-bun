@@ -14,6 +14,9 @@ import type { SplitDiffFile } from "@/lib/patch";
 import { turnFileTabId } from "@/lib/turn-changes";
 import { planTurnRender, splitTurnSegments, turnHasAnswer, unsegmentedTurnMessages } from "@/lib/turn-segments";
 import { groupAdjacentToolCalls, toolCallFamily, type ToolFamily, type ToolRunMembership } from "@/lib/tool-call-runs";
+import { isApplyPatchToolName } from "@/lib/tool-names";
+import { applyPatchResultHasFailures } from "@/lib/apply-patch";
+import type { ToolClocks } from "@/lib/tool-clock";
 import { useThinkingVisible } from "@/hooks/useThinkingVisible";
 import { getTurnPart, type TurnPartCache } from "@/lib/turn-views";
 import { getTurnUsage } from "@/lib/turn-usage";
@@ -308,17 +311,23 @@ let composerFocusedOnPageLoad = false;
  * a thought (hidden or not) and a note beside the calls do not count, because
  * they are commentary on the calls rather than blocks of their own.
  */
-function partToolFamily(blocks: readonly AssistantContentBlock[], isOutcomeTool: (toolName: string) => boolean): { family: ToolFamily | null; toolName?: string; callCount: number } {
-  const calls = blocks.filter((block) => block.type === "toolCall");
-  if (calls.length === 0) return { family: null, callCount: 0 };
-  if (blocks.length !== calls.length) return { family: null, callCount: 0 };
+function partToolFamily(blocks: readonly AssistantContentBlock[], isOutcomeTool: (toolName: string) => boolean): { family: ToolFamily | null; toolName?: string; callCount: number; calls: readonly RunCall[] } {
+  const calls = blocks.filter((block) => block.type === "toolCall").map((block) => ({ id: block.toolCallId, toolName: block.toolName }));
+  if (calls.length === 0) return { family: null, callCount: 0, calls };
+  if (blocks.length !== calls.length) return { family: null, callCount: 0, calls };
   // A call reporting an outcome stands alone however many neighbours it has: inside a
   // run's `tool ×3` it stops being the thing the reader came to read.
-  if (calls.some((call) => isOutcomeTool(call.toolName))) return { family: null, callCount: calls.length };
-  const family = toolCallFamily(calls[0].toolName);
-  if (family === "other") return { family: null, callCount: 0 };
-  if (!calls.every((call) => toolCallFamily(call.toolName) === family)) return { family: null, callCount: 0 };
-  return { family, toolName: calls[0].toolName, callCount: calls.length };
+  if (blocks.some((block) => block.type === "toolCall" && isOutcomeTool(block.toolName))) return { family: null, callCount: calls.length, calls };
+  const family = toolCallFamily(calls[0]!.toolName);
+  if (family === "other") return { family: null, callCount: 0, calls };
+  if (!calls.every((call) => toolCallFamily(call.toolName) === family)) return { family: null, callCount: 0, calls };
+  return { family, toolName: calls[0]!.toolName, callCount: calls.length, calls };
+}
+
+/** One call of a run, as the row needs it to say how the run is going. */
+interface RunCall {
+  id: string;
+  toolName: string;
 }
 
 /** A view of a turn's stretch, tagged with the tool family it could merge into. */
@@ -331,6 +340,10 @@ interface SegmentView {
   /** How many calls the view stands for; one response may ask for several. */
   callCount: number;
   toolName?: string;
+  /** The calls this view renders, for the state a merged row shows. */
+  calls?: readonly RunCall[];
+  /** pi ran none of this part's calls: the answer aborted or failed first. */
+  callsNotRun?: boolean;
 }
 
 /**
@@ -344,11 +357,45 @@ interface SegmentView {
 /** The shell a run is drawn in, the same one a single call is drawn in. */
 const TOOL_RUN_BORDER = "1px solid rgba(34,197,94,0.25)";
 const TOOL_RUN_BACKGROUND = "rgba(34,197,94,0.04)";
+const TOOL_RUN_ERROR_BORDER = "1px solid rgba(248,113,113,0.45)";
+const TOOL_RUN_ERROR_BACKGROUND = "rgba(248,113,113,0.05)";
 const TOOL_RUN_NAME_COLOR = "#16a34a";
 /** How far an expanded run's calls sit inside its header. */
 const TOOL_RUN_INDENT = 16;
 
-function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, locale }: { count: number; toolName: string; durationMs?: number; forceOpen?: boolean; children: ReactNode; t: (key: string) => string; locale: Locale }) {
+type ToolRunState = "pending" | "done" | "error";
+
+/**
+ * A run's own state: a failed member colours the row, a member with no result yet (or one
+ * still writing its live output) keeps it neutral, and a run whose every call has answered
+ * is done. The header is a call's card, so it carries the same `data-tool-state` the
+ * stylesheet reaches a call's card by.
+ */
+function runToolState(
+  calls: readonly RunCall[],
+  toolResults: Map<string, ToolResultMessage>,
+  toolClocks: ToolClocks,
+  callsNotRun: boolean,
+): ToolRunState {
+  let pending = false;
+  for (const call of calls) {
+    const result = toolResults.get(call.id);
+    const clock = toolClocks.get(call.id);
+    if ((result?.isError ?? false) || (isApplyPatchToolName(call.toolName) && applyPatchResultHasFailures(result?.details))) {
+      return "error";
+    }
+    // A call pi never ran keeps its old look rather than waiting forever, as its own card does.
+    if (!callsNotRun && (result === undefined || (clock !== undefined && "startedAt" in clock))) pending = true;
+  }
+  return pending ? "pending" : "done";
+}
+
+/** pi ran none of a part's calls: the answer it belonged to aborted or failed first. */
+function messageCallsNotRun(message: AssistantMessage): boolean {
+  return isAssistantAborted(message, { isStreaming: false }) || getAssistantErrorMessage(message, { isStreaming: false }) !== null;
+}
+
+function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, locale, state }: { count: number; toolName: string; durationMs?: number; forceOpen?: boolean; children: ReactNode; t: (key: string) => string; locale: Locale; state: ToolRunState }) {
   const [open, setOpen] = useState(Boolean(forceOpen));
   // The header and the calls it holds are siblings with nothing around both, so
   // the row folds only when both have left the screen.
@@ -366,14 +413,17 @@ function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, local
           margin is forced to 2px by new_design.css, so the rhythm between rows comes
           from here. Without it the header ran 16px short and read as a break. */}
       <div ref={attachHeader} style={{ marginBottom: 16 }}>
-      <div style={{
-        borderRadius: 7,
-        overflow: "hidden",
-        fontSize: 12,
-        border: TOOL_RUN_BORDER,
-        background: TOOL_RUN_BACKGROUND,
-        marginBottom: 2,
-      }}>
+      <div
+        data-tool-state={state}
+        style={{
+          borderRadius: 7,
+          overflow: "hidden",
+          fontSize: 12,
+          border: state === "error" ? TOOL_RUN_ERROR_BORDER : state === "pending" ? "1px solid var(--border)" : TOOL_RUN_BORDER,
+          background: state === "error" ? TOOL_RUN_ERROR_BACKGROUND : state === "pending" ? "var(--bg-subtle)" : TOOL_RUN_BACKGROUND,
+          marginBottom: 2,
+        }}
+      >
         <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
           <button
             type="button"
@@ -417,7 +467,7 @@ function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, local
  * A stretch's views with its adjacent same-family tool calls merged. A revealed
  * stretch is left alone: what the search hit is inside must stay on screen.
  */
-function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], t: (key: string) => string, locale: Locale, revealed: boolean): { node: ReactNode; messageIdx: number }[] {
+function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], toolResults: Map<string, ToolResultMessage>, toolClocks: ToolClocks, t: (key: string) => string, locale: Locale, revealed: boolean): { node: ReactNode; messageIdx: number }[] {
   if (revealed) return views;
   const out: { node: ReactNode; messageIdx: number }[] = [];
   for (const group of groupAdjacentToolCalls(views, (view): ToolRunMembership => ({
@@ -429,6 +479,7 @@ function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], t: (k
       continue;
     }
     const first = group.items[0]!;
+    const calls = group.items.flatMap((entry) => entry.calls ?? []);
     out.push({
       node: (
         <ToolRunRow
@@ -438,6 +489,7 @@ function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], t: (k
           durationMs={getTurnDurationMs(messages, first.messageIdx, group.items[group.items.length - 1]!.messageIdx + 1)}
           t={t}
           locale={locale}
+          state={runToolState(calls, toolResults, toolClocks, group.items.some((entry) => entry.callsNotRun === true))}
         >
           {group.items.map((entry) => entry.node)}
         </ToolRunRow>
@@ -1354,6 +1406,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               }),
               messageIdx: part.index,
               ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
+              callsNotRun: messageCallsNotRun(stored),
             });
           }
           // The step in progress (the last segment) stays open; every earlier
@@ -1378,14 +1431,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     t={t}
                     locale={locale}
                   >
-                    {mergeSegmentViews(views, messages, t, locale, revealSegment).map((entry) => entry.node)}
+                    {mergeSegmentViews(views, messages, toolResultsMap, toolClocks, t, locale, revealSegment).map((entry) => entry.node)}
                   </ProcessDetailsGroup>
                 </div>
               ),
               messageIdx: groupStartIdx,
             });
           } else {
-            rendered.push(...mergeSegmentViews(views, messages, t, locale, revealSegment));
+            rendered.push(...mergeSegmentViews(views, messages, toolResultsMap, toolClocks, t, locale, revealSegment));
           }
         }
         idx = endIdx;
@@ -1465,6 +1518,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             }),
             messageIdx: part.index,
             ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
+            callsNotRun: messageCallsNotRun(stored),
           });
         }
 
@@ -1491,7 +1545,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 t={t}
                 locale={locale}
               >
-                {mergeSegmentViews(views, messages, t, locale, revealSegment).map((entry) => entry.node)}
+                {mergeSegmentViews(views, messages, toolResultsMap, toolClocks, t, locale, revealSegment).map((entry) => entry.node)}
               </ProcessDetailsGroup>
             </div>
             ),
@@ -1499,7 +1553,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           });
           continue;
         }
-        rendered.push(...mergeSegmentViews(views, messages, t, locale, revealSegment));
+        rendered.push(...mergeSegmentViews(views, messages, toolResultsMap, toolClocks, t, locale, revealSegment));
       }
 
       // What no segment covers, in its own place in the turn: a `!` command pi ran
