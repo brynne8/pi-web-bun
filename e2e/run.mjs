@@ -848,7 +848,7 @@ try {
       });
     }
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
-    console.log(`PASS: ${viewport.width}px E2E suites: ${[...plan.suites].filter((suite) => suite !== "navigation").join(", ")}`);
+    console.log(`PASS: ${viewport.width}px E2E suites: ${[...plan.suites].filter((suite) => !["sessions", "projects"].includes(suite)).join(", ")}`);
     await context.tracing.stop();
     await context.close();
     context = undefined;
@@ -856,7 +856,7 @@ try {
   }
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
-  if (plan.suites.has("navigation")) {
+  if (plan.suites.has("sessions")) {
     await checkSessionNavigation({
       browser,
       base,
@@ -866,6 +866,8 @@ try {
       api,
       deleteSession,
     });
+  }
+  if (plan.suites.has("projects")) {
     await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
     await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
     await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
