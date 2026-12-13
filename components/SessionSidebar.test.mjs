@@ -120,6 +120,7 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
   for (const ok of [true, false]) {
     const cleared = [];
     const deleted = [];
+    const toasts = [];
     const performDelete = vm.runInNewContext(code, {
       useCallback: (callback) => callback,
       encodeURIComponent,
@@ -128,10 +129,12 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
       onSessionDeleted: (id) => deleted.push(id),
       setConfirmDeleteRootId() {},
       loadSessions: async () => {},
+      showToast: (msg, actions) => toasts.push({ msg, actions }),
     });
     await performDelete({ root: session("main"), subagents: [session("side"), session("worker")] });
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ["main"]);
+    assert.deepEqual(deleted, ok ? ["main"] : []);
+    assert.equal(toasts.length, ok ? 0 : 1);
   }
   // A project's Delete all sessions clears what the server says it deleted.
   assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);
