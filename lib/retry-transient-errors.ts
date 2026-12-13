@@ -10,7 +10,7 @@ const UPSTREAM_HTTP2_STREAM_DROP = /http\/?2[ _-]?stream(?!ing)[^.\n]{0,24}?(?:f
 // Cloudflare's 522 is "the origin timed out", which a retry outlasts; a relay renders it as
 // the whole error ("522 status code (no body)"), so there is no wording to match beside it.
 // pi's list carries 520, 524 and 525 but not 522, so this is the same one-line gap.
-const TRANSIENT_GATEWAY_STATUS = /(?<![a-z0-9])522(?![a-z0-9])/;
+const TRANSIENT_GATEWAY_STATUS = /(?:^|[^a-z0-9])522(?![a-z0-9])/;
 
 // pi's NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN is private: from outside, its fatal
 // verdict and "not in the retryable list" are both just false. Re-check the account-limit
