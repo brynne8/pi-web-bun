@@ -7,6 +7,11 @@ import { isContextOverflow, type AssistantMessage } from "@earendil-works/pi-ai"
 // an HTTP/2 *stream* and a failure word in one clause, no period or newline between.
 const UPSTREAM_HTTP2_STREAM_DROP = /http\/?2[ _-]?stream(?!ing)[^.\n]{0,24}?(?:fail|reset|clos|terminat|abort|cancel|drop|broken|error)/i;
 
+// Cloudflare's 522 is "the origin timed out", which a retry outlasts; a relay renders it as
+// the whole error ("522 status code (no body)"), so there is no wording to match beside it.
+// pi's list carries 520, 524 and 525 but not 522, so this is the same one-line gap.
+const TRANSIENT_GATEWAY_STATUS = /(?<![a-z0-9])522(?![a-z0-9])/;
+
 // pi's NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN is private: from outside, its fatal
 // verdict and "not in the retryable list" are both just false. Re-check the account-limit
 // markers here so a relay wrapping a quota/billing body in transport wording stays fatal.
@@ -18,12 +23,12 @@ interface RetryJudgeHost {
   _isRetryableError?: (this: unknown, message: AssistantMessage) => boolean;
 }
 
-export function retryHttp2StreamDrops(session: object): void {
+export function retryTransientErrors(session: object): void {
   const host = session as RetryJudgeHost;
   const original = host._isRetryableError;
   // An SDK release that renames the judge leaves this installing a method nothing
   // calls, so the bug comes back on its own instead of breaking session startup.
-  // lib/retry-http2-stream-drops.test.mjs pins that name against the installed SDK so
+  // lib/retry-transient-errors.test.mjs pins that name against the installed SDK so
   // it comes back as a red suite, not as a quiet regression.
   if (typeof original !== "function") return;
   host._isRetryableError = function (this: unknown, message: AssistantMessage): boolean {
@@ -32,10 +37,9 @@ export function retryHttp2StreamDrops(session: object): void {
     if (original.call(this, message)) return true;
     // A user Stop arrives as stopReason "aborted", never "error", so it cannot be
     // retried by wording; context overflow belongs to compaction, not retry.
-    return message.stopReason === "error"
-      && !!message.errorMessage
-      && !isContextOverflow(message)
-      && !ACCOUNT_LIMIT_MARKERS.test(message.errorMessage)
-      && UPSTREAM_HTTP2_STREAM_DROP.test(message.errorMessage);
+    if (message.stopReason !== "error" || !message.errorMessage) return false;
+    if (isContextOverflow(message) || ACCOUNT_LIMIT_MARKERS.test(message.errorMessage)) return false;
+    return UPSTREAM_HTTP2_STREAM_DROP.test(message.errorMessage)
+      || TRANSIENT_GATEWAY_STATUS.test(message.errorMessage);
   };
 }

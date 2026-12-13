@@ -46,7 +46,7 @@ import { type McpHost } from "./mcp-host.ts";
 import { type DebugMcpHost, type DebugPendingReport, type DebugWrapperSnapshot } from "./debug-types.ts";
 import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command.ts";
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire.ts";
-import { retryHttp2StreamDrops } from "./retry-http2-stream-drops.ts";
+import { retryTransientErrors } from "./retry-transient-errors.ts";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues.ts";
 import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSessionPrices } from "./transcript-notices-server.ts";
 import { readSessionToolSelection } from "./session-tool-selection.ts";
@@ -497,7 +497,7 @@ export class AgentSessionWrapper {
     public readonly inner: AgentSessionLike,
     options: AgentSessionWrapperOptions = {},
   ) {
-    retryHttp2StreamDrops(inner);
+    retryTransientErrors(inner);
     this.exactSystemPrompt = options.exactSystemPrompt;
     this.chatOnly = options.chatOnly ?? false;
     this.webPlugins = options.webPlugins;

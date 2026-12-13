@@ -129,7 +129,7 @@ lib/rpc-manager.ts                      the registry of live wrappers, startRpcS
 lib/agent-session-wrapper.ts            one live session: its commands, extension UI, subagents, events
 lib/web-plugins.ts                      per-session web card registrations, tool roots and type stripping
 lib/web-card-shell.ts                   the sandboxed card frame's shell and bridge messages
-lib/retry-http2-stream-drops.ts         temporary wrap over AgentSession._isRetryableError, so a relay's dropped HTTP/2 stream retries (the private name is pinned by its test)
+lib/retry-transient-errors.ts           temporary wrap over AgentSession._isRetryableError, so a relay's dropped HTTP/2 stream and its 522 retry (the private name is pinned by its test)
 lib/pending-notifications.ts            index of background results that settled before the conversation had room for them, read (and waited on) by the await_results tool
 lib/pending-notifications-extension.ts  registers that tool on its own, so switching subagents off cannot hide background commands' results; also steers the turn-boundary reminder while results wait
 lib/background-notifications.ts         client-safe: the rail's notification rows — a batch's reports read off the messages, the ids the model took with `get_result` (a row's read state), a result fetched instead of delivered, the server's pushed pending ones merged in, three at a glance
