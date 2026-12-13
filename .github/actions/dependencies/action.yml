@@ -1,0 +1,26 @@
+name: Locked Node dependencies
+description: Install the CI runtime and reuse dependencies only for the same lockfile and platform.
+inputs:
+  variant:
+    description: Native-module platform boundary (host runner or Playwright image).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22.19.0
+        cache: npm
+    - uses: actions/cache/restore@v6
+      id: modules
+      with:
+        path: node_modules
+        key: modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-node22.19.0-${{ hashFiles('package-lock.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --prefer-offline --no-audit --no-fund
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}

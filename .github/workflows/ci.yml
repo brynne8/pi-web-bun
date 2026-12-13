@@ -14,28 +14,54 @@ concurrency:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    name: checks (${{ matrix.check }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, types]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/dependencies
         with:
-          node-version: 22.19.0
-          cache: npm
-      - run: npm ci
-      - run: npm run lint:eslint
-      - run: npx tsc --noEmit
-      - run: npm run test:node
+          variant: ubuntu-24.04
+      - if: matrix.check == 'lint'
+        run: npm run lint:eslint
+      - if: matrix.check == 'types'
+        run: npx tsc --noEmit
+
+  tests:
+    name: Node tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/dependencies
+        with:
+          variant: ubuntu-24.04
+      - run: >-
+          node --experimental-strip-types --test --test-shard=${{ matrix.shard }}/4
+          "app/**/*.test.mjs" "components/**/*.test.mjs" "hooks/**/*.test.mjs"
+          "lib/**/*.test.mjs" "public/**/*.test.mjs"
 
   playwright-version:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.get-version.outputs.version }}
+      matrix: ${{ steps.get-version.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: package-lock.json
+          sparse-checkout: |
+            package-lock.json
+            e2e/suites.mjs
+          sparse-checkout-cone-mode: false
       - id: get-version
         run: |
           VERSION=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
@@ -44,31 +70,35 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          MATRIX=$(node --input-type=module -e 'import { e2eMatrix } from "./e2e/suites.mjs"; console.log(JSON.stringify(e2eMatrix()))')
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   e2e:
+    name: WebKit (${{ matrix.suite }}, ${{ matrix.viewport }})
     needs: playwright-version
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # The image carries the WebKit build and the Linux libraries it needs, so the
-    # runner installs neither. The -noble suffix is published from Playwright 1.44
-    # on; an older pin needs -jammy.
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.playwright-version.outputs.matrix) }}
+    # The image carries the matching WebKit build and Linux libraries.
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/dependencies
         with:
-          node-version: 22.19.0
-          cache: npm
-      - run: npm ci
+          variant: playwright-${{ needs.playwright-version.outputs.version }}-noble
       - run: npm run build
       - run: npm run test:e2e
         env:
           E2E_SERVER_MODE: start
+          E2E_SUITE: ${{ matrix.suite }}
+          E2E_VIEWPORT: ${{ matrix.viewport }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-failure
+          name: e2e-failure-${{ matrix.suite }}-${{ matrix.viewport }}
           path: test-results/e2e/
           retention-days: 7
