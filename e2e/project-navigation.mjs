@@ -52,6 +52,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
         locale: "en-US", hasTouch: mobile, isMobile: mobile,
       });
+      await context.addInitScript(() => { if (window === window.top) localStorage.setItem("pi-web:sidebar-list-mode", "projects"); });
       await context.tracing.start({ screenshots: true, snapshots: true });
       const errors = [];
       const forbidden = [];

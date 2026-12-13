@@ -62,11 +62,20 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
+        const siblings = tabs.filter((other) => other !== tab && !other.kind && other.label === tab.label);
+        const parts = tab.filePath.split(/[\/]+/).filter(Boolean);
+        let label = tab.label;
+        if (!tab.kind && siblings.length > 0) {
+          for (let count = 2; count <= parts.length; count++) {
+            label = parts.slice(-count).join("/");
+            if (!siblings.some((other) => other.filePath.split(/[\/]+/).filter(Boolean).slice(-count).join("/") === label)) break;
+          }
+        }
         return (
           <div
             key={tab.id}
             role="tab"
-            aria-label={tab.kind === "terminal" ? t("terminal.tabLabel", { name: tab.label }) : tab.kind === "agent" ? t("subagent.tabLabel", { name: tab.label }) : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: tab.label }) : tab.kind === "side" ? t("sideChat.tabLabel") : tab.label}
+            aria-label={tab.kind === "terminal" ? t("terminal.tabLabel", { name: tab.label }) : tab.kind === "agent" ? t("subagent.tabLabel", { name: tab.label }) : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: tab.label }) : tab.kind === "side" ? t("sideChat.tabLabel") : label}
             aria-selected={isActive}
             draggable={Boolean(onReorderTab)}
             onDragStart={(event) => {
@@ -177,7 +186,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               }}
               title={tab.filePath}
             >
-              {tab.label}
+              {label}
             </span>
             <button
               draggable={false}
@@ -198,7 +207,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                 flexShrink: 0,
               }}
                title={t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")}
-               aria-label={`${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${tab.label}`}
+               aria-label={`${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${label}`}
             >
               <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <line x1="2" y1="2" x2="8" y2="8" />

@@ -363,7 +363,7 @@ export function AppShell() {
   const getResponsiveRightPanelWidth = useCallback(
     () => typeof window === "undefined"
       ? RIGHT_PANEL_FALLBACK_WIDTH
-      : getDefaultRightPanelWidth(window.innerWidth),
+      : getDefaultRightPanelWidth(),
     [],
   );
   const getResponsiveSidebarMaxWidth = useCallback(
@@ -859,7 +859,7 @@ export function AppShell() {
     // So does a turn's changed-file tab: its diffs came from that chat's messages.
     setTurnFileTabs([]);
     // Terminal tabs span workspaces and keep control of the panel while active.
-    if (!activeFileTabId || activeFileId || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
+    if (!activeFileTabId || activeFileId || (!rightPanelOpen && activeFileTabId === "bg-tasks") || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
       setActiveFileTabId(next.activeTabId);
       setRightPanelOpen(next.open);
     }
@@ -1980,6 +1980,7 @@ export function AppShell() {
         selectedCwd={selectedSession?.cwd ?? newSessionCwd ?? null}
         onCwdChange={handleCwdChange}
         onOpenFile={handleOpenFile}
+        activeFilePath={rightPanelOpen ? activeFileTab?.filePath : null}
         onFileEntryMoved={handleFileEntryMoved}
         onFileEntryDeleted={handleFileEntryDeleted}
         onOpenTerminal={handleOpenTerminal}

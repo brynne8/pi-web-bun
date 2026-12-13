@@ -487,6 +487,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
   const time = formatTime(message.timestamp);
   const canFork = !!forkEntryId && !!onFork;
+  const [actionFocused, setActionFocused] = useState(false);
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
 
@@ -515,6 +516,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   return (
     <div
       style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end" }}
+      onFocus={() => setActionFocused(true)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActionFocused(false); }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -564,8 +567,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
           {(canFork || canEdit || canCancelEdit) && (
             <div style={{
               display: "flex", gap: 3,
-              opacity: (hovered || forking || canCancelEdit) ? 1 : 0,
-              pointerEvents: (hovered || forking || canCancelEdit) ? "auto" : "none",
+              opacity: (hovered || actionFocused || forking || canCancelEdit) ? 1 : 0,
+              pointerEvents: (hovered || actionFocused || forking || canCancelEdit) ? "auto" : "none",
               transition: "opacity 0.12s",
             }}>
               {canEdit && !canCancelEdit && (

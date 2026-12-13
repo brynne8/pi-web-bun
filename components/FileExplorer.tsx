@@ -98,6 +98,7 @@ export interface FileRowTarget {
 
 interface Props {
   cwd: string;
+  activeFilePath?: string | null;
   onOpenFile: (filePath: string, fileName: string, options?: OpenFileOptions) => void;
   refreshKey?: number;
   /**
@@ -407,6 +408,8 @@ const HIDDEN_REASON_KEYS = {
 export const FileRow = memo(function FileRow({
   row,
   isDropTarget,
+  activeFile,
+  parentLabel,
   highlighted,
   gitStatus,
   containsChanges,
@@ -416,6 +419,8 @@ export const FileRow = memo(function FileRow({
 }: {
   row: FlatTreeRow;
   isDropTarget: boolean;
+  activeFile?: boolean;
+  parentLabel?: string;
   highlighted: boolean;
   gitStatus: GitFileStatus | null;
   containsChanges: boolean;
@@ -446,6 +451,7 @@ export const FileRow = memo(function FileRow({
         // thing about itself, so a new kind of row is not left without a menu.
         data-file-row-path={edit ? undefined : node.fullPath}
         data-file-row-is-dir={edit ? undefined : node.isDir ? "true" : "false"}
+        aria-current={activeFile ? "true" : undefined}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         draggable={!edit && node.fullPath !== ""}
@@ -504,9 +510,10 @@ export const FileRow = memo(function FileRow({
           opacity: dragging === node.fullPath ? 0.5 : 1,
           background: isDropTarget
             ? "color-mix(in srgb, var(--accent) 16%, transparent)"
-            : hovered
+            : activeFile ? "var(--bg-selected)" : hovered
               ? "var(--bg-hover)"
               : "transparent",
+          boxShadow: activeFile ? "inset 3px 0 var(--accent)" : undefined,
           outline: isDropTarget ? "1px dashed var(--accent)" : "none",
           outlineOffset: -1,
           borderRadius: 4,
@@ -549,6 +556,7 @@ export const FileRow = memo(function FileRow({
           {node.name}
         </span>
         )}
+        {parentLabel && <span className="sidebar-file-match-path" title={parentLabel}>{parentLabel}</span>}
         {!hovered && pendingLinkTarget && (
           <span
             title={t("files.outsideLink", { target: pendingLinkTarget })}
@@ -765,7 +773,7 @@ const OVERSCAN_PX = 240;
 function renderTreeRow(
   row: FlatTreeRow,
   onToggle: (fullPath: string, open: boolean) => void,
-  maps: { gitStatusByPath: Map<string, GitFileStatus>; changedDirectoryPaths: Set<string>; highlightedPaths: Set<string>; dropTargetPath: string | null },
+  maps: { gitStatusByPath: Map<string, GitFileStatus>; changedDirectoryPaths: Set<string>; highlightedPaths: Set<string>; dropTargetPath: string | null; activeFilePath?: string | null; parentLabel?: string },
   handlers: RefObject<RowHandlers>,
   t: Translate,
 ) {
@@ -778,6 +786,8 @@ function renderTreeRow(
     <FileRow
       row={row}
       isDropTarget={isDropTarget}
+      activeFile={!row.node.isDir && maps.activeFilePath === row.node.fullPath}
+      parentLabel={maps.parentLabel}
       highlighted={highlighted}
       gitStatus={gitStatus}
       containsChanges={containsChanges}
@@ -803,6 +813,7 @@ export const WindowedList = memo(function WindowedList({
   changedDirectoryPaths,
   highlightedPaths,
   dropTargetPath,
+  activeFilePath,
   handlers,
   cwd,
   changesViewMode,
@@ -818,6 +829,7 @@ export const WindowedList = memo(function WindowedList({
   changedDirectoryPaths: Set<string>;
   highlightedPaths: Set<string>;
   dropTargetPath: string | null;
+  activeFilePath?: string | null;
   handlers: RefObject<RowHandlers>;
   cwd: string;
   changesViewMode?: ChangesViewMode;
@@ -850,7 +862,7 @@ export const WindowedList = memo(function WindowedList({
     [offsets, effectiveScrollTop, viewportHeight, keepMounted],
   );
   const totalHeight = offsets[rows.length] ?? 0;
-  const maps = { gitStatusByPath, changedDirectoryPaths, highlightedPaths, dropTargetPath };
+  const maps = { gitStatusByPath, changedDirectoryPaths, highlightedPaths, dropTargetPath, activeFilePath };
   return (
     <div ref={listRef} style={{ position: "relative", height: totalHeight }}>
       {visibleIndices.map((index) => {
@@ -1038,6 +1050,7 @@ function ChangesViewToggleIcon({ mode }: { mode: ChangesViewMode }) {
 
 export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileExplorer({
   cwd,
+  activeFilePath,
   onOpenFile,
   refreshKey,
   onRowMenu,
@@ -1078,6 +1091,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const [searchPaths, setSearchPaths] = useState<string[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(false);
+  const [searchAsTree, setSearchAsTree] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -1309,13 +1323,17 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
   const searchRows = useMemo(() => {
     if (!(fileSearchOpen && hasSearchQuery) || searchLoading || searchError || searchPaths.length === 0) return [];
+    if (!searchAsTree) {
+      const nodes: FileNode[] = searchPaths.map((path) => ({ name: path.split("/").at(-1) ?? path, fullPath: joinFilePath(cwd, path), isDir: false, size: 0, loaded: true }));
+      return flattenFileTree(nodes, new Set(), () => null, () => ({ loading: false, error: null, pendingLink: null, allowError: null }));
+    }
     return flattenFileTree(
       searchRoots,
       searchExpanded,
       (node) => node.children ?? null,
       () => ({ loading: false, error: null, pendingLink: null, allowError: null }),
     );
-  }, [fileSearchOpen, hasSearchQuery, searchLoading, searchError, searchRoots, searchExpanded, searchPaths.length]);
+  }, [fileSearchOpen, hasSearchQuery, searchLoading, searchError, searchRoots, searchExpanded, searchAsTree, searchPaths, cwd]);
 
   // The windowed tree rows: the tree, or a one-line note while it loads, errors or is empty.
   const treeDisplayRows = useMemo(() => {
@@ -2061,9 +2079,14 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           {!searchLoading && !searchError && searchPaths.length === 0 && <div style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.noMatchingFiles")}</div>}
           {!searchLoading && !searchError && searchPaths.length > 0 && (
             <div>
-              {searchRows.map((row) => (
-                <div key={row.key}>{renderTreeRow(row, handleSearchToggle, { gitStatusByPath, changedDirectoryPaths, highlightedPaths, dropTargetPath }, handlersRef, t)}</div>
-              ))}
+              <div className="sidebar-file-match-tools">
+                <span>{searchPaths.length}</span>
+                <button type="button" aria-pressed={searchAsTree} onClick={() => setSearchAsTree((tree) => !tree)}>{t(searchAsTree ? "files.viewAsList" : "files.viewAsTree")}</button>
+              </div>
+              {searchRows.map((row) => {
+                const parentLabel = !searchAsTree ? getRelativeFilePath(getFileDirectory(row.node.fullPath), cwd) : undefined;
+                return <div key={row.key}>{renderTreeRow(row, handleSearchToggle, { gitStatusByPath, changedDirectoryPaths, highlightedPaths, dropTargetPath, activeFilePath, parentLabel }, handlersRef, t)}</div>;
+              })}
             </div>
           )}
         </div>
@@ -2096,6 +2119,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         <div style={{ padding: "2px 4px" }}>
           <WindowedList
             rows={treeDisplayRows}
+            activeFilePath={activeFilePath}
             scrollTop={scroll.scrollTop}
             viewportHeight={scroll.viewportHeight}
             offsetAbove={scroll.offsetAbove}

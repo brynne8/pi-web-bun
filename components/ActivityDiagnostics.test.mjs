@@ -92,7 +92,7 @@ function sessionList(html) {
 function detailOf(html) {
   const from = html.indexOf('<div class="debug-detail">');
   assert.notEqual(from, -1);
-  const to = html.indexOf('<div class="debug-row', from);
+  const to = html.indexOf("</details>", from);
   return html.slice(from, to === -1 ? html.length : to);
 }
 
@@ -104,21 +104,11 @@ function measure(html, key) {
   return html.slice(from, next === -1 ? html.indexOf("debug-col-server", from) : next);
 }
 
-/** The session list as lines: "# group", then rows "[sub ]name[ · this chat]" ("this chat": the row with the sidebar's bar). */
-function sessionLines(html) {
+function resident(html, name) {
   const list = sessionList(html);
-  const lines = [];
-  for (const match of list.matchAll(/class="debug-group-name">([^<]*)<|class="(debug-row(?: [a-z-]+)*)"|class="debug-row-name">([^<]*)<|class="debug-row-subagents"[^>]*>([^<]*)</g)) {
-    if (match[1] !== undefined) lines.push(`# ${match[1]}`);
-    else if (match[2] !== undefined) {
-      if (!match[2].includes("debug-list-head")) lines.push({ classes: match[2] });
-    }
-    else if (match[3] !== undefined) lines[lines.length - 1].name = match[3];
-    else lines[lines.length - 1].subagents = match[4] ?? "";
-  }
-  return lines.map((line) => (typeof line === "string"
-    ? line
-    : `${line.name}${line.subagents ?? ""}${line.classes.includes("is-current") ? " · this chat" : ""}`));
+  const mark = list.indexOf(`<span class="debug-resident-name">${name}</span>`);
+  assert.ok(mark >= 0, name);
+  return list.slice(list.lastIndexOf('<details class="debug-resident', mark), list.indexOf('</details>', mark) + 10);
 }
 
 // The browser's clock is far from the server's: only the time since the answer counts.
@@ -330,7 +320,7 @@ test("server countdowns run on the server's clock plus the time since its answer
   assert.ok(all.includes(`Reap countdown 8m 20s · timeout 10m 00s · reset 1m 40s ago · ${t("debug.server.idleHint")}`), all.join("\n"));
   assert.ok(all.includes("started 2× · last 6m 10s ago · closed 7m 10s ago"), "the chat's ↻ says when");
   assert.ok(text.includes("Uptime 2h 00m"));
-  assert.ok(text.includes("↻2"));
+  assert.ok(text.includes("started 2×"));
   // The browser's own times run on its own clock: next renewal 10 s after the 30 s mark.
   assert.ok(all.includes("Next renewal in 10s · every 15s · 2 sent · 0 unanswered · 0 failed · this page page-min"));
   assert.ok(text.includes("Lease renews in 10s Last renewal answered · 18 ms · 5s ago"), text);
@@ -354,7 +344,7 @@ test("one boxed word per stream and provider: this page's first and filled, othe
   const html = render();
   // The chat's badges sit in its row of the list, where every other session's are.
   const list = sessionList(html);
-  const card = list.slice(list.indexOf("debug-row is-current"), list.indexOf("debug-detail"));
+  const card = list.slice(list.indexOf("debug-resident is-current"), list.indexOf("debug-detail"));
   assert.doesNotMatch(detailOf(html), /debug-badge/, "none in the details under it");
   const labels = ariaLabels(card);
   assert.ok(labels.includes("SSE: 2 (this page 1, other page 1)"), labels.join("\n"));
@@ -423,8 +413,7 @@ test("a session row: up to three SSE and one Provider badge, then counts; this p
   answer.sessions = answer.sessions.map((entry) => (entry.sessionId === "notes-1" ? { ...entry, eventStreams: 5, providers: 2 } : entry));
   const grace = { id: 3, kind: "agent", label: "notes-1", state: "open", createdAt: LOCAL - MINUTE, opens: 1, errors: 0, lastOpenAt: null, lastErrorAt: null };
   const list = sessionList(render({ page: page({ sources: [...page().sources, grace] }), server: server({ reply: answer }) }));
-  const from = list.indexOf('<div class="debug-row" title="notes-1');
-  const row = list.slice(from, list.indexOf("</div>", from));
+  const row = resident(list, "Weekly plan");
   const badges = row.slice(row.indexOf('<span class="debug-row-badges">'), row.indexOf('<span class="debug-row-idle'));
   assert.equal(badges, [
     '<span class="debug-row-badges">',
@@ -438,14 +427,7 @@ test("a session row: up to three SSE and one Provider badge, then counts; this p
     '<span class="debug-run-more">+1</span></span>',
     "</span>",
   ].join(""));
-  // A wide panel's two columns leave the list narrow: the title keeps room, the badges wrap.
-  const wide = panelSource.slice(0, panelSource.indexOf("@container debug-panel (max-width: 520px)"));
-  assert.match(wide, /\.debug-row \{[^}]*grid-template-columns: 14px minmax\(96px, 1fr\) auto 104px;/);
-  assert.match(wide, /\.debug-row-badges \{[^}]*flex-wrap: wrap;\s*justify-content: flex-end;/);
-  // A narrow panel puts them on a line of their own under the title, which keeps its width.
-  const narrow = panelSource.slice(panelSource.indexOf("@container debug-panel (max-width: 520px)"));
-  assert.match(narrow, /\.debug-row \{\s*grid-template-columns: 14px minmax\(0, 1fr\) 64px;/);
-  assert.match(narrow, /\.debug-row-badges \{\s*grid-column: 2 \/ -1;\s*grid-row: 2;\s*flex-wrap: wrap;/);
+  assert.ok(row.includes("</summary><div class=\"debug-resident-body\">"));
 });
 
 test("the meter's slots say what holds them: SSE, File, Term; a connecting one dashed amber, empty ones dotted", () => {
@@ -475,37 +457,19 @@ test("the meter's slots say what holds them: SSE, File, Term; a connecting one d
   assert.deepEqual([...zhMeter.matchAll(/class="debug-badge[^"]*"[^>]*>([^<]*)</g)].map((match) => match[1]), ["SSE", "SSE", "文件", "终端"]);
 });
 
-test("sessions on the server: grouped by project, the chat's first, and a subagent none of them", () => {
-  // A subagent is listed once, in the rail's Agents section. Its family's row says how many the
-  // family holds; a row of its own here was the same child said twice, inches apart.
-  assert.deepEqual(sessionLines(render()), [
-    "# app",
-    "Current chat+1 · this chat",
-    "# notes",
-    "Weekly plan",
-    "# Not in the session list",
-    "other-se",
-  ]);
-  const list = sessionList(render());
-  assert.match(list, /class="debug-row is-current has-detail" title="this chat · s1 · alive · 2 event streams · 1 liveness providers · reap countdown 8m · started 2×">/);
-  // The chat's row: the sidebar's short bar beside its status, its badges with their holders, its
-  // details below it on the same tint.
-  const current = list.slice(list.indexOf("debug-row is-current"));
-  assert.match(current, /<span class="debug-row-status"><span class="debug-status" role="img" aria-label="alive"/);
-  assert.match(current, /aria-label="SSE: 2 \(this page 1, other page 1\)"/);
-  assert.match(current, /<\/div><div class="debug-detail"><div class="debug-detail-line"><span class="debug-detail-id">s1<\/span>/);
-  assert.match(panelSource, /\.debug-row\.has-detail \{\s*border-radius: 4px 4px 0 0;/);
-  assert.match(panelSource, /\.debug-row\.is-current::before \{\s*content: "";\s*position: absolute;\s*top: 5px;\s*left: 0;\s*width: 3px;\s*height: 14px;/);
-  assert.match(list, /<span class="session-tree-awaiting" role="img" aria-label="awaiting input" title="awaiting input"><\/span>/, "the sidebar's awaiting dot");
-  // A subagent's running spinner belonged to its own row, and that row is gone: what a family
-  // says now is how many subagents it holds.
-  assert.match(list, /<span class="debug-row-subagents" title="1 subagent sessions, listed in Agents">\+1<\/span>/);
-  assert.match(list, /<span class="debug-status-ring is-closing"><\/span>/);
-  assert.match(list, /title="1 event streams" role="img" aria-label="1 event streams"><span class="debug-badge is-muted" title="1 event streams">SSE<\/span><\/span>/);
-  // 3 min left when the server answered, 10 s ago.
-  assert.match(list, /<span class="debug-row-idle-text">2m 50s<\/span>/, "to the second");
-  // A head says what the columns are, above the first group.
-  assert.match(list, /^<div class="debug-list"><div class="debug-row debug-list-head" aria-hidden="true"><span><\/span><span>Session<\/span><span class="debug-list-head-holders">Held by<\/span><span class="debug-list-head-idle">Reap countdown<\/span><\/div><div class="debug-group">/);
+test("resident sessions put identity and state before inline readings", () => {
+  const html = render();
+  const current = resident(html, "Current chat");
+  assert.match(current, /^<details class="debug-resident is-current"><summary/);
+  const [overview, readings] = current.split("</summary>");
+  assert.match(overview, /Current chat.*debug-resident-project">app<\/span><span>alive<\/span>/);
+  assert.match(readings, /SSE: 2 \(this page 1, other page 1\)/);
+  assert.match(readings, /Next idle check in 8m 20s/);
+  assert.match(readings, /1 subagent sessions, listed in Agents/);
+  assert.match(readings, /debug-detail-id">s1/);
+  assert.match(resident(html, "Weekly plan").split("</summary>")[0], /notes<\/span><span>awaiting input<\/span>/);
+  assert.match(resident(html, "Weekly plan"), /Next idle check in 2m 50s/);
+  assert.match(resident(html, "other-se"), /<span>closing<\/span>/);
 });
 
 test("a chat that moved on waits for its own answer; a hidden page reads nothing", () => {
@@ -599,8 +563,8 @@ test("the run's chips show only what is true: no chip row while idle, amber for 
   assert.doesNotMatch(detailOf(render()), /debug-chip/);
   const busy = withRun({ running: true, streaming: true, promptRunning: true, pendingPrompts: 1, retrying: true });
   assert.match(detailOf(busy), /<span class="debug-chip is-dim">streaming<\/span><span class="debug-chip is-dim">prompt<\/span><span class="debug-chip is-warning">1 more prompts in flight<\/span><span class="debug-chip is-warning">retrying<\/span><span class="debug-line">/);
-  const row = busy.slice(busy.indexOf("debug-row is-current"), busy.indexOf("debug-detail"));
-  assert.match(row, /<span class="debug-status is-accent" title="running">/, "running is the status slot, not a chip");
+  const row = busy.slice(busy.indexOf("debug-resident is-current"), busy.indexOf("debug-detail"));
+  assert.match(row, /<span>running<\/span>/, "running is in the summary");
 });
 
 /** The chat's wrapper closing after Stop, its row's summary saying so too. */
@@ -627,11 +591,11 @@ test("notable states show in place and raise no fault", () => {
   });
   assert.doesNotMatch(html, /<ul/, "a state that is only worth knowing is not a fault");
   const list = sessionList(html);
-  const row = list.slice(list.indexOf("debug-row is-current"), list.indexOf("debug-detail"));
-  assert.match(row, /<span class="debug-status-ring is-closing"><\/span>/);
+  const row = list.slice(list.indexOf("debug-resident is-current"), list.indexOf("debug-detail"));
+  assert.match(row, /<span>closing<\/span>/);
   assert.match(detailOf(html), /<span class="debug-chip is-warning">closing 13s ago<\/span>/);
   // Closing after Stop: the stop square, then the time alone, amber; the tooltip says why.
-  assert.match(row, /<span class="debug-row-idle is-warning" title="Reap countdown 30s · timeout 10m 00s · Stopped: [^"]*">[^]*?<span class="debug-row-forced" role="img" aria-label="closes in 30s \(after Stop\)"[^>]*><\/span><span class="debug-row-idle-text">30s<\/span>/);
+  assert.match(row, /<span class="debug-row-idle is-warning" title="Reap countdown 30s · timeout 10m 00s · Stopped: [^"]*">[^]*?<span class="debug-row-forced" role="img" aria-label="closes in 30s \(after Stop\)"[^>]*><\/span><span class="debug-row-idle-text">closes in 30s \(after Stop\)<\/span>/);
   const stream = measure(html, "stream");
   assert.match(stream, /<span class="debug-chip is-accent">released while hidden<\/span><span class="debug-chip is-accent">Grace before close in 24s<\/span>/);
 });
@@ -641,12 +605,12 @@ test("a session closing after Stop carries a stop square, not the amber alone", 
     const answer = reply();
     answer.sessions = answer.sessions.map((entry) => (entry.sessionId === "notes-1" ? { ...entry, awaitingInput: false, running: true, forcedByStop } : entry));
     const list = sessionList(render({ server: server({ reply: answer }) }));
-    const from = list.indexOf('<div class="debug-row" title="notes-1');
-    return list.slice(from, list.indexOf("</div>", from));
+    return resident(list, "Weekly plan");
   };
   const forced = rowOf(true);
   const normal = rowOf(false);
-  assert.match(forced, /<span class="debug-row-idle is-warning">[^]*?<span class="debug-row-forced" role="img" aria-label="closes in 2m 50s \(after Stop\)" title="closes in 2m 50s \(after Stop\)"><\/span><span class="debug-row-idle-text">2m 50s<\/span>/);
+  assert.match(forced.split("</summary>")[0], /closes in 2m 50s/);
+  assert.match(forced, /<span class="debug-row-idle is-warning">[^]*?<span class="debug-row-forced" role="img" aria-label="closes in 2m 50s \(after Stop\)" title="closes in 2m 50s \(after Stop\)"><\/span><span class="debug-row-idle-text">closes in 2m 50s \(after Stop\)<\/span>/);
   assert.doesNotMatch(normal, /debug-row-forced/);
   // More than a class name apart: with every class dropped, the two rows still differ.
   const shape = (html) => html.replace(/ class="[^"]*"/g, "").replace(/ title="[^"]*"/g, "");
@@ -750,7 +714,7 @@ test("a tooltip holds the view still: the mouse on a titled element freezes what
   assert.match(readoutSource, /shown: held \?\? \{ page, server, samples \}/);
 });
 
-test("the activity view is one panel: faults, agents, commands, sessions, then one fold", () => {
+test("the activity view is one panel: faults, results, commands, agents, sessions, and diagnostics", () => {
   // One tab the rail always carries, without a close button, first in the default order.
   assert.match(shellSource, /const panelTabs: Tab\[\] = orderPanelTabs\(\[\s*\{\s*id: "bg-tasks",[^]*?kind: "bg-tasks" as const,\s*closable: false,\s*\},/);
   // Its count, and the button's badge, say what runs inside: the session's commands and its subagents.
@@ -760,19 +724,17 @@ test("the activity view is one panel: faults, agents, commands, sessions, then o
   // The section order is the order of what a reader can do about each of them.
   const body = between(activitySource, "return (\n    <div className=\"activity-panel\">", "const ACTIVITY_PANEL_CSS");
   for (const [before, after] of [
-    ['t("activity.problems")', "<ActivityAgents {...agents} />"],
-    ["<ActivityAgents {...agents} />", 't("bgTasks.title")}'],
-    ['t("bgTasks.title")}', 't("activity.sessions")}'],
-    ['t("activity.sessions")}', 't("activity.diagnostics")}'],
+    ['t("activity.problems")', "<ActivityNotifications"],
+    ["<ActivityNotifications", 't("bgTasks.title")}'],
+    ['t("bgTasks.title")}', "<ActivityAgents {...agents} />"],
+    ["<ActivityAgents {...agents} />", 't("activity.residentSessions")}'],
+    ['t("activity.residentSessions")}', 't("activity.diagnostics")}'],
   ]) {
     const at = body.indexOf(before);
     const next = body.indexOf(after, at + 1);
     assert.ok(at !== -1 && next > at, `${after.slice(0, 28)} comes after ${before.slice(0, 28)}`);
   }
-  // Only the numbers are foldable, and only they wait for the fold: mounted on opening, and the
-  // slower beat asked for while they are closed. They start open, so the fold is a way to get them
-  // out of the way rather than a door that has to be opened to see them.
-  assert.match(activitySource, /const \[detailsOpen, setDetailsOpen\] = useState\(true\);/, "open by default");
+  assert.match(activitySource, /const \[detailsOpen, setDetailsOpen\] = useState\(false\);/, "closed by default");
   assert.match(activitySource, /\{detailsOpen && \(\s*<DiagnosticsBoundary fallback=\{t\("debug\.failed"\)\}>\s*<DiagnosticsNumbers/);
   assert.match(activitySource, /pollingMs: detailsOpen \? DEBUG_POLL_MS : SLOW_POLL_MS/);
   // The sessions the server holds are what is running: they are not behind the fold.

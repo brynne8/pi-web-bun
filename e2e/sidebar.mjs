@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 
 /*
  * The sidebar's sessions and files in either layout: on a desktop the files
- * sit below the sessions by default (both in view; the files section may be
- * folded to its header row), phones and Settings › General › File browser
+ * open in a drawer over the sessions, while phones and Settings › General › File browser
  * "Separate tab" show one tab at a time. Both panels keep their ids in both.
  */
 
@@ -25,7 +24,12 @@ export async function showSidebarFiles(page) {
 export async function showSidebarSessions(page) {
   const tab = page.getByRole("tab", { name: "Sessions", exact: true });
   await tab.or(page.locator(".sidebar-brand")).first().waitFor();
-  if (await tab.count() && await tab.getAttribute("aria-selected") !== "true") await tab.click();
+  if (await tab.count()) {
+    if (await tab.getAttribute("aria-selected") !== "true") await tab.click();
+  } else {
+    const dock = page.locator(".sidebar-files-section-toggle");
+    if (await dock.getAttribute("aria-expanded") === "true") await dock.click();
+  }
   await page.locator("#session-sidebar-panel-sessions").waitFor({ state: "visible" });
 }
 
@@ -46,7 +50,7 @@ export async function checkFilesPlacement(page) {
   await files.waitFor();
   assert.equal(await tablist.count(), 0, "No tabs while the files sit below the sessions");
   await showSidebarFiles(page);
-  await page.getByRole("separator", { name: "Resize file browser", exact: true }).waitFor();
+  assert.equal(await page.locator("#session-sidebar-panel-sessions").getAttribute("inert"), "");
   const fileSearch = files.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
   // aria-expanded is mirrored from the sidebar; it is not proof the field is mounted.
@@ -74,8 +78,8 @@ export async function checkFilesPlacement(page) {
   await page.getByRole("tabpanel", { name: "Files", exact: true }).waitFor();
 
   await choose("Below sessions");
-  await sessions.waitFor();
   await files.waitFor();
+  await showSidebarFiles(page);
   assert.equal(await tablist.count(), 0);
   assert.equal(await tree.evaluate((element) => element.isConnected), true, "Switching layouts keeps the file tree mounted");
   assert.equal(await fileQuery.inputValue(), "e2e-placement", "and its file search");
@@ -83,4 +87,5 @@ export async function checkFilesPlacement(page) {
   await fileQuery.fill("");
   await fileSearch.click();
   await fileQuery.waitFor({ state: "detached" });
+  await showSidebarSessions(page);
 }

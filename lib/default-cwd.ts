@@ -1,5 +1,6 @@
 import { homeDir } from "./home-dir.ts";
 import path from "path";
+import { mkdir, mkdtemp } from "node:fs/promises";
 
 // "Use default directory" opens a fresh folder per day, ~/pi-cwd/<YYYYMMDD>.
 // The date keeps a first-time user from landing in a folder that already holds
@@ -16,4 +17,10 @@ export function localDateStamp(now = new Date()): string {
 
 export function defaultCwdPath(now = new Date(), home = homeDir()): string {
   return path.join(home, DEFAULT_CWD_PARENT, localDateStamp(now));
+}
+
+export async function ensureDefaultCwd(scratch = false, now = new Date(), home = homeDir()): Promise<string> {
+  const dir = defaultCwdPath(now, home);
+  await mkdir(dir, { recursive: true });
+  return scratch ? mkdtemp(path.join(dir, "scratch-")) : dir;
 }

@@ -251,7 +251,7 @@ function AgentRow({ session, sideTitle, main, selected, running, usage, onSelect
           {main ? <MainGlyph /> : <StatusIcon status={status} label={statusLabel} />}
         </span>
         <span className="agent-name">{primary}</span>
-        {hasUsage(usage) && <UsageLine usage={usage} />}
+        <span className="agent-state">{statusLabel}</span>
       </button>
       {onToggleTab && (
         <button

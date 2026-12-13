@@ -27,11 +27,11 @@ import type { SessionInfo } from "./types.ts";
 import { workspaceKeyOf } from "./workspace-memory.ts";
 
 export type SidebarLayout = "desktop" | "mobile";
-/** Families grouped by project (the default), or one list across projects, newest first. */
+/** One list across projects, newest first, or families grouped by project. */
 export type SidebarListMode = "projects" | "recent";
 /** The recent list's date sections, top to bottom. */
-export type RecentSection = "today" | "yesterday" | "week" | "earlier";
-export const RECENT_SECTIONS: readonly RecentSection[] = ["today", "yesterday", "week", "earlier"];
+export type RecentSection = "attention" | "today" | "yesterday" | "week" | "earlier";
+export const RECENT_SECTIONS: readonly RecentSection[] = ["attention", "today", "yesterday", "week", "earlier"];
 export type SidebarRowKind =
   | "pinned-header" | "session" | "pinned-more" | "group" | "group-more" | "group-empty"
   | "recent-header" | "spacer" | "footer-open" | "footer-archived" | "archive-group";
@@ -466,7 +466,8 @@ function localDaysBefore(dayStart: number, days: number): number {
  * 7 days before today (yesterday apart), or earlier. An unparsable time is
  * earlier.
  */
-export function recentSectionOf(family: SessionFamily, runningIds: ReadonlySet<string>, today: number): RecentSection {
+export function recentSectionOf(family: SessionFamily, runningIds: ReadonlySet<string>, today: number, awaitingIds?: ReadonlySet<string>): RecentSection {
+  if (awaitingIds && anyMemberIn(family, awaitingIds)) return "attention";
   if (anyMemberIn(family, runningIds)) return "today";
   const time = timeOf(family.latestModified);
   if (time >= today) return "today";
@@ -668,7 +669,7 @@ function pushRecentRows(
       || a.index - b.index);
   const bySection = new Map<RecentSection, SessionFamily[]>();
   for (const { family } of sorted) {
-    const section = recentSectionOf(family, input.runningIds, recent.today);
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds);
     const list = bySection.get(section);
     if (list) list.push(family);
     else bySection.set(section, [family]);
@@ -830,7 +831,9 @@ export function getRowOffsets(rows: readonly SidebarRow[], layout: SidebarLayout
   const offsets = new Array<number>(rows.length + 1);
   offsets[0] = 0;
   for (let index = 0; index < rows.length; index++) {
-    offsets[index + 1] = offsets[index] + heights[rows[index].kind];
+    const row = rows[index];
+    const extra = row.kind === "session" && row.context === "recent" ? (layout === "mobile" ? 8 : 14) : 0;
+    offsets[index + 1] = offsets[index] + heights[row.kind] + extra;
   }
   return offsets;
 }
@@ -1101,7 +1104,7 @@ export interface SessionRowLocation {
  * no row for it: not in the list (a fresh session not saved yet) or archived.
  */
 export function locateSessionRow(
-  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent">,
+  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent">,
   sessionId: string,
 ): SessionRowLocation | null {
   const family = getSessionFamily(input.sessions, sessionId);
@@ -1112,7 +1115,7 @@ export function locateSessionRow(
   }
   const recent = input.listMode === "recent" ? input.recent : undefined;
   if (recent) {
-    const section = recentSectionOf(family, input.runningIds, recent.today);
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds);
     return { rowKey: `session:recent:${family.root.id}`, projectKey, unfoldPinned: false, unfoldGroup: false, unfoldRecent: recent.collapsed.has(section) ? section : null };
   }
   const unfoldGroup = Object.hasOwn(input.groupExpansion, projectKey) && input.groupExpansion[projectKey] === false;

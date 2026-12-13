@@ -262,6 +262,19 @@
   text-align: left;
 }
 
+.session-tree-session.is-recent .session-tree-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 1px 8px;
+}
+.session-tree-session.is-recent .session-tree-meta { grid-area: 1 / 2; }
+.session-tree-recent-project {
+  grid-column: 1 / -1; color: var(--text-muted); font-family: var(--font-mono);
+  font-size: 11px; line-height: 1.4; min-width: 0;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+
 /* A saved session's main control is a link (middle-click, Ctrl/Cmd-click open
    it in a new tab): it looks exactly like the button it replaced. */
 a.session-tree-main {
@@ -1033,15 +1046,8 @@ a.session-tree-main {
   padding-bottom: 56px;
 }
 
-/* With the files below, the toast sits at the bottom of the sessions, above
-   the files section (its height, or folded its header row and its line), so
-   it never covers the file tree. The
-   sessions' live region, at the root; the files have their own (below). */
+/* The session toast sits above the files dock. */
 .session-sidebar.is-files-below .sidebar-toast-region {
-  bottom: calc(var(--sidebar-files-height, 320px) + 8px);
-}
-
-.session-sidebar.is-files-below.is-files-collapsed .sidebar-toast-region {
   bottom: calc(var(--row-height) + 9px);
 }
 
@@ -1314,65 +1320,72 @@ a.session-tree-main {
   overflow: hidden;
 }
 
-/* The files below the sessions: the sessions fill what the files leave and
-   keep a few rows (SESSIONS_SECTION_MIN_HEIGHT in SessionSidebar.tsx); the
-   files section is as tall as the separator sets (--sidebar-files-height, on
-   the root), its top border the line between them. A sidebar too short for
-   both (a landscape phone, a short window) shrinks the files, never past
-   their header row: the sessions' zero basis freezes them at their minimum,
-   so the files take the whole shortfall and nothing runs past the root.
-   Folded, it is its header row alone (28px and its line, a height in pixels
-   so a fold can move to it), at the bottom, and the sessions take the
-   rest. */
-.session-sidebar.is-files-below .sidebar-sessions-panel {
-  flex-basis: 0;
-  min-height: 120px;
-}
+.session-sidebar.is-files-below .sidebar-sessions-panel { flex: 1 1 0; }
 
 .session-sidebar.is-files-below .sidebar-files-panel {
-  flex: 0 1 auto;
-  height: var(--sidebar-files-height, 320px);
-  min-height: calc(var(--row-height) + 1px);
+  flex: none;
   border-top: 1px solid var(--border);
 }
 
-.session-sidebar.is-files-below.is-files-collapsed .sidebar-files-panel {
-  height: calc(var(--row-height) + 1px);
-}
-
-/* A fold or an unfold (only those: .is-files-folding is on the root while
-   one runs, never for a drag, keys, a window resize or a layout switch)
-   moves the files' height between the separator's and the header row's,
-   the sessions growing or shrinking to match, and the toast above them
-   with it. The body shows from the start of an unfold and stays, inert,
-   to the end of a fold (SessionSidebar.tsx). */
+.session-sidebar.is-files-below:not(.is-files-collapsed) .sidebar-files-panel,
 .session-sidebar.is-files-below.is-files-folding .sidebar-files-panel {
-  transition: height 180ms ease-out;
+  position: absolute;
+  inset: var(--sidebar-header-height, 36px) 0 0;
+  z-index: 2;
+  background: var(--bg);
 }
 
-.session-sidebar.is-files-below.is-files-folding .sidebar-toast-region {
-  transition: bottom 180ms ease-out;
+.session-sidebar.is-files-below.is-files-folding.is-files-collapsed .sidebar-files-panel {
+  background: transparent;
+  pointer-events: none;
 }
 
-/* The separator between them: a 12px hit area centred on the files
-   section's top border, which is the line it shows; the sidebar's own
-   handle (app/globals.css, .panel-resize-handle) turned on its side, so
-   hover, focus and a drag look the same. */
-.panel-resize-handle.sidebar-files-resize-handle {
-  width: auto;
-  height: 12px;
-  margin: -6px 0;
-  flex: 0 0 12px;
-  cursor: row-resize;
+.session-sidebar.is-files-below .sidebar-files-section {
+  order: 2;
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  pointer-events: auto;
 }
 
-.panel-resize-handle.sidebar-files-resize-handle::after {
-  top: 5px;
-  right: 0;
-  bottom: auto;
-  left: 0;
-  width: auto;
-  height: 2px;
+.session-sidebar.is-files-below .sidebar-files-body { flex: 1 1 auto; }
+.session-sidebar.is-files-below.is-files-collapsed .sidebar-files-keys { display: none; }
+.session-sidebar.is-files-below.is-files-collapsed .sidebar-files-section-toggle { flex: 1; }
+.sidebar-files-dock-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.sidebar-file-match-tools { display: flex; justify-content: space-between; align-items: center; padding-inline: 6px; color: var(--text-muted); font-size: 11px; }
+.sidebar-file-match-tools button { min-height: 28px; color: var(--accent); }
+.sidebar-file-match-path { min-width: 0; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
+.sidebar-drawer-actions { display: flex; flex: none; justify-content: space-between; padding: 2px 8px; }
+.sidebar-drawer-actions .sidebar-tool-button { width: 24px; }
+.sidebar-workplace {
+  box-sizing: border-box; position: fixed; inset: 0; margin: auto; height: fit-content;
+  width: min(450px, calc(100% - 24px)); max-height: 90dvh;
+  padding: 16px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg); color: var(--text); font: inherit;
+  box-shadow: 0 16px 48px rgb(0 0 0 / .16);
+}
+.sidebar-workplace::backdrop { background: rgb(0 0 0 / .42); }
+.sidebar-workplace-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sidebar-workplace-head h2 { font-size: 17px; font-weight: 650; }
+.sidebar-workplace-head button { min-width: 36px; min-height: 36px; font-size: 20px; }
+.sidebar-workplace-door { display: flex; flex-direction: column; width: 100%; gap: 3px; align-items: flex-start; padding: 12px; min-height: 44px; text-align: start; border-top: 1px solid var(--border); border-radius: 6px; }
+.sidebar-workplace-door.is-primary { background: var(--bg-selected); }
+.sidebar-workplace-door:hover, .sidebar-workplace-browse:hover { background: var(--bg-hover); }
+.sidebar-workplace-door strong { font-size: 14px; }
+.sidebar-workplace-door small { color: var(--text-muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.sidebar-workplace input { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); color: var(--text); font-size: 16px; }
+.sidebar-workplace-projects { max-height: 27dvh; overflow: auto; }
+.sidebar-workplace-browse { padding: 8px 12px; color: var(--accent); min-height: 44px; }
+.sidebar-workplace [role="alert"] { color: var(--danger); overflow-wrap: anywhere; }
+.sidebar-list-mode-label { font-size: 11px; white-space: nowrap; }
+.sidebar-header .sidebar-list-mode-toggle { width: auto; padding-inline: 5px; }
+
+.session-sidebar.is-files-folding .sidebar-files-body { animation: sidebar-drawer-in 180ms ease-out; }
+.session-sidebar.is-files-folding.is-files-collapsed .sidebar-files-body { animation: sidebar-drawer-out 180ms ease-in both; }
+@keyframes sidebar-drawer-in { from { transform: translateY(16px); opacity: 0; } }
+@keyframes sidebar-drawer-out { to { transform: translateY(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .session-sidebar.is-files-folding .sidebar-files-body { animation: none; }
 }
 
 /* Below the sessions, the files' right edge is the session times': a
@@ -1489,6 +1502,7 @@ a.session-tree-main {
 
 /* Under that row (or the whole files tab): the head, then the tree filling
    the rest. Hidden while the section is folded, never unmounted. */
+.sidebar-files-body[hidden] { display: none; }
 .sidebar-files-body {
   display: flex;
   flex: 1 1 auto;

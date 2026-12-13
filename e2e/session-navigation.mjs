@@ -41,8 +41,8 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   const initialIds = await sessionIds();
 
   const panel = (target) => target.locator("#session-sidebar-panel-sessions");
-  const row = (target, id, where = "group") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
-  const link = (target, id, where = "group") => row(target, id, where).locator("a.session-tree-main");
+  const row = (target, id, where = "recent") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
+  const link = (target, id, where = "recent") => row(target, id, where).locator("a.session-tree-main");
   const content = {
     [a.id]: (target) => target.locator(`[data-entry-id="${a.entry}"]:not([data-message-role])`).filter({ hasText: a.text }),
     [b.id]: (target) => target.locator(`[data-entry-id="${b.entry}"]:not([data-message-role])`).filter({ hasText: b.text }),
@@ -261,7 +261,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await page.keyboard.press("f");
     const copyId = (await (await forked).json()).session.id;
     try {
-      await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] a.session-tree-main`) === true, `session:group:${copyId}`);
+      await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] a.session-tree-main`) === true, `session:recent:${copyId}`);
       assert.equal(await link(page, copyId).getAttribute("href"), `?session=${copyId}`);
       console.log("PASS: after a keyboard Fork, focus lands on the copy row's link");
     } finally {

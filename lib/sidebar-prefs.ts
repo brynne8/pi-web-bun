@@ -183,13 +183,12 @@ export function savePinnedCollapsed(
   }
 }
 
-/** The session list's mode: by project unless the browser saved the recent list. */
+/** Restores the browser's explicit list choice. */
 export function loadListMode(storage: StorageLike | null = getBrowserStorage()): SidebarListMode {
-  if (!storage) return "projects";
   try {
-    return storage.getItem(LIST_MODE_STORAGE_KEY) === "recent" ? "recent" : "projects";
+    return storage?.getItem(LIST_MODE_STORAGE_KEY) === "projects" ? "projects" : "recent";
   } catch {
-    return "projects";
+    return "recent";
   }
 }
 
@@ -251,11 +250,10 @@ export function saveShowIgnoredFiles(
  * the browser saved it folded. The tabs layout ignores it.
  */
 export function loadFilesCollapsed(storage: StorageLike | null = getBrowserStorage()): boolean {
-  if (!storage) return false;
   try {
-    return storage.getItem(FILES_COLLAPSED_STORAGE_KEY) === "true";
+    return storage?.getItem(FILES_COLLAPSED_STORAGE_KEY) !== "false";
   } catch {
-    return false;
+    return true;
   }
 }
 

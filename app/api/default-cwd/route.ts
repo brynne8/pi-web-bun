@@ -1,15 +1,11 @@
 import { NextResponse } from "vinext/shims/server";
-import { mkdirSync } from "fs";
-import { defaultCwdPath } from "@/lib/default-cwd";
+import { ensureDefaultCwd } from "@/lib/default-cwd";
 
 // POST /api/default-cwd
-// Creates ~/pi-cwd/<YYYYMMDD> (local date) if it doesn't exist and returns the path.
-// The client then selects it through /api/cwd/validate like any other directory.
-export async function POST() {
+export async function POST(request: Request) {
   try {
-    const dir = defaultCwdPath();
-    mkdirSync(dir, { recursive: true });
-    return NextResponse.json({ cwd: dir });
+    const cwd = await ensureDefaultCwd(new URL(request.url).searchParams.get("scope") === "session");
+    return NextResponse.json({ cwd });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

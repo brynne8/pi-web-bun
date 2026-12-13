@@ -1467,7 +1467,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const isLocalCommand = bashMode
     || value.trimStart().startsWith("!")
     || (slashQuery !== null && BUILTIN_SLASH_COMMANDS.some((c) => c.name === slashQuery));
-  const hasAnyModel = Boolean(model) || (modelList ? modelList.length > 0 : false) || (Array.isArray(modelNames) ? modelNames.length > 0 : Boolean(modelNames));
+  const modelIsKnown = !!model && model.modelId !== "unknown";
+  const hasAnyModel = modelIsKnown || (modelList ? modelList.length > 0 : false) || Object.keys(modelNames ?? {}).length > 0;
   const modelAvailability: "ready" | "loading" | "error" | "none" = hasAnyModel
     ? "ready"
     : modelError
@@ -2150,7 +2151,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return thinkingLevelMap[lvl] ?? lvl;
   })();
   const rawToolPresetLabel = Object.entries(TOOL_PRESET_MAP).find(([, v]) => v === (toolPreset ?? "configured"))?.[0] ?? "configured";
-  const toolPresetLabel = rawToolPresetLabel === "chat-only" ? t("chat.chatOnly") : rawToolPresetLabel;
+  const toolPresetName = (preset: ToolPresetLabel) => {
+    if (preset === "configured") return t("chat.configuredTools");
+    if (preset === "chat-only") return t("chat.chatOnly");
+    if (preset === "read-only") return t("chat.readOnlyTools", { count: 4 });
+    if (preset === "default") return t("chat.builtInTools", { count: 4 });
+    return t("chat.allBuiltInTools");
+  };
+  const toolPresetLabel = toolPresetName(rawToolPresetLabel as ToolPresetLabel);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -3182,7 +3190,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 letterSpacing: "-0.01em",
               }}
             >
-              配置模型
+              {t("common.models")}
             </button>
           ) : (
             <button
@@ -3264,10 +3272,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </svg>
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
-            {(modelOptions.length > 0 || model || modelError) && onModelChange && (
+            {modelAvailability === "none" && onOpenModelSettings ? (
+              <button type="button" className="composer-configure-model" onClick={onOpenModelSettings}>{t("chat.noAvailableModels")} · {t("common.models")} →</button>
+            ) : (modelOptions.length > 0 || model || modelError) && onModelChange && (
               <ModelSelector
                 options={modelOptions}
-                value={model}
+                value={modelIsKnown ? model : null}
                 onChange={onModelChange}
                 onReselect={onModelChange}
                 busy={modelSwitching}
@@ -3501,12 +3511,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     {TOOL_PRESETS.map((lvl) => {
                       const preset = TOOL_PRESET_MAP[lvl];
                       const isActive = (toolPreset ?? "configured") === preset;
-                      let desc: string;
-                      if (lvl === "configured") desc = t("chat.configuredTools");
-                      else if (lvl === "chat-only") desc = t("chat.chatOnly");
-                      else if (lvl === "read-only") desc = t("chat.readOnlyTools", { count: 4 });
-                      else if (lvl === "default") desc = t("chat.builtInTools", { count: 4 });
-                      else desc = t("chat.allBuiltInTools");
+                      const label = toolPresetName(lvl);
                       return (
                         <button
                           key={lvl}
@@ -3527,8 +3532,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                           {isActive
                             ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>
                             : <span style={{ width: 10, flexShrink: 0 }} />}
-                          <span style={{ flex: 1 }}>{lvl}</span>
-                          <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 8 }}>{desc}</span>
+                          <span style={{ flex: 1 }}>{label}</span>
+                          <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 8 }}>{lvl}</span>
                         </button>
                       );
                     })}

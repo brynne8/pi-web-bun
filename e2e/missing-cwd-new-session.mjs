@@ -61,6 +61,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const mobile = viewport.width < 500;
     const context = await newTestContext(browser, { viewport, locale: "en-US", hasTouch: mobile, isMobile: mobile });
+    await context.addInitScript(() => { if (window === window.top) localStorage.setItem("pi-web:sidebar-list-mode", "projects"); });
     const errors = [];
     const created = [];
     const page = await context.newPage();
@@ -82,7 +83,17 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const newButton = page.locator(".sidebar-new-button");
+    const chooser = page.locator(".sidebar-workplace");
     const picker = page.getByRole("dialog", { name: "Select directory" });
+    const openWorkplace = async () => {
+      await newButton.click();
+      await chooser.waitFor();
+    };
+    const browseFromWorkplace = async () => {
+      await chooser.getByRole("button", { name: "Choose or create a project", exact: true }).click();
+      await chooser.getByRole("button", { name: "Select directory…", exact: true }).click();
+      await picker.waitFor();
+    };
     const selectedHref = () => page.evaluate(() =>
       document.querySelector("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']")?.getAttribute("href") ?? null);
     const showSessions = async () => {
@@ -141,8 +152,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     try {
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root}`);
-      await newButton.click();
+      await openWorkplace();
+      await chooser.getByRole("button", { name: /^Continue in / }).click();
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       assert.equal(await picker.count(), 0);
@@ -150,10 +161,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A removed plain project folder: New asks for a folder instead.
       await open(fixture.plain);
       assert.equal(await selectedHref(), `?session=${fixture.plain.id}`);
-      assert.equal(await newButton.getAttribute("title"), `${fixture.plain.cwd} no longer exists. Choose a folder for a new session`);
-      assert.equal(await newButton.isEnabled(), true);
-      await newButton.click();
-      await picker.waitFor();
+      await openWorkplace();
+      await browseFromWorkplace();
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });
       await cancelKeeps(fixture.plain, newButton);
 
@@ -169,7 +178,10 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
         const input = page.locator(".chat-input-textarea");
         await input.focus();
         await page.keyboard.press("Control+Alt+n");
-        await cancelKeeps(fixture.plain, input);
+        await chooser.waitFor();
+        await page.keyboard.press("Escape");
+        await chooser.waitFor({ state: "hidden" });
+        assert.ok(await focused(input));
       }
 
       // Another project's "+" starts in that project's root at once.
@@ -181,7 +193,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
 
       // A chosen folder gets the new session, in that folder's project.
       await open(fixture.plain);
-      await newButton.click();
+      await openWorkplace();
+      await browseFromWorkplace();
       await pickerSettled();
       await picker.locator("input").first().fill(fixture.chosen);
       await picker.getByRole("button", { name: "Select this folder", exact: true }).click();
@@ -192,8 +205,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0);
       // A folder that exists: New starts there at once.
       await showSessions();
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen}`);
-      await newButton.click();
+      await openWorkplace();
+      await chooser.getByRole("button", { name: /^Continue in / }).click();
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       await nextFrames();
       assert.equal(await picker.count(), 0);

@@ -1,11 +1,11 @@
 "use client";
 
-import { Component, Fragment, useMemo, type ReactNode } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugSessionDetail, DebugSessionSummary, DebugSnapshotResponse } from "@/lib/debug-types";
 import type { SessionInfo } from "@/lib/types";
 import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers.ts";
 import { sessionRowTitle } from "./SessionTree";
-import { FolderIcon, SpinnerIcon } from "./SidebarIcons";
+import { SpinnerIcon } from "./SidebarIcons";
 import {
   DEBUG_CLOSE_REASON_KEYS,
   DEBUG_LEASE_OUTCOME_KEYS,
@@ -23,7 +23,6 @@ import {
   debugIssues,
   debugPoolKindCounts,
   debugServerClock,
-  debugSessionTitle,
   debugSlotTitle,
   debugStatusState,
   debugTargetSessionId,
@@ -901,36 +900,25 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx }: {
     <div className="debug-list">
       {lead}
       {groups.length === 0 && !(detail && !listed) && <div className="debug-empty">{t("debug.none")}</div>}
-      {/* What the rows' columns are: the badges and the countdown say nothing on their own. */}
-      {groups.length > 0 && (
-        <div className="debug-row debug-list-head" aria-hidden="true">
-          <span />
-          <span>{t("debug.sessions.head.session")}</span>
-          <span className="debug-list-head-holders">{t("debug.sessions.head.holders")}</span>
-          <span className="debug-list-head-idle">{t("debug.server.idle")}</span>
-        </div>
-      )}
+
       {groups.map((group) => (
         <div key={group.key} className="debug-group">
-          <div className="debug-group-head">
-            {group.name !== null && <FolderIcon size={11} />}
-            <span className="debug-group-name">{group.name ?? t("debug.sessions.unlisted")}</span>
-            <span className="debug-group-count">{group.rows.filter((row) => row.summary !== null).length}</span>
-          </div>
+
           {group.rows.map((row) => {
             const mine = row.current && detail?.sessionId === row.id ? detail : null;
             return (
-              <Fragment key={row.id}>
-                <SessionRow
-                  row={row}
-                  sources={sources}
-                  idleTimeoutMs={reply.server.idleTimeoutMs}
-                  clock={clock}
-                  ctx={ctx}
-                  current={mine ? currentRowExtras(mine, clock, ctx) : undefined}
-                />
+              <SessionRow
+                key={row.id}
+                row={row}
+                project={group.name}
+                sources={sources}
+                idleTimeoutMs={reply.server.idleTimeoutMs}
+                clock={clock}
+                ctx={ctx}
+                current={mine ? currentRowExtras(mine, clock, ctx) : undefined}
+              >
                 {mine && <SessionDetail detail={mine} clock={clock} ctx={ctx} />}
-              </Fragment>
+              </SessionRow>
             );
           })}
         </div>
@@ -1208,8 +1196,10 @@ function CardMcp({ detail, clock, ctx }: { detail: DebugSessionDetail; clock: De
   );
 }
 
-function SessionRow({ row, sources, idleTimeoutMs, clock, ctx, current }: {
+function SessionRow({ row, project, sources, idleTimeoutMs, clock, ctx, current, children }: {
   row: DebugSessionRow;
+  project: string | null;
+  children?: ReactNode;
   sources: DebugPageReading["sources"];
   idleTimeoutMs: number;
   clock: DebugServerClock;
@@ -1222,35 +1212,32 @@ function SessionRow({ row, sources, idleTimeoutMs, clock, ctx, current }: {
   const name = row.info ? sessionRowTitle(row.info) : shortDebugId(row.id);
   const remaining = summary && summary.nextIdleCheckAt !== null ? clock.remaining(summary.nextIdleCheckAt) : null;
   const state = summary ? debugStatusState(summary) : null;
-  // The chat's row with its details: they follow on the same tint.
-  const className = ["debug-row", row.current && "is-current", current && "has-detail", row.placeholder && "is-placeholder"]
-    .filter(Boolean)
-    .join(" ");
   return (
-    <div
-      className={className}
-      title={join([row.current && t("debug.sessions.current"), summary ? debugSessionTitle(summary, remaining, t) : name])}
-    >
-      <span className="debug-row-status">{state && <StatusSlot state={state} label={t(DEBUG_STATUS_KEYS[state])} />}</span>
-      <span className="debug-row-title">
-        <span className="debug-row-name">{name}</span>
-        {row.subagents > 0 && (
-          <span className="debug-row-subagents" title={t("debug.server.subagentsTitle", { count: row.subagents })}>{`+${row.subagents}`}</span>
+    <details className={`debug-resident${row.current ? " is-current" : ""}`}>
+      <summary className="debug-resident-summary">
+        <span className="debug-resident-name">{name}</span>
+        <span className="debug-resident-meta">
+          {project && <span className="debug-resident-project">{project}</span>}
+          {state && <span>{t(DEBUG_STATUS_KEYS[state])}</span>}
+          {summary?.forcedByStop && remaining !== null && (
+            <span className="is-warning">{t("debug.overlay.closesIn", { time: formatDebugSeconds(remaining, t) })}</span>
+          )}
+        </span>
+        <svg className="debug-resident-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+      </summary>
+      <div className="debug-resident-body">
+        {summary && (
+          <div className="debug-resident-readings">
+            <span>{t("debug.overlay.streams", { count: summary.eventStreams })}</span>
+            <SessionRowCells summary={summary} mine={pageAgentStreamCount(sources, row.id)} remaining={remaining}
+              idleTimeoutMs={idleTimeoutMs} t={t} badges={current?.badges} idleTitle={current?.idleTitle} />
+            {row.subagents > 0 && <span>{t("debug.server.subagentsTitle", { count: row.subagents })}</span>}
+            {summary.starts > 1 && <span title={current?.startsTitle}>{t("debug.overlay.starts", { count: summary.starts })}</span>}
+          </div>
         )}
-        {summary && summary.starts > 1 && <span className="debug-row-starts" title={current?.startsTitle}>{`↻${summary.starts}`}</span>}
-      </span>
-      {summary && (
-        <SessionRowCells
-          summary={summary}
-          mine={pageAgentStreamCount(sources, row.id)}
-          remaining={remaining}
-          idleTimeoutMs={idleTimeoutMs}
-          t={t}
-          badges={current?.badges}
-          idleTitle={current?.idleTitle}
-        />
-      )}
-    </div>
+        {children}
+      </div>
+    </details>
   );
 }
 
@@ -1294,7 +1281,7 @@ function SessionRowCells({ summary, mine, remaining, idleTimeoutMs, t, badges, i
             )}
             {/* Closing after Stop, at every width: a stop square, not the amber alone. */}
             {summary.forcedByStop && <span className="debug-row-forced" role="img" aria-label={forcedLabel} title={forcedLabel} />}
-            <span className="debug-row-idle-text">{formatDebugSeconds(remaining, t)}</span>
+            <span className="debug-row-idle-text">{summary.forcedByStop ? forcedLabel : t("debug.server.nextCheck", { time: formatDebugSeconds(remaining, t) })}</span>
           </>
         )}
       </span>
@@ -1836,6 +1823,23 @@ export const DIAGNOSTICS_CSS = `
     font-size: 10px;
     font-variant-numeric: tabular-nums;
   }
+  .debug-resident { border-radius: 5px; }
+  .debug-resident.is-current { background: var(--bg-selected); }
+  .debug-resident-summary {
+    display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 3px 8px;
+    align-items: center; padding: 7px 8px; border-radius: 5px; cursor: pointer; list-style: none;
+  }
+  .debug-resident-summary::-webkit-details-marker { display: none; }
+  .debug-resident-summary:hover { background: var(--bg-hover); }
+  .debug-resident-name { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+  .debug-resident.is-current .debug-resident-name { font-weight: 600; }
+  .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--text-muted); }
+  .debug-resident-project { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .debug-resident-chevron { grid-area: 1 / 2 / 3 / 3; color: var(--text-muted); }
+  .debug-resident[open] .debug-resident-chevron { transform: rotate(180deg); }
+  .debug-resident-body { padding: 6px 8px 8px; border-top: 1px solid var(--border); }
+  .debug-resident-readings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .debug-resident-readings .debug-row-idle { margin-inline-start: auto; }
   .debug-row {
     display: grid;
     min-height: 24px;

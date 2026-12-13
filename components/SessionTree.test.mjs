@@ -325,15 +325,15 @@ test("pinned rows name their project and archived rows offer restore with the fa
   assert.doesNotMatch(archived, /aria-label="Archive"/);
 });
 
-test("recent rows are pinned rows: the project in the right column until a status takes its place, and in the tooltip", () => {
+test("recent rows keep the project on a second line even when status replaces the time", () => {
   const recent = rowMarkup(render({ rows: [sessionRow(session("r"), { context: "recent" })] }), "session:recent:r");
-  assert.match(recent, /<span class="session-tree-meta"><span class="session-tree-project">app<\/span><\/span>/);
+  assert.match(recent, /<span class="session-tree-recent-project" title="app">app<\/span><span class="session-tree-meta">/);
   assert.match(recent, /aria-label="Archive"/);
   assert.match(recent, /title="first r\napp · 3 msgs · /);
   for (const [status, mark] of [[{ running: true }, /is-running/], [{ unread: true }, /session-tree-unread/], [{ running: true, awaiting: true }, /session-tree-awaiting/]]) {
     const row = rowMarkup(render({ rows: [sessionRow(session("s"), { context: "recent", status })] }), "session:recent:s");
     assert.match(row, mark);
-    assert.doesNotMatch(row, /session-tree-project/, "a status takes the project's place");
+    assert.match(row, /class="session-tree-recent-project"/, "status never displaces the project");
     assert.match(row, /title="first s\napp · /, "the tooltip still names it");
   }
   // A group's row needs no project: it is under its project's header.

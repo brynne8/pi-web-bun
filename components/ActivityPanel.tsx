@@ -25,8 +25,6 @@ import { sessionRowTitle } from "./SessionTree";
 
 /** A task that has written nothing for this long is worth noticing. */
 const STALE_AFTER_MS = 30_000;
-// The numbers are open by default, so this beat belongs to the folded case alone: often enough to
-// keep the session rows' countdowns honest, and the read-out's own 2 s returns when they are open.
 const SLOW_POLL_MS = 5000;
 
 interface Props {
@@ -85,7 +83,7 @@ export function ActivityPanel({
 }: Props) {
   const { t, locale } = useI18n();
   const [now, setNow] = useState(() => Date.now());
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [killingId, setKillingId] = useState<string | null>(null);
@@ -157,6 +155,9 @@ export function ActivityPanel({
       {/* The read-out's tooltip hold listens here: a title that changed under the pointer is one
           the browser hides and shows again, so the readings it names are held until it moves off. */}
       <section className="activity-scroll" ref={readout.panelRef}>
+        {selectedSessionId && titleOf(selectedSessionId) && (
+          <div className="activity-current-title">{titleOf(selectedSessionId)}</div>
+        )}
         {issues.length > 0 && (
           <section className="activity-section">
             <div className="activity-section-head">
@@ -166,10 +167,6 @@ export function ActivityPanel({
             {/* Plain text, no live region: a screen reader would read out every change. */}
             <IssueList issues={issues} />
           </section>
-        )}
-
-        {agents && (
-          <ActivityAgents {...agents} />
         )}
 
         {selectedSessionId !== null && (
@@ -267,9 +264,13 @@ export function ActivityPanel({
 
         {error && <div className="bg-task-error" role="status">{error}</div>}
 
+        {agents && (
+          <ActivityAgents {...agents} />
+        )}
+
         <section className="activity-section">
           <div className="activity-section-head">
-            <span className="activity-section-title">{t("activity.sessions")}</span>
+            <span className="activity-section-title">{t("activity.residentSessions")}</span>
             {sessionsShown !== null && <span className="activity-section-count">{sessionsShown}</span>}
           </div>
           <DiagnosticsBoundary fallback={t("debug.failed")}>
@@ -353,9 +354,10 @@ const ACTIVITY_PANEL_CSS = `
     overflow: auto;
     padding: 12px 0;
   }
-  .activity-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 7px; padding: 0 12px; }
+  .activity-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 5px; margin: 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border); }
+  .activity-current-title { margin: 0 12px; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
   .activity-section-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .activity-section-title { color: var(--text); font-size: 11px; font-weight: 700; }
+  .activity-section-title { color: var(--text); font-size: 13px; font-weight: 650; }
   .activity-section-count { color: var(--text-dim); font-size: 10px; font-variant-numeric: tabular-nums; }
   .activity-section-count.is-running { color: var(--accent); }
   .activity-disclosure {
@@ -374,7 +376,7 @@ const ACTIVITY_PANEL_CSS = `
     text-align: left;
   }
   .activity-disclosure:hover { background: var(--bg-hover); }
-  .activity-disclosure .activity-section-title { color: var(--text-muted); }
+  .activity-disclosure .activity-section-title { color: var(--text); }
   .activity-disclosure:hover .activity-section-title { color: var(--text); }
   .activity-chevron { flex-shrink: 0; align-self: center; color: var(--text-dim); transition: transform 0.12s; }
   .activity-chevron.is-open { transform: rotate(90deg); }
@@ -418,6 +420,7 @@ const ACTIVITY_PANEL_CSS = `
   .agent-glyph { display: inline-flex; flex-shrink: 0; color: var(--text-dim); }
   .agent-glyph.is-main { color: var(--text-muted); }
   .agent-glyph.is-running { color: var(--accent); }
+  .agent-state { font-size: 11px; color: var(--text-muted); text-align: end; }
   .agent-name {
     min-width: 0;
     flex: 1;
@@ -494,11 +497,7 @@ const ACTIVITY_PANEL_CSS = `
     color: var(--act-err);
     font-size: 11px;
   }
-  .bg-task-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-    gap: 6px;
-  }
+  .bg-task-grid { display: flex; flex-direction: column; gap: 2px; }
   .bg-tasks-empty {
     display: flex;
     min-height: 32px;
@@ -513,10 +512,9 @@ const ACTIVITY_PANEL_CSS = `
     min-width: 0;
     align-items: center;
     gap: 6px;
-    padding: 4px 6px 4px 7px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-panel);
+    padding: 5px 4px;
+    border: 1px solid transparent;
+    border-radius: 5px;
     font-size: 11px;
   }
   .bg-task-card:hover { background: var(--bg-hover); }
@@ -546,8 +544,7 @@ const ACTIVITY_PANEL_CSS = `
     overflow: hidden;
     color: var(--text-muted);
     font-family: var(--font-mono);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .bg-task-badge {
     flex-shrink: 0;
@@ -594,7 +591,6 @@ const ACTIVITY_PANEL_CSS = `
   }
   @media (pointer: coarse) {
     .bg-task-stop { width: 32px; height: 32px; opacity: 1; }
-    .bg-task-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
     .agent-tab { width: 32px; height: 32px; opacity: 1; }
   }
 `;

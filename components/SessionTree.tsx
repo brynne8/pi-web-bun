@@ -409,6 +409,15 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     }
   }, [visibleIndices]);
 
+  const prefixCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.kind !== "session") continue;
+      const key = titlePrefixKey(row);
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [rows]);
   const hasTreeRows = rows.some((row) => row.kind === "session" || row.kind === "group" || row.kind === "archive-group");
   const showEmpty = !loading && !error && emptyLabel !== null && !hasTreeRows;
   // While dragging: the group's block is dimmed in place (groups never fold
@@ -448,6 +457,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
               if (row.kind === "session") {
                 return (
                   <SessionRowView
+                    duplicatePrefix={(prefixCounts.get(titlePrefixKey(row)) ?? 0) > 1}
                     key={row.key}
                     row={row}
                     layout={layout}
@@ -532,8 +542,14 @@ function startSessionDrag(event: ReactDragEvent<HTMLElement>, root: SessionInfo)
   dataTransfer.setData("text/plain", title);
 }
 
+function titlePrefixKey(row: SessionRow): string {
+  const points = Array.from(sessionRowTitle(row.family.root));
+  return points.length > 18 ? JSON.stringify([row.project.key, points.slice(0, 14).join("")]) : "";
+}
+
 const SessionRowView = memo(function SessionRowView({
   row,
+  duplicatePrefix,
   layout,
   top,
   height,
@@ -544,6 +560,7 @@ const SessionRowView = memo(function SessionRowView({
   handlers,
 }: {
   row: SessionRow;
+  duplicatePrefix: boolean;
   layout: SidebarLayout;
   top: number;
   height: number;
@@ -557,12 +574,15 @@ const SessionRowView = memo(function SessionRowView({
   const { family, context, status } = row;
   const root = family.root;
   const title = sessionRowTitle(root);
+  const points = Array.from((root.name || skillExpansionToCommand(root.firstMessage) || root.firstMessage || title).split(/\r?\n/, 1)[0]);
+  const displayTitle = duplicatePrefix && points.length > 18 ? points.slice(0, 8).join("") + "…" + points.slice(-9).join("") : title;
   const nowDate = new Date(now);
   const className = [
     "session-tree-row session-tree-session",
     status.selected ? "is-selected" : "",
     status.running ? "is-running" : "",
     context === "archive" ? "is-archived" : "",
+    context === "recent" ? "is-recent" : "",
     menuOpen ? "is-menu-open" : "",
     confirming ? "is-confirming" : "",
     renaming ? "is-renaming" : "",
@@ -622,7 +642,7 @@ const SessionRowView = memo(function SessionRowView({
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
-  const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
+  const tooltip = `${points.join("")}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
   // running, else unread, else when (a pinned or recent row names its project
@@ -648,7 +668,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned" || context === "recent") {
+  } else if (context === "pinned") {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
@@ -666,9 +686,10 @@ const SessionRowView = memo(function SessionRowView({
           <span className="session-tree-title-suffix">{forkTitle.suffix}</span>
         </span>
       ) : (
-        <span className="session-tree-title">{title}</span>
+        <span className="session-tree-title" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
       )}
-      {branch && (
+      {context === "recent" && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
+      {branch && context !== "recent" && (
         <span className="session-tree-branch">
           <BranchIcon size={10} className="session-tree-branch-icon" />
           {branch}
@@ -1030,6 +1051,7 @@ const GroupRowView = memo(function GroupRowView({
 });
 
 const RECENT_SECTION_LABELS = {
+  attention: "sidebar.recentAttention",
   today: "sidebar.recentToday",
   yesterday: "sidebar.recentYesterday",
   week: "sidebar.recentWeek",

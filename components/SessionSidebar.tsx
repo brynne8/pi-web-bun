@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback, useMemo, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, type UIEvent as ReactUIEvent } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, type UIEvent as ReactUIEvent } from "react";
 import type { SessionInfo } from "@/lib/types";
 import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib/session-family";
 import { clearDraft } from "@/lib/draft-store";
@@ -111,7 +111,6 @@ import { isPageAttended, subscribePageAttention } from "@/lib/user-attention";
 import { useFilesPlacement } from "@/hooks/useFilesPlacement";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useTouchRows } from "@/hooks/useIsMobile";
-import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSessionUiState } from "@/hooks/useSessionUiState";
 import { archiveViewState, filesFoldState, useSidebarMotion } from "@/hooks/useSidebarMotion";
@@ -129,7 +128,6 @@ import {
   ChangesIcon,
   CheckIcon,
   ChevronIcon,
-  ClockIcon,
   DotIcon,
   DotOutlineIcon,
   DownloadIcon,
@@ -279,6 +277,7 @@ interface Props {
     projectRoot?: string | null,
     projectKey?: string | null,
   ) => void;
+  activeFilePath?: string | null;
   onOpenFile?: (filePath: string, fileName: string, options?: { sourceSessionId?: string | null; modeHint?: "diff" }) => void;
   /** The explorer moved or renamed an entry (lexical paths, as tabs hold them). */
   onFileEntryMoved?: (from: string, to: string) => void;
@@ -389,21 +388,11 @@ const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
 const ARCHIVED_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TOAST_TITLE_MAX = 28;
 
-/**
- * The files section below the sessions (the desktop's default layout). Its
- * height is the separator's, kept per browser: at least its header row (the
- * keys in it), the picker's row and about six tree rows; at
- * most what leaves the sessions SESSIONS_SECTION_MIN_HEIGHT (a few rows, the
- * CSS min-height of their panel). By default 45% of the sidebar under its
- * toolbar row; the 320px stands in until that is measured. A sidebar shorter
- * than both minimums shrinks the files section in CSS (app/sidebar.css).
- */
-const FILES_SECTION_MIN_HEIGHT = 220;
-const FILES_SECTION_MAX_HEIGHT = 2000;
-const FILES_SECTION_DEFAULT_HEIGHT = 320;
-const FILES_SECTION_DEFAULT_SHARE = 0.45;
-const SESSIONS_SECTION_MIN_HEIGHT = 120;
-const SIDEBAR_HEADER_HEIGHT = 36;
+
+
+function isScratchWorkplace(value: string): boolean {
+  return /[\\/]pi-cwd[\\/]\d{8}[\\/]scratch-[^\\/]+$/.test(value);
+}
 
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, string> = {
   "open-new-tab": "sidebar.openInNewTab",
@@ -604,7 +593,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -700,7 +689,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const filesPlacement = useFilesPlacement();
   const stacked = !isMobile && filesPlacement === "below";
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("sessions");
-  const [filesCollapsed, setFilesCollapsed] = useState(false);
+  const [filesCollapsed, setFilesCollapsed] = useState(true);
   // The file tree starts listing only once the files panel has been in view;
   // from then on it stays mounted and open (the files tab, or the section
   // below the sessions). A reader who only chats never pays for it.
@@ -720,7 +709,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
-  const [listMode, setListMode] = useState<SidebarListMode>("projects");
+  const [listMode, setListMode] = useState<SidebarListMode>("recent");
   const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>([]);
   // True once the mount effect below has put the browser's folds back: set
   // in the same batch, so a render that has it has them too.
@@ -902,54 +891,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // somewhere to go when there are no tabs (selectedTabButton).
   const searchButtonRef = useRef<HTMLButtonElement>(null);
 
-  // The files section's height below the sessions, on the sidebar's root
-  // (--sidebar-files-height: the files panel's height, and what the toast
-  // stays above). The separator's size is the user's; a sidebar too short
-  // for it shows less without saving that (persistClamp: false). The hook
-  // runs in both layouts; only the separator and the CSS use it.
-  const sidebarRef = useRef<HTMLDivElement | null>(null);
-  const filesHeightRef = useRef(FILES_SECTION_DEFAULT_HEIGHT);
-  // What the two sections share: the sidebar under its toolbar row (the
-  // window's height before it is laid out).
-  const sidebarBodyHeight = useCallback(() => {
-    const root = sidebarRef.current;
-    const header = headerRef.current;
-    if (!root || !header || root.clientHeight === 0) return window.innerHeight - SIDEBAR_HEADER_HEIGHT;
-    return root.clientHeight - header.offsetHeight;
-  }, []);
-  const getDefaultFilesHeight = useCallback(() => Math.round(sidebarBodyHeight() * FILES_SECTION_DEFAULT_SHARE), [sidebarBodyHeight]);
-  const getMaxFilesHeight = useCallback(() => sidebarBodyHeight() - SESSIONS_SECTION_MIN_HEIGHT, [sidebarBodyHeight]);
-  const filesSizer = useResizablePanel({
-    ariaLabel: t("sidebar.resizeFiles"),
-    axis: "vertical",
-    cssVariable: "--sidebar-files-height",
-    defaultWidth: FILES_SECTION_DEFAULT_HEIGHT,
-    getDefaultWidth: getDefaultFilesHeight,
-    getMaxWidth: getMaxFilesHeight,
-    growthDirection: "up",
-    maxWidth: FILES_SECTION_MAX_HEIGHT,
-    minWidth: FILES_SECTION_MIN_HEIGHT,
-    persistClamp: false,
-    storageKey: "pi-web:sidebar-files-height",
-    widthRef: filesHeightRef,
-  });
-  const filesSizerPanelRef = filesSizer.panelRef;
-  const setSidebarRoot = useCallback((element: HTMLDivElement | null) => {
-    sidebarRef.current = element;
-    filesSizerPanelRef.current = element;
-  }, [filesSizerPanelRef]);
-  // The window is not the only thing that changes the sidebar's height (the
-  // layout coming back from tabs, the sidebar's own changes): the files'
-  // height is fitted again whenever the root resizes, so the sessions keep
-  // their minimum, and grows back to the user's size when there is room.
-  const reclampFilesHeight = filesSizer.reclampWidth;
-  useEffect(() => {
-    const root = sidebarRef.current;
-    if (!stacked || !root || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => reclampFilesHeight());
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [reclampFilesHeight, stacked]);
+  const drawerToggleRef = useRef<HTMLButtonElement>(null);
+  const workplaceDialogRef = useRef<HTMLDialogElement>(null);
+  const [workplaceQuery, setWorkplaceQuery] = useState<string | null>(null);
+  const [workplaceError, setWorkplaceError] = useState<string | null>(null);
+  const [workplaceBusy, setWorkplaceBusy] = useState(false);
 
   // Browser storage is unavailable during server rendering. Restore the
   // sidebar preferences after hydration: read in a state initializer, a saved
@@ -962,12 +908,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const groups = loadGroupExpansion();
     if (Object.keys(groups).length > 0) setGroupExpansion(groups);
     if (loadPinnedCollapsed()) setPinnedCollapsed(true);
-    if (loadListMode() === "recent") setListMode("recent");
+    setListMode(loadListMode());
     const recentFolds = loadRecentCollapsed();
     if (recentFolds.length > 0) setRecentCollapsed(recentFolds);
     const archiveFolds = loadArchiveCollapsed();
     if (archiveFolds.length > 0) setArchiveCollapsed(archiveFolds);
-    if (loadFilesCollapsed()) setFilesCollapsed(true);
+    setFilesCollapsed(loadFilesCollapsed());
     if (loadShowIgnoredFiles()) setShowIgnoredFiles(true);
     setSidebarPrefsRestored(true);
     forgetRetiredSidebarKeys();
@@ -1770,14 +1716,48 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     openFolderForNewSession((target) => startNewSessionInRef.current(target), opener);
   }, [openFolderForNewSession]);
 
-  // Header "+": a new session in the sidebar's current cwd (worktree).
-  const handleNewSession = useCallback((opener?: HTMLElement) => {
-    if (!newSessionCwd) return false;
-    if (newSessionCwdGone) askFolderForNewSession(opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
-    else startNewSessionIn({ cwd: newSessionCwd });
+  const newSessionButtonRef = useRef<HTMLButtonElement>(null);
+  const handleNewSession = useCallback(() => {
+    const dialog = workplaceDialogRef.current;
+    if (!dialog) return false;
+    if (!dialog.open) {
+      setWorkplaceQuery(null);
+      setWorkplaceError(null);
+      setCustomPathError(null);
+      dialog.showModal();
+      dialog.querySelector<HTMLButtonElement>(".sidebar-workplace-door")?.focus();
+    }
     return true;
-  }, [askFolderForNewSession, newSessionCwd, newSessionCwdGone, startNewSessionIn]);
-  startNewSessionRef.current = () => handleNewSession();
+  }, []);
+  startNewSessionRef.current = handleNewSession;
+
+  const pickWorkplace = (cwd: string) => {
+    if (workplaceBusy || customPathValidating) return;
+    setWorkplaceError(null);
+    folderPickRef.current = (target) => {
+      workplaceDialogRef.current?.close();
+      startNewSessionInRef.current(target);
+    };
+    folderReturnFocusRef.current = null;
+    void commitCustomPath(cwd, { remember: false, purpose: "new-session" });
+  };
+
+  const createScratchWorkplace = async () => {
+    if (workplaceBusy || customPathValidating) return;
+    setWorkplaceError(null);
+    setCustomPathError(null);
+    setWorkplaceBusy(true);
+    try {
+      const res = await fetch("/api/default-cwd?scope=session", { method: "POST" });
+      const data = await res.json() as { cwd?: string; error?: string };
+      if (!res.ok || !data.cwd) throw new Error(data.error ?? `HTTP ${res.status}`);
+      pickWorkplace(data.cwd);
+    } catch (error) {
+      setWorkplaceError(errorMessage(error));
+    } finally {
+      setWorkplaceBusy(false);
+    }
+  };
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
@@ -1938,6 +1918,21 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // files tab offers them (the top of a git checkout), every project. The
   // tree is rebuilt on every refresh and running poll; the bar above a fresh
   // composer hears of it only when something it shows changed.
+  const workplaceBasename = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
+  const workplaceProject = recentProjects.find((item) => !isScratchWorkplace(item.root));
+  const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isScratchWorkplace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
+  const workplaceProjectName = workplaceCwd ? (workplaceCwd === newSessionCwd ? (projectNames?.[selectedProject?.key ?? ""] ?? workplaceBasename(selectedProject?.root ?? workplaceCwd)) : undefined) ?? workplaceBasename(workplaceCwd) : "";
+  const workplaceMatches = workplaceQuery === null ? [] : projectChoiceList.filter((item) => {
+    if (isScratchWorkplace(item.root)) return false;
+    const candidate = `${item.alias ?? ""} ${item.root}`.toLocaleLowerCase();
+    let cursor = 0;
+    for (const char of workplaceQuery.trim().toLocaleLowerCase()) {
+      const at = candidate.indexOf(char, cursor);
+      if (at < 0) return false;
+      cursor = at + 1;
+    }
+    return true;
+  });
   const newSessionContext = useMemo<NewSessionContext | null>(() => {
     if (!selectedCwd || !selectedProject) return null;
     const listed = showWorktreeSwitcher && worktreeState !== null;
@@ -2392,6 +2387,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       sessions: allSessions,
       uiState,
       runningIds: runningSessionIds,
+      awaitingIds: awaitingInputSessionIds,
       groupExpansion: shownGroupExpansion,
       pinnedCollapsed,
       listMode,
@@ -2423,7 +2419,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       block: "nearest",
       ...(focus?.sessionId === sessionId ? { takeFocusFrom: focus.takeFocusFrom } : {}),
     });
-  }, [selectedSessionId, allSessions, uiState, runningSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, sidebarPrefsRestored, mainTreeShown, saveGroupChoices]);
+  }, [selectedSessionId, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, sidebarPrefsRestored, mainTreeShown, saveGroupChoices]);
 
   // Fork (the row menu's F): the server copies the family's current branch
   // into a new session beside it (POST /api/sessions/[id]/fork) and leaves
@@ -3572,12 +3568,45 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   return (
     <div
-      ref={setSidebarRoot}
       className={`session-sidebar${stacked ? " is-files-below" : ""}${stacked && filesCollapsed ? " is-files-collapsed" : ""}${stacked && filesFold.moving ? " is-files-folding" : ""}${toast ? " has-toast" : ""}`}
-      style={{ "--sidebar-files-height": `${filesSizer.width}px` } as CSSProperties}
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
     >
+      <dialog ref={workplaceDialogRef} className="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true"
+        onCancel={(event) => { if (workplaceBusy || customPathValidating) event.preventDefault(); }}>
+        <div className="sidebar-workplace-head">
+          <h2 id="sidebar-workplace-title">{t("sidebar.chooseWorkplace")}</h2>
+          <button type="button" onClick={() => workplaceDialogRef.current?.close()} disabled={workplaceBusy || customPathValidating} aria-label={t("sidebar.cancel")}>×</button>
+        </div>
+        {workplaceCwd && (
+          <button type="button" className="sidebar-workplace-door is-primary" autoFocus disabled={workplaceBusy || customPathValidating} onClick={() => pickWorkplace(workplaceCwd)}>
+            <strong>{t("sidebar.continueProject", { project: workplaceProjectName })}</strong><small>{workplaceCwd}</small>
+          </button>
+        )}
+        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => void createScratchWorkplace()}>
+          <strong>{t("sidebar.outsideProject")}</strong>
+        </button>
+        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} aria-expanded={workplaceQuery !== null} aria-controls="sidebar-workplace-projects" onClick={() => setWorkplaceQuery(workplaceQuery === null ? "" : null)}>
+          <strong>{t("sidebar.chooseNewProject")}</strong>
+        </button>
+        {workplaceQuery !== null && <form id="sidebar-workplace-projects" onSubmit={(event) => { event.preventDefault(); if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root); }}>
+          <input type="search" autoFocus value={workplaceQuery} disabled={workplaceBusy || customPathValidating} maxLength={200}
+            aria-label={t("directoryPicker.directoryPath")} placeholder={t("directoryPicker.directoryPath")}
+            onChange={(event) => setWorkplaceQuery(event.target.value)} />
+          <div className="sidebar-workplace-projects">
+            {workplaceMatches.map((item) => (
+              <button type="button" key={item.key} className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => pickWorkplace(item.root)}>
+                <strong>{item.alias ?? workplaceBasename(item.root)}</strong><small>{item.root}</small>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="sidebar-workplace-browse" disabled={workplaceBusy || customPathValidating} onClick={() => {
+            workplaceDialogRef.current?.close();
+            askFolderForNewSession(newSessionButtonRef.current);
+          }}>{t("directoryPicker.selectDirectory")}…</button>
+        </form>}
+        {(workplaceError || customPathError) && !customPathOpen && <p role="alert">{workplaceError ?? customPathError}</p>}
+      </dialog>
       {customPathOpen && (
         <DirectoryPicker
           initialPath={customPathValue}
@@ -3646,9 +3675,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={(event) => handleNewSession(event.currentTarget)}
-          disabled={!newSessionCwd}
-          title={newSessionCwd ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd }) : t("sidebar.selectProject")}
+          ref={newSessionButtonRef}
+          onClick={handleNewSession}
+          title={t("sidebar.chooseWorkplace")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>
@@ -3682,11 +3711,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           type="button"
           className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
           aria-pressed={listModePressed}
-          aria-label={t("sidebar.listRecent")}
-          title={t("sidebar.listRecent")}
+          aria-label={t(listModePressed ? "sidebar.listProjects" : "sidebar.listByDate")}
+          title={t(listModePressed ? "sidebar.listProjects" : "sidebar.listByDate")}
           onClick={handleToggleListMode}
         >
-          <ClockIcon size={15} />
+          <span className="sidebar-list-mode-label">{t(listModePressed ? "sidebar.listByDate" : "sidebar.listProjects")}</span>
         </button>
       </div>
 
@@ -3699,6 +3728,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         aria-label={stacked ? t("sidebar.tabSessions") : undefined}
         aria-labelledby={stacked ? undefined : "session-sidebar-tab-sessions"}
         hidden={!stacked && sidebarTab !== "sessions"}
+        inert={stacked && !filesCollapsed}
         className="sidebar-panel sidebar-sessions-panel"
         onScrollCapture={rememberScroll}
       >
@@ -3794,19 +3824,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         </SessionSearch>
       </div>
 
-      {/* Below the sessions, the separator: drag, arrows, Home/End, Enter
-          or a double-click to reset (useResizablePanel). Only while the
-          files section is open and still: a drag never meets the fold's
-          height transition. */}
-      {stacked && filesFold.open && (
-        <div
-          {...filesSizer.separatorProps}
-          aria-controls="session-sidebar-panel-files"
-          className={`panel-resize-handle sidebar-files-resize-handle${filesSizer.isResizing ? " is-resizing" : ""}`}
-          data-resize-handle="sidebar-files"
-          title={`${t("sidebar.resizeFiles")}: ${t("sidebar.resizeFilesHint")}`}
-        />
-      )}
+
 
       {/* Files: the project and worktree in use, and its files. A tab's
           panel, or the section below the sessions, under a header row of its
@@ -3820,7 +3838,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         hidden={!stacked && sidebarTab !== "files"}
         className="sidebar-panel sidebar-files-panel"
         onScrollCapture={rememberScroll}
-        onTransitionEnd={(event) => { if (event.target === event.currentTarget && event.propertyName === "height") endFilesFold(); }}
       >
         {/* Below the sessions, one row: the section's toggle (its label,
             then the count, give way first), then the files' keys at its
@@ -3829,6 +3846,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         {stacked && (
           <div className="sidebar-files-section">
             <button
+              ref={drawerToggleRef}
               type="button"
               className="sidebar-files-section-toggle"
               aria-expanded={!filesCollapsed}
@@ -3838,10 +3856,21 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
             >
               <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${filesCollapsed ? "" : " is-open"}`} />
               <span className="sidebar-files-section-label">{t("sidebar.tabFiles")}</span>
+              {selectedProject && <span className="sidebar-files-dock-project">{projectNames?.[selectedProject.key] ?? workplaceBasename(selectedProject.root)}</span>}
               {/* As the pinned section's count; the changes key says it to a screen reader. */}
               {changedFilesTitle && <span className="sidebar-files-section-count" aria-hidden="true">· {changesCount}</span>}
             </button>
-            <div className="sidebar-files-keys" role="group" aria-label={t("sidebar.fileActions")}>
+          </div>
+        )}
+        {/* Everything under that header row: hidden while the section is
+            folded, never unmounted. Shown from the start of an unfold, and
+            until the end of a fold, inert then. */}
+        <div id="session-sidebar-files-body" className="sidebar-files-body" hidden={stacked && filesFold.bodyHidden} inert={stacked && filesFold.bodyInert}
+          onAnimationEnd={(event) => { if (event.target === event.currentTarget) endFilesFold(); }}
+          onKeyDown={(event) => { if (stacked && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); setFilesSectionCollapsed(true); drawerToggleRef.current?.focus(); } }}
+        >
+          {stacked && (
+            <div className="sidebar-drawer-actions" role="group" aria-label={t("sidebar.fileActions")}>
               {terminalButton}
               {uploadButton}
               {newFolderButton}
@@ -3866,12 +3895,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
                 <SearchIcon size={13} />
               </ToolbarIconButton>
             </div>
-          </div>
-        )}
-        {/* Everything under that header row: hidden while the section is
-            folded, never unmounted. Shown from the start of an unfold, and
-            until the end of a fold, inert then. */}
-        <div id="session-sidebar-files-body" className="sidebar-files-body" hidden={stacked && filesFold.bodyHidden} inert={stacked && filesFold.bodyInert}>
+          )}
           {/* One head: the folder in use, then (in the files tab) what is
               done with it; below the sessions the keys are the header row's.
               The buttons are the head's, not the picker's: its group names
@@ -3931,6 +3955,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
               <FileExplorer
                 ref={fileExplorerRef}
                 cwd={explorerCwd}
+                activeFilePath={activeFilePath}
                 onOpenFile={onOpenFile ?? (() => {})}
                 onToast={showFileToast}
                 fileManager={fileManagerReveal}
