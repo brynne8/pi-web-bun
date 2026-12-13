@@ -20,7 +20,7 @@ import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkToolRunIndentation } from "./tool-run.mjs";
 import { checkTurnChanges } from "./turn-file-changes.mjs";
-import { checkModelDiscovery, installModelDiscoveryStub } from "./model-discovery.mjs";
+import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
@@ -388,9 +388,6 @@ try {
     await context.tracing.start({ screenshots: true, snapshots: true });
     page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    // ModelsConfig reads /api/models-config once on mount, so the fixture has to be
-    // in place before the first navigation. See e2e/model-discovery.mjs.
-    const modelDiscoveryStub = await installModelDiscoveryStub(page);
     const errors = [];
     const olderResponses = [];
     // Errors the harness itself causes are one predicate in e2e/browser.mjs, not a list here:
@@ -788,7 +785,7 @@ try {
       await checkExtensionDialogs(page, artifacts, viewport.width);
       await checkExtensionDialogSizing(page, viewport.width);
       await checkComposerFocus(page, { base, sessionId: RICH });
-      await checkComposerFastTyping(page, { base, sessionId: RICH });
+      if (viewport.width <= 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
       if (viewport.width > 600) {
         // A row's actions, on the desktop leg only: at 390px the same menu is the
         // sidebar's bottom sheet, and a phone has no right-click to open it with.
@@ -831,7 +828,7 @@ try {
         // File browser brings the tabs back, and goes back.
         await checkFilesPlacement(page);
         console.log("PASS: files below the sessions by default, tabs from Settings and back");
-        await checkModelDiscovery(page, modelDiscoveryStub);
+        await checkModelDiscovery(page);
       }
       await checkModelContext(page);
       await checkModelOrder(page);
@@ -856,6 +853,7 @@ try {
         expect: ["E2E written head", "E2E written tail", "This turn wrote the whole file"],
         avoid: ["a line no turn here wrote"],
       });
+      if (viewport.width > 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
     }
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
     console.log(`PASS: ${viewport.width}px E2E suites: ${[...plan.suites].filter((suite) => !["sessions", "projects"].includes(suite)).join(", ")}`);

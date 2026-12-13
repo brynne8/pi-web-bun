@@ -14,91 +14,74 @@ concurrency:
 
 jobs:
   checks:
-    name: checks (${{ matrix.check }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [lint, types]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/dependencies
         with:
           variant: ubuntu-24.04
-      - if: matrix.check == 'lint'
-        run: npm run lint:eslint
-      - if: matrix.check == 'types'
-        run: npx tsc --noEmit
+      - run: npm run lint:eslint
+      - run: npx tsc --noEmit
 
   tests:
-    name: Node tests (${{ matrix.shard }}/4)
+    name: Node tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/dependencies
         with:
           variant: ubuntu-24.04
-      - run: >-
-          node --experimental-strip-types --test --test-shard=${{ matrix.shard }}/4
-          "app/**/*.test.mjs" "components/**/*.test.mjs" "hooks/**/*.test.mjs"
-          "lib/**/*.test.mjs" "public/**/*.test.mjs"
-
-  playwright-version:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.get-version.outputs.version }}
-      matrix: ${{ steps.get-version.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: |
-            package-lock.json
-            e2e/suites.mjs
-          sparse-checkout-cone-mode: false
-      - id: get-version
+      - name: Run Node test shard
         run: |
-          VERSION=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
-          if [ -z "$VERSION" ]; then
-            echo "::error::playwright is not in package-lock.json" >&2
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          MATRIX=$(node --input-type=module -e 'import { e2eMatrix } from "./e2e/suites.mjs"; console.log(JSON.stringify(e2eMatrix()))')
-          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          mkdir -p test-results
+          node --experimental-strip-types --test --test-shard=${{ matrix.shard }}/2 \
+            --test-reporter=dot --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=test-results/node.tap \
+            "app/**/*.test.mjs" "components/**/*.test.mjs" "hooks/**/*.test.mjs" \
+            "lib/**/*.test.mjs" "public/**/*.test.mjs"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: node-test-report-${{ matrix.shard }}
+          path: test-results/node.tap
+          retention-days: 7
 
   e2e:
-    name: WebKit (${{ matrix.suite }}, ${{ matrix.viewport }})
-    needs: playwright-version
+    name: WebKit (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.playwright-version.outputs.matrix) }}
-    # The image carries the matching WebKit build and Linux libraries.
+      matrix:
+        include:
+          - name: transcript
+            suite: transcript
+          - name: interactions
+            suite: interactions
+          - name: settings-navigation
+            suite: settings,sessions,projects
     container:
-      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/dependencies
         with:
-          variant: playwright-${{ needs.playwright-version.outputs.version }}-noble
+          variant: playwright-1.63.0-noble
       - run: npm run build
       - run: npm run test:e2e
         env:
           E2E_SERVER_MODE: start
           E2E_SUITE: ${{ matrix.suite }}
-          E2E_VIEWPORT: ${{ matrix.viewport }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-failure-${{ matrix.suite }}-${{ matrix.viewport }}
+          name: e2e-failure-${{ matrix.name }}
           path: test-results/e2e/
           retention-days: 7

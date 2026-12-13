@@ -3,18 +3,14 @@ import assert from "node:assert/strict";
 // The UI must preserve omitted protocols so discovery can resolve them through
 // pi's catalogue. These routes isolate the panel from credentials and upstreams.
 //
-// The fixtures are registered when the page is created, not when this check runs:
-// ModelsConfig reads `/api/models-config` once on mount, so installing later would
-// miss that read if an earlier check had already opened Settings.
+// Register before opening Models, which reads the configuration on mount.
+// Routing disables the page's HTTP cache, so unrelated checks must not carry
+// these fixtures while navigating between sessions.
 
 const CONFIG_ROUTE = "**/api/models-config";
 const DISCOVERY_ROUTE = "**/api/models-config/discover";
 
-/**
- * Registers the models-config fixtures on `page`.
- * Call this right after the page is created, before the first navigation.
- */
-export async function installModelDiscoveryStub(page) {
+async function installModelDiscoveryStub(page) {
   const config = { providers: {
     anthropic: { models: [{ id: "claude-existing" }] },
     relay: { baseUrl: "https://example.invalid/v1", api: "openai-responses", models: [{ id: "relay-existing", name: "Relay Existing" }] },
@@ -36,8 +32,9 @@ export async function installModelDiscoveryStub(page) {
   return stub;
 }
 
-export async function checkModelDiscovery(page, stub) {
-  const discoveries = stub?.discoveries ?? [];
+export async function checkModelDiscovery(page) {
+  const stub = await installModelDiscoveryStub(page);
+  const discoveries = stub.discoveries;
   try {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
