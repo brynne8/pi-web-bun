@@ -345,7 +345,7 @@ try {
 // --- Paste on a phone: the Paste key and press-and-hold (lib/terminal-touch-paste.ts) ---
 
 async function touchPaste(browser) {
-  const context = await browser.newContext({
+  const context = await newTestContext(browser, {
     viewport: { width: 390, height: 844 }, locale: "en-US",
     hasTouch: true, isMobile: true, permissions: ["clipboard-read", "clipboard-write"],
   });

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { noteBrowserError } from "./browser.mjs";
+import { newTestContext, noteBrowserError } from "./browser.mjs";
 import { showSidebarSessions } from "./sidebar.mjs";
 
 function writeSession(sessionDir, timestamp, id, cwd, prompt, answer) {
@@ -60,7 +60,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
   const initialIds = (await api("/api/sessions")).sessions.map((session) => session.id).sort();
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const mobile = viewport.width < 500;
-    const context = await browser.newContext({ viewport, locale: "en-US", hasTouch: mobile, isMobile: mobile });
+    const context = await newTestContext(browser, { viewport, locale: "en-US", hasTouch: mobile, isMobile: mobile });
     const errors = [];
     const created = [];
     const page = await context.newPage();

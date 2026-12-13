@@ -25,7 +25,11 @@ export async function launchBrowser(options = {}) {
 // a worker that controls the origin serves app requests without ever reaching
 // page.route(). E2E exercises the app, not the PWA shell.
 export async function newTestContext(browser, options = {}) {
-  return browser.newContext({ ...options, serviceWorkers: "block" });
+  const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+  await context.addInitScript(() => {
+    localStorage.setItem("pi-sound-enabled", "false");
+  });
+  return context;
 }
 
 // What counts as browser noise this harness causes, rather than an app error to fail on.
