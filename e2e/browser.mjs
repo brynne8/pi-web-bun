@@ -27,6 +27,7 @@ export async function launchBrowser(options = {}) {
 export async function newTestContext(browser, options = {}) {
   const context = await browser.newContext({ ...options, serviceWorkers: "block" });
   await context.addInitScript(() => {
+    if (window !== window.top) return;
     localStorage.setItem("pi-sound-enabled", "false");
   });
   return context;
