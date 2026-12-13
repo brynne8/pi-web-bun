@@ -108,6 +108,8 @@ const COMPACTED = "e2e-compacted-session";
 const REVERT = "e2e-git-revert-session";
 const TURN_CHANGES = "e2e-turn-changes-session";
 const CODE_BACKGROUND = "e2e-code-background";
+const NAVIGATION_A = "e2e-navigation-a";
+const NAVIGATION_B = "e2e-navigation-b";
 const RESTORE = "e2e-scroll-restore-session";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const restoreText = (i) => `E2E scroll restore ${String(i).padStart(4, "0")}`;
@@ -176,11 +178,12 @@ try {
     message(`e${i}`, i ? `e${i - 1}` : null, i % 2 ? "assistant" : "user", text(i)));
   longEntries.splice(1, 0, message("alternate", "e0", "user", "E2E alternate history branch"));
   writeSession(LONG, longEntries);
-  writeSession(BRANCH, [
+  const branchEntries = [
     message("root", null, "user", "Branch root"),
     message("old", "root", "assistant", "Inactive branch answer"),
     message("new", "root", "assistant", "Active branch answer"),
-  ]);
+  ];
+  writeSession(BRANCH, branchEntries);
   const toolResult = message("result", "call", "toolResult", [{ type: "text", text: "E2E tool output" }]);
   Object.assign(toolResult.message, { toolCallId: "t1", toolName: "bash", isError: false });
   const richEntries = [
@@ -215,12 +218,19 @@ try {
   ];
   Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model" });
   writeSession(RICH, richEntries);
-  writeSession(CODE_BACKGROUND, [
+  const codeBackgroundEntries = [
     message("user", null, "user", "E2E code background"),
     message("answer", "user", "assistant", [{ type: "text", text:
       "```js\nconst x = 1;\n```\n\n```mermaid\ngraph TD\n A --> B\n```",
     }]),
-  ]);
+  ];
+  writeSession(CODE_BACKGROUND, codeBackgroundEntries);
+  // Switching between two rows must not depend on which other fixture sessions
+  // fit inside a project's six-row collapsed list.
+  const navigationDir = join(agentDir, "navigation");
+  mkdirSync(navigationDir);
+  writeSession(NAVIGATION_A, branchEntries, navigationDir);
+  writeSession(NAVIGATION_B, codeBackgroundEntries, navigationDir);
   // The default page is 50 *visible* messages (user / assistant / compaction).
   // toolResults ride along free after #810, so 48 tool-call assistants + the
   // final answer + the divider fill that window; the user prompt is the 51st
@@ -360,7 +370,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -861,8 +871,8 @@ try {
       browser,
       base,
       artifacts,
-      a: { id: BRANCH, entry: "new", text: "Active branch answer" },
-      b: { id: CODE_BACKGROUND, entry: "answer", text: "const x = 1;" },
+      a: { id: NAVIGATION_A, entry: "new", text: "Active branch answer" },
+      b: { id: NAVIGATION_B, entry: "answer", text: "const x = 1;" },
       api,
       deleteSession,
     });
