@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { selectE2ePlan } from "./suites.mjs";
 import { launchBrowser, newTestContext, noteBrowserError } from "./browser.mjs";
 import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
 import { checkFileRowMenu, checkFileRowRevert, checkFileRowRevertDelete, checkFileRowRevertFolder } from "./file-row-menu.mjs";
@@ -36,6 +37,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 const { findVinextCli } = require("../bin/vinext-cli.cjs");
 const mode = process.env.E2E_SERVER_MODE || "dev";
+const plan = selectE2ePlan({ suite: process.env.E2E_SUITE, viewport: process.env.E2E_VIEWPORT });
 assert.ok(mode === "dev" || mode === "start", "E2E_SERVER_MODE must be dev or start");
 assert.ok(mode !== "dev" || !existsSync(join(root, ".vinext/dev/lock.json")), "Use a checkout without an active dev server");
 const artifacts = join(root, "test-results/e2e");
@@ -106,6 +108,8 @@ const COMPACTED = "e2e-compacted-session";
 const REVERT = "e2e-git-revert-session";
 const TURN_CHANGES = "e2e-turn-changes-session";
 const CODE_BACKGROUND = "e2e-code-background";
+const NAVIGATION_A = "e2e-navigation-a";
+const NAVIGATION_B = "e2e-navigation-b";
 const RESTORE = "e2e-scroll-restore-session";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const restoreText = (i) => `E2E scroll restore ${String(i).padStart(4, "0")}`;
@@ -174,11 +178,12 @@ try {
     message(`e${i}`, i ? `e${i - 1}` : null, i % 2 ? "assistant" : "user", text(i)));
   longEntries.splice(1, 0, message("alternate", "e0", "user", "E2E alternate history branch"));
   writeSession(LONG, longEntries);
-  writeSession(BRANCH, [
+  const branchEntries = [
     message("root", null, "user", "Branch root"),
     message("old", "root", "assistant", "Inactive branch answer"),
     message("new", "root", "assistant", "Active branch answer"),
-  ]);
+  ];
+  writeSession(BRANCH, branchEntries);
   const toolResult = message("result", "call", "toolResult", [{ type: "text", text: "E2E tool output" }]);
   Object.assign(toolResult.message, { toolCallId: "t1", toolName: "bash", isError: false });
   const richEntries = [
@@ -213,12 +218,19 @@ try {
   ];
   Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model" });
   writeSession(RICH, richEntries);
-  writeSession(CODE_BACKGROUND, [
+  const codeBackgroundEntries = [
     message("user", null, "user", "E2E code background"),
     message("answer", "user", "assistant", [{ type: "text", text:
       "```js\nconst x = 1;\n```\n\n```mermaid\ngraph TD\n A --> B\n```",
     }]),
-  ]);
+  ];
+  writeSession(CODE_BACKGROUND, codeBackgroundEntries);
+  // Switching between two rows must not depend on which other fixture sessions
+  // fit inside a project's six-row collapsed list.
+  const navigationDir = join(agentDir, "navigation");
+  mkdirSync(navigationDir);
+  writeSession(NAVIGATION_A, branchEntries, navigationDir);
+  writeSession(NAVIGATION_B, codeBackgroundEntries, navigationDir);
   // The default page is 50 *visible* messages (user / assistant / compaction).
   // toolResults ride along free after #810, so 48 tool-call assistants + the
   // final answer + the divider fill that window; the user prompt is the 51st
@@ -358,7 +370,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -366,7 +378,7 @@ try {
   }
 
   browser = await launchBrowser();
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  for (const viewport of plan.viewports) {
     // acceptDownloads for the file row's Download item (e2e/file-row-menu.mjs); nothing else
     // in the suite downloads, so accepting is inert for every other check.
     context = await newTestContext(browser, { viewport, locale: "en-US", acceptDownloads: true });
@@ -392,451 +404,461 @@ try {
       const url = new URL(response.url());
       if (url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before")) olderResponses.push(response);
     });
-    const stateReady = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`);
-    await page.goto(`${base}/?session=${LONG}`, { waitUntil: "domcontentloaded" });
-    assert.equal((await stateReady).status(), 200);
-    await page.getByText(text(4999), { exact: true }).waitFor();
-    const latestUser = await page.getByText(text(4998), { exact: true }).elementHandle();
-    assert.ok(latestUser, "Latest user message must be mounted before pagination");
-    const sentinel = page.getByText("Scroll up to load earlier messages", { exact: true });
-    await sentinel.waitFor({ state: "attached" });
-    assert.equal(await page.getByText(text(4949), { exact: true }).count(), 0);
-    // The minimap numbers turns from the session's first, not the loaded page's (#791):
-    // e0..e4949 hold 2475 user messages, so the turn asking text(4998) is 2500.
-    const readMinimapPreview = async ({ nodeIndex, rowText, screenshot }) => {
-      const node = page.locator(`[data-minimap-node-index='${nodeIndex}']`);
-      await node.waitFor();
-      const rect = await node.boundingBox();
-      assert.ok(rect);
-      await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      const preview = page.locator("[data-minimap-preview-box]");
-      const read = async () => ({
-        number: rowText === undefined ? null
-          : await preview.locator("[data-minimap-preview-index]").filter({ hasText: rowText })
-            .locator("span[aria-hidden='true']").first().textContent(),
-        earlier: await preview.locator("[data-minimap-preview-earlier]").textContent(),
-      });
-      const result = await read();
-      await page.screenshot({ path: join(artifacts, screenshot) });
-      await page.mouse.move(0, 0);
-      await preview.waitFor({ state: "detached" });
-      return result;
-    };
-    if (viewport.width > 600) {
-      // The preview lists the hovered turn and a fixed window of its neighbours, so each number
-      // is read on a turn whose window holds it: the unloaded count on the oldest loaded turn,
-      // the numbered row on the newest.
-      // The nodes exist a tick after the sentinel does: the minimap draws nothing until its own
-      // scroll state has been measured, so a count taken straight from the DOM reads zero turns.
-      await page.locator("[data-minimap-node-index]").first().waitFor();
-      lastMinimapNode = await page.evaluate(() => Math.max(
-        ...[...document.querySelectorAll("[data-minimap-node-index]")]
-          .map((element) => Number(element.dataset.minimapNodeIndex)),
-      ));
-      assert.ok(lastMinimapNode > 0, "The minimap must show more than one loaded turn");
-      const oldest = await readMinimapPreview({ nodeIndex: 0, screenshot: "minimap-earlier-first-page.png" });
-      assert.equal(oldest.earlier, "Earlier turns not loaded: 2475. Click to load");
-      const newest = await readMinimapPreview({ nodeIndex: lastMinimapNode, rowText: text(4998), screenshot: "minimap-turns-first-page.png" });
-      assert.equal(newest.number, "2500");
-    }
-
-    // The row at the viewport top before a page lands must keep its place:
-    // the page is inserted above it, and the restore has to run in the same
-    // frame as the insert. A passive effect painted the new page at the top
-    // first and then moved this row down by the page's height.
-    const startAnchorRowSampling = () => page.evaluate(() => {
-      const read = () => {
-        const container = document.querySelector(".transcript-rows")?.closest(".scrollbar-subtle");
-        if (!container) return null;
-        const anchor = window.__anchorRowId
-          ? container.querySelector(`.transcript-rows > [data-entry-id="${CSS.escape(window.__anchorRowId)}"]`)
-          : null;
-        return {
-          time: performance.now(),
-          offset: anchor ? Math.round(anchor.getBoundingClientRect().top - container.getBoundingClientRect().top) : null,
-          scrollTop: Math.round(container.scrollTop),
-        };
-      };
-      window.__anchorRowId = null;
-      window.__anchorRowSamples = [];
-      window.__anchorRowSampling = true;
-      const tick = () => {
-        if (!window.__anchorRowSampling) return;
-        const sample = read();
-        if (sample) window.__anchorRowSamples.push(sample);
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    const stopAnchorRowSampling = () => page.evaluate(() => {
-      window.__anchorRowSampling = false;
-      return window.__anchorRowSamples;
-    });
-
-    // Exercise the real IntersectionObserver and prepend path, twice.
-    for (let turn = 0; turn < 2; turn++) {
-      const responsesBefore = olderResponses.length;
-      await startAnchorRowSampling();
-      const responsePromise = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-      });
-      // Read in the same synchronous step as the scroll: a response that lands
-      // before the next evaluate would otherwise have moved the top row already.
-      const before = await sentinel.evaluate((element) => {
-        element.scrollIntoView({ block: "start", behavior: "instant" });
-        const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
-        const top = container.getBoundingClientRect().top;
-        const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
-          .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
-        window.__anchorRowId = row?.dataset.entryId ?? null;
-        return {
-          time: performance.now(),
-          entryId: row?.dataset.entryId ?? null,
-          offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
-        };
-      });
-      assert.ok(before.entryId, "A transcript row must sit at the top when the sentinel shows");
-      const response = await responsePromise;
-      const older = (await response.json()).context;
-      const firstMessage = older.messages.find((message) => message.role === "user")?.content;
-      assert.equal(typeof firstMessage, "string", "Older page must contain user messages");
-      await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
-      await page.waitForTimeout(300);
-      const samples = (await stopAnchorRowSampling())
-        .filter((sample) => sample.time > before.time && sample.offset !== null);
-      assert.ok(samples.length > 0, "The transcript must paint a frame with the anchored row after the sentinel shows");
-      const moved = samples.find((sample) => Math.abs(sample.offset - before.offset) > 2);
-      assert.equal(moved, undefined,
-        `A page landing at the top moved ${before.entryId} from ${before.offset}px to ${moved?.offset}px (scrollTop ${moved?.scrollTop})`);
-      assert.equal(olderResponses.length, responsesBefore + 1,
-        "A page landing at the top must not fetch the next one without a scroll");
-      await page.getByText(text(4999), { exact: true }).evaluate((element) => element.scrollIntoView({ block: "end", behavior: "instant" }));
-    }
-
-    // The other half of the fix: hold the page's response, keep scrolling while
-    // it is in flight, and the landing must keep the row the reader is on. The
-    // sampled check above never scrolls during the request, so it passes
-    // without re-capturing the distance.
-    {
-      let releaseHistory;
-      const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
-      const contextRoute = `**/api/sessions/${LONG}/context?*`;
-      await page.route(contextRoute, async (route) => {
-        if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
-        await route.continue().catch(() => {});
-      });
-      try {
-        const responsesBefore = olderResponses.length;
-        const pendingHistory = page.waitForRequest((request) => {
-          const url = new URL(request.url());
-          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+    if (plan.suites.has("transcript")) {
+      const stateReady = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`);
+      await page.goto(`${base}/?session=${LONG}`, { waitUntil: "domcontentloaded" });
+      assert.equal((await stateReady).status(), 200);
+      await page.getByText(text(4999), { exact: true }).waitFor();
+      const latestUser = await page.getByText(text(4998), { exact: true }).elementHandle();
+      assert.ok(latestUser, "Latest user message must be mounted before pagination");
+      const sentinel = page.getByText("Scroll up to load earlier messages", { exact: true });
+      await sentinel.waitFor({ state: "attached" });
+      assert.equal(await page.getByText(text(4949), { exact: true }).count(), 0);
+      // The minimap numbers turns from the session's first, not the loaded page's (#791):
+      // e0..e4949 hold 2475 user messages, so the turn asking text(4998) is 2500.
+      const readMinimapPreview = async ({ nodeIndex, rowText, screenshot }) => {
+        const node = page.locator(`[data-minimap-node-index='${nodeIndex}']`);
+        await node.waitFor();
+        const rect = await node.boundingBox();
+        assert.ok(rect);
+        await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        const preview = page.locator("[data-minimap-preview-box]");
+        const read = async () => ({
+          number: rowText === undefined ? null
+            : await preview.locator("[data-minimap-preview-index]").filter({ hasText: rowText })
+              .locator("span[aria-hidden='true']").first().textContent(),
+          earlier: await preview.locator("[data-minimap-preview-earlier]").textContent(),
         });
-        await sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-        await pendingHistory;
-        // Resolve on the scroll event itself: the re-capture runs in the same
-        // dispatch, ahead of this listener, while the gate still holds the page.
-        const anchor = await page.evaluate(() => new Promise((resolve) => {
-          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
-          const read = () => {
-            const top = container.getBoundingClientRect().top;
-            const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
-              .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
-            return {
-              entryId: row?.dataset.entryId ?? null,
-              offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
-            };
+        const result = await read();
+        await page.screenshot({ path: join(artifacts, screenshot) });
+        await page.mouse.move(0, 0);
+        await preview.waitFor({ state: "detached" });
+        return result;
+      };
+      if (viewport.width > 600) {
+        // The preview lists the hovered turn and a fixed window of its neighbours, so each number
+        // is read on a turn whose window holds it: the unloaded count on the oldest loaded turn,
+        // the numbered row on the newest.
+        // The nodes exist a tick after the sentinel does: the minimap draws nothing until its own
+        // scroll state has been measured, so a count taken straight from the DOM reads zero turns.
+        await page.locator("[data-minimap-node-index]").first().waitFor();
+        lastMinimapNode = await page.evaluate(() => Math.max(
+          ...[...document.querySelectorAll("[data-minimap-node-index]")]
+            .map((element) => Number(element.dataset.minimapNodeIndex)),
+        ));
+        assert.ok(lastMinimapNode > 0, "The minimap must show more than one loaded turn");
+        const oldest = await readMinimapPreview({ nodeIndex: 0, screenshot: "minimap-earlier-first-page.png" });
+        assert.equal(oldest.earlier, "Earlier turns not loaded: 2475. Click to load");
+        const newest = await readMinimapPreview({ nodeIndex: lastMinimapNode, rowText: text(4998), screenshot: "minimap-turns-first-page.png" });
+        assert.equal(newest.number, "2500");
+      }
+
+      // The row at the viewport top before a page lands must keep its place:
+      // the page is inserted above it, and the restore has to run in the same
+      // frame as the insert. A passive effect painted the new page at the top
+      // first and then moved this row down by the page's height.
+      const startAnchorRowSampling = () => page.evaluate(() => {
+        const read = () => {
+          const container = document.querySelector(".transcript-rows")?.closest(".scrollbar-subtle");
+          if (!container) return null;
+          const anchor = window.__anchorRowId
+            ? container.querySelector(`.transcript-rows > [data-entry-id="${CSS.escape(window.__anchorRowId)}"]`)
+            : null;
+          return {
+            time: performance.now(),
+            offset: anchor ? Math.round(anchor.getBoundingClientRect().top - container.getBoundingClientRect().top) : null,
+            scrollTop: Math.round(container.scrollTop),
           };
-          container.addEventListener("scroll", () => resolve(read()), { once: true });
-          container.scrollTop += 600;
-        }));
-        assert.ok(anchor.entryId, "A row must sit at the viewport top while the page is in flight");
+        };
+        window.__anchorRowId = null;
+        window.__anchorRowSamples = [];
+        window.__anchorRowSampling = true;
+        const tick = () => {
+          if (!window.__anchorRowSampling) return;
+          const sample = read();
+          if (sample) window.__anchorRowSamples.push(sample);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      const stopAnchorRowSampling = () => page.evaluate(() => {
+        window.__anchorRowSampling = false;
+        return window.__anchorRowSamples;
+      });
+
+      // Exercise the real IntersectionObserver and prepend path, twice.
+      for (let turn = 0; turn < 2; turn++) {
+        const responsesBefore = olderResponses.length;
+        await startAnchorRowSampling();
         const responsePromise = page.waitForResponse((response) => {
           const url = new URL(response.url());
           return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
         });
-        releaseHistory();
+        // Read in the same synchronous step as the scroll: a response that lands
+        // before the next evaluate would otherwise have moved the top row already.
+        const before = await sentinel.evaluate((element) => {
+          element.scrollIntoView({ block: "start", behavior: "instant" });
+          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+          const top = container.getBoundingClientRect().top;
+          const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
+            .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
+          window.__anchorRowId = row?.dataset.entryId ?? null;
+          return {
+            time: performance.now(),
+            entryId: row?.dataset.entryId ?? null,
+            offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
+          };
+        });
+        assert.ok(before.entryId, "A transcript row must sit at the top when the sentinel shows");
         const response = await responsePromise;
         const older = (await response.json()).context;
         const firstMessage = older.messages.find((message) => message.role === "user")?.content;
-        assert.equal(typeof firstMessage, "string", "The delayed page must contain user messages");
+        assert.equal(typeof firstMessage, "string", "Older page must contain user messages");
         await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
-        await page.evaluate(() => new Promise(requestAnimationFrame));
-        const landedOffset = await page.evaluate((entryId) => {
-          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
-          const top = container.getBoundingClientRect().top;
-          const row = container.querySelector(`.transcript-rows > [data-entry-id="${CSS.escape(entryId)}"]`);
-          return row ? Math.round(row.getBoundingClientRect().top - top) : null;
-        }, anchor.entryId);
-        assert.ok(Math.abs(landedOffset - anchor.offset) <= 2,
-          `A page landing must keep ${anchor.entryId} at ${anchor.offset}px after the reader scrolled during the request, not move it to ${landedOffset}px`);
+        await page.waitForTimeout(300);
+        const samples = (await stopAnchorRowSampling())
+          .filter((sample) => sample.time > before.time && sample.offset !== null);
+        assert.ok(samples.length > 0, "The transcript must paint a frame with the anchored row after the sentinel shows");
+        const moved = samples.find((sample) => Math.abs(sample.offset - before.offset) > 2);
+        assert.equal(moved, undefined,
+          `A page landing at the top moved ${before.entryId} from ${before.offset}px to ${moved?.offset}px (scrollTop ${moved?.scrollTop})`);
         assert.equal(olderResponses.length, responsesBefore + 1,
-          "The delayed page must not fetch the next one without a scroll");
-      } finally {
-        releaseHistory();
-        await page.unroute(contextRoute);
+          "A page landing at the top must not fetch the next one without a scroll");
+        await page.getByText(text(4999), { exact: true }).evaluate((element) => element.scrollIntoView({ block: "end", behavior: "instant" }));
       }
-    }
-    assert.deepEqual(await latestUser.evaluate((element) => ({
-      connected: element.isConnected,
-      text: element.textContent,
-    })), { connected: true, text: text(4998) }, "Prepending history must preserve existing message nodes");
-    await latestUser.dispose();
-    assert.ok(olderResponses.length >= 2, "Scrolling must fetch consecutive older pages");
-    let oldest = Number(new URL(olderResponses[0].url()).searchParams.get("before")?.slice(1));
-    assert.ok(Number.isInteger(oldest), "Older page must include a numeric before cursor");
-    for (const response of olderResponses) {
-      assert.equal(response.status(), 200);
-      // Consecutive, because the client asked for the page above the one it had; what a page
-      // holds is `app/api/sessions/[id]/context-route.test.mjs`'s answer to give.
-      assert.equal(new URL(response.url()).searchParams.get("before"), `e${oldest}`);
-      oldest -= 50;
-    }
-    const rendered = await page.getByText(/^E2E message \d{4}$/).allTextContents();
-    // The sidebar also displays the first message as the session title.
-    assert.deepEqual(rendered.filter((value) => value !== text(0)),
-      Array.from({ length: 5000 - oldest }, (_, i) => text(oldest + i)), "Missing, reordered, or duplicate chat messages");
-    // Rows folded away for layout must not move the screen: a placeholder that is not
-    // the room the row takes in the flow makes the transcript jump while the reader
-    // scrolls (hooks/useSkipOffscreenRows.ts).
-    await checkFoldingRowsLeavesTheViewStill(page);
-    await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
-    // A card the reader opened is folded once it leaves the screen; folding it must
-    // not move the row they are on (hooks/useOffscreenCollapse.ts).
-    await checkOffscreenCollapse(page, `${base}/?session=${COLLAPSE}`);
 
-    await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
-    await page.getByText("Active branch answer", { exact: true }).waitFor();
-    assert.equal(await page.getByText("Inactive branch answer", { exact: true }).count(), 0);
-    await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
-    await page.locator("strong").filter({ hasText: "E2E markdown" }).waitFor();
-    await page.locator("pre").filter({ hasText: "console.log('E2E code');" }).waitFor();
-    await page.getByText("E2E final answer", { exact: true }).waitFor();
-    const thinking = page.getByRole("button", { name: /^Thinking/ });
-    // How many groups a turn has is this fork's own design (one per run of thinking and tool
-    // calls, where upstream keeps one per turn), so it is not asserted here. What is asserted
-    // is that thinking never stands on its own outside a fold.
-    assert.equal(await thinking.count(), 0, "All thinking stays inside process details");
-    const finalMessage = page.locator("[data-entry-id='answer']");
-    const tables = finalMessage.last().locator(".markdown-table-wrap");
-    assert.equal(await tables.count(), 2);
-    await tables.first().scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.fonts.ready);
-    const tableLayout = await tables.evaluateAll(([prose, wide]) => {
-      const wraps = (cell) => {
-        const range = document.createRange();
-        range.selectNodeContents(cell);
-        return range.getBoundingClientRect().height > parseFloat(getComputedStyle(cell).lineHeight);
-      };
-      return {
-        proseFits: prose.scrollWidth <= prose.clientWidth + 1,
-        longCellsWrap: [...prose.querySelectorAll("tr > :last-child")].every(wraps),
-        wideScrolls: wide.scrollWidth > wide.clientWidth + 1,
-        wideCellsStayOnOneLine: [...wide.querySelectorAll("tbody td")].every((cell) => !wraps(cell)),
-      };
-    });
-    assert.ok(tableLayout.proseFits, "Long table cells must not stretch a two-column table beyond the chat");
-    assert.ok(tableLayout.longCellsWrap, "Long headings, sentences, URLs, and inline code must wrap");
-    assert.ok(tableLayout.wideScrolls, "Wide tables must retain horizontal scrolling");
-    assert.ok(tableLayout.wideCellsStayOnOneLine, "Wide tables must not squeeze ordinary values into narrow columns");
-    await page.screenshot({ path: join(artifacts, `markdown-tables-${viewport.width}.png`) });
-    console.log(`PASS: ${viewport.width}px wrapping long table cells and scrolling wide tables`);
-    assert.equal(await finalMessage.getByRole("button", { name: /^Thinking/ }).count(), 0);
-    assert.equal(await finalMessage.getByText("test/E2E Model", { exact: true }).count(), 1);
-    // The turn's work sits inside its folds, so open them to reach the tool card below. How
-    // many folds there are is this fork's own design (one per run of thinking and tool calls,
-    // where upstream keeps one per turn) and is asserted nowhere here.
-    const processDetails = page.getByRole("button", { name: /^Process details/ });
-    for (const group of await processDetails.all()) await group.click();
-    // A shell card's header is the command it ran, without a `bash` label in front.
-    await page.getByText("echo E2E tool output", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "echo E2E tool output", exact: true }).click();
-    await page.getByText("E2E tool output", { exact: true }).waitFor();
-    await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
-    const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });
-    await heading.waitFor({ state: "attached" });
-    if (viewport.width > 600) {
-      const node = page.locator("[data-minimap-node-index='0']");
-      await node.waitFor();
-      const rect = await node.boundingBox();
-      assert.ok(rect);
-      await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      const preview = page.locator("[data-minimap-preview-box]");
-      await preview.getByRole("button", { name: "E2E compaction anchor", exact: true }).click();
-      // The turn it names is what the click has to reach: in the scroller's view and in its
-      // upper half. Where exactly is a design choice, not something a check fixes.
-      await page.waitForFunction(() => {
-        const anchor = document.querySelector("[data-entry-id='compact']");
-        const scroll = anchor?.closest(".overflow-y-auto");
-        if (!anchor || !scroll) return false;
-        const offset = anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-        return offset >= 0 && offset < scroll.clientHeight / 2;
-      });
-      await page.screenshot({ path: join(artifacts, "compaction-minimap.png") });
-
-      // A session row of the sidebar's sessions, found by its visible title
-      // (the row's tooltip adds message count and time, so no exact title match).
-      const sessionRow = (title) => page.locator("#session-sidebar-panel-sessions .session-tree-session").filter({
-        has: page.locator(".session-tree-title", { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }),
-      });
-      const clickSessionRow = async (title) => {
-        await showSidebarSessions(page);
-        await sessionRow(title).locator(".session-tree-main").click();
-      };
-      const selectSession = async (title, entryId) => {
-        await clickSessionRow(title);
-        await page.locator(`[data-entry-id="${entryId}"]:not([data-message-role])`).waitFor({ state: "visible" });
-      };
-      const readingOffset = (target) => target.evaluate((element) => (
-        element.getBoundingClientRect().top - element.closest(".overflow-y-auto").getBoundingClientRect().top
-      ));
-      // The offsets below are pixels, so a comparison between two of them only means
-      // something against a window that has stopped growing. The session this reads is
-      // sized so one gesture to the sentinel loads all of it: ChatWindow renders the
-      // sentinel while rows are hidden or the server has older entries, so "the sentinel is
-      // gone" says the rows are final — a state, not a layout that happens to have gone
-      // quiet, which is what measuring this against the long session could not establish.
-      const positionForReading = async (target) => {
-        await target.evaluate((element) => {
-          const scroll = element.closest(".overflow-y-auto");
-          // A quarter down from the scroller's top: far enough that the row is not clipped by
-          // the header, and taken from the box rather than from a number.
-          scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-            - scroll.clientHeight / 4;
+      // The other half of the fix: hold the page's response, keep scrolling while
+      // it is in flight, and the landing must keep the row the reader is on. The
+      // sampled check above never scrolls during the request, so it passes
+      // without re-capturing the distance.
+      {
+        let releaseHistory;
+        const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
+        const contextRoute = `**/api/sessions/${LONG}/context?*`;
+        await page.route(contextRoute, async (route) => {
+          if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
+          await route.continue().catch(() => {});
         });
-        return readingOffset(target);
-      };
-      await selectSession(restoreText(0), "s98");
-      const loadEarlier = page.getByText("Scroll up to load earlier messages", { exact: true });
-      await loadEarlier.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-      await loadEarlier.waitFor({ state: "detached" });
-      await page.evaluate(() => document.fonts.ready);
-      const olderMessage = page.locator("[data-entry-id='s80']");
-      const olderOffset = await positionForReading(olderMessage);
-      // Leaving a session and coming back must restore the reading position. What followed here
-      // was upstream's: it expanded the one group its turn had and expected the answer not to
-      // move once the group came back collapsed. This fork folds each run of thinking and tool
-      // calls, so that geometry is the branch's own design and is not asserted from e2e.
-      // The restore runs in a layout effect, so the viewport has already moved by the time the
-      // row it anchors can be observed: selectSession's own wait is enough for it.
-      await selectSession("Render **E2E markdown**", "user");
-      await selectSession(restoreText(0), "s80");
-      const back = await readingOffset(olderMessage);
-      // Within one row of where it was: the anchor's own height is the tolerance, so a row that
-      // grows with its text does not make this fail for being taller.
-      const rowHeight = await olderMessage.evaluate((element) => element.getBoundingClientRect().height);
-      assert.ok(Math.abs(back - olderOffset) < rowHeight,
-        `Returning to older history must restore its reading offset (${Math.round(back)}px from the top, was ${Math.round(olderOffset)}px)`);
-
-      // Hold pagination until a different branch has loaded, exercising effect cancellation.
-      let releaseHistory;
-      const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
-      const contextRoute = `**/api/sessions/${LONG}/context?*`;
-      await page.route(contextRoute, async (route) => {
-        if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
-        await route.continue().catch(() => {});
-      });
-      // Context loading is real; avoid starting an agent just to persist the test branch.
-      const agentRoute = `**/api/agent/${LONG}`;
-      await page.route(agentRoute, (route) => route.fulfill({ json: {} }));
-      try {
-        // The cached view restores the paged-in window without a page read; drop
-        // it, as its expiry or eviction would, so the remount pages history again.
-        await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
-        const pendingHistory = page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before"));
-        await clickSessionRow(text(0));
-        // Older history is asked for the way a user asks for it: the sentinel scrolling into
-        // view. Re-opening the session no longer fetches on its own, because the window now
-        // shows every message that is loaded, so the content is already tall enough to restore
-        // the reading position into — the extra page this used to wait for was the window bug
-        // asking for content it had just cut off the top.
-        await page.getByText("Scroll up to load earlier messages", { exact: true })
-          .evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-        await pendingHistory;
-        await page.getByRole("button", { name: "Branches", exact: true }).click();
-        await page.getByText("E2E alternate history branch", { exact: true }).click();
-        await page.locator("[data-entry-id='alternate']:not([data-message-role])").waitFor({ state: "visible" });
-        await page.screenshot({ path: join(artifacts, "scroll-restore-branch.png") });
-      } finally {
-        releaseHistory();
-        await page.unroute(contextRoute);
-        await page.unroute(agentRoute);
+        try {
+          const responsesBefore = olderResponses.length;
+          const pendingHistory = page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+          });
+          await sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+          await pendingHistory;
+          // Resolve on the scroll event itself: the re-capture runs in the same
+          // dispatch, ahead of this listener, while the gate still holds the page.
+          const anchor = await page.evaluate(() => new Promise((resolve) => {
+            const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+            const read = () => {
+              const top = container.getBoundingClientRect().top;
+              const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
+                .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
+              return {
+                entryId: row?.dataset.entryId ?? null,
+                offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
+              };
+            };
+            container.addEventListener("scroll", () => resolve(read()), { once: true });
+            container.scrollTop += 600;
+          }));
+          assert.ok(anchor.entryId, "A row must sit at the viewport top while the page is in flight");
+          const responsePromise = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+          });
+          releaseHistory();
+          const response = await responsePromise;
+          const older = (await response.json()).context;
+          const firstMessage = older.messages.find((message) => message.role === "user")?.content;
+          assert.equal(typeof firstMessage, "string", "The delayed page must contain user messages");
+          await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
+          await page.evaluate(() => new Promise(requestAnimationFrame));
+          const landedOffset = await page.evaluate((entryId) => {
+            const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+            const top = container.getBoundingClientRect().top;
+            const row = container.querySelector(`.transcript-rows > [data-entry-id="${CSS.escape(entryId)}"]`);
+            return row ? Math.round(row.getBoundingClientRect().top - top) : null;
+          }, anchor.entryId);
+          assert.ok(Math.abs(landedOffset - anchor.offset) <= 2,
+            `A page landing must keep ${anchor.entryId} at ${anchor.offset}px after the reader scrolled during the request, not move it to ${landedOffset}px`);
+          assert.equal(olderResponses.length, responsesBefore + 1,
+            "The delayed page must not fetch the next one without a scroll");
+        } finally {
+          releaseHistory();
+          await page.unroute(contextRoute);
+        }
       }
-      console.log("PASS: session reading offsets and cancelled branch restoration");
+      assert.deepEqual(await latestUser.evaluate((element) => ({
+        connected: element.isConnected,
+        text: element.textContent,
+      })), { connected: true, text: text(4998) }, "Prepending history must preserve existing message nodes");
+      await latestUser.dispose();
+      assert.ok(olderResponses.length >= 2, "Scrolling must fetch consecutive older pages");
+      let oldest = Number(new URL(olderResponses[0].url()).searchParams.get("before")?.slice(1));
+      assert.ok(Number.isInteger(oldest), "Older page must include a numeric before cursor");
+      for (const response of olderResponses) {
+        assert.equal(response.status(), 200);
+        // Consecutive, because the client asked for the page above the one it had; what a page
+        // holds is `app/api/sessions/[id]/context-route.test.mjs`'s answer to give.
+        assert.equal(new URL(response.url()).searchParams.get("before"), `e${oldest}`);
+        oldest -= 50;
+      }
+      const rendered = await page.getByText(/^E2E message \d{4}$/).allTextContents();
+      // The sidebar also displays the first message as the session title.
+      assert.deepEqual(rendered.filter((value) => value !== text(0)),
+        Array.from({ length: 5000 - oldest }, (_, i) => text(oldest + i)), "Missing, reordered, or duplicate chat messages");
+      // Rows folded away for layout must not move the screen: a placeholder that is not
+      // the room the row takes in the flow makes the transcript jump while the reader
+      // scrolls (hooks/useSkipOffscreenRows.ts).
+      await checkFoldingRowsLeavesTheViewStill(page);
+      await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
+      // A card the reader opened is folded once it leaves the screen; folding it must
+      // not move the row they are on (hooks/useOffscreenCollapse.ts).
+      await checkOffscreenCollapse(page, `${base}/?session=${COLLAPSE}`);
+
+      await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("Active branch answer", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Inactive branch answer", { exact: true }).count(), 0);
+      await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+      await page.locator("strong").filter({ hasText: "E2E markdown" }).waitFor();
+      await page.locator("pre").filter({ hasText: "console.log('E2E code');" }).waitFor();
+      await page.getByText("E2E final answer", { exact: true }).waitFor();
+      const thinking = page.getByRole("button", { name: /^Thinking/ });
+      // How many groups a turn has is this fork's own design (one per run of thinking and tool
+      // calls, where upstream keeps one per turn), so it is not asserted here. What is asserted
+      // is that thinking never stands on its own outside a fold.
+      assert.equal(await thinking.count(), 0, "All thinking stays inside process details");
+      const finalMessage = page.locator("[data-entry-id='answer']");
+      const tables = finalMessage.last().locator(".markdown-table-wrap");
+      assert.equal(await tables.count(), 2);
+      await tables.first().scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      const tableLayout = await tables.evaluateAll(([prose, wide]) => {
+        const wraps = (cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return range.getBoundingClientRect().height > parseFloat(getComputedStyle(cell).lineHeight);
+        };
+        return {
+          proseFits: prose.scrollWidth <= prose.clientWidth + 1,
+          longCellsWrap: [...prose.querySelectorAll("tr > :last-child")].every(wraps),
+          wideScrolls: wide.scrollWidth > wide.clientWidth + 1,
+          wideCellsStayOnOneLine: [...wide.querySelectorAll("tbody td")].every((cell) => !wraps(cell)),
+        };
+      });
+      assert.ok(tableLayout.proseFits, "Long table cells must not stretch a two-column table beyond the chat");
+      assert.ok(tableLayout.longCellsWrap, "Long headings, sentences, URLs, and inline code must wrap");
+      assert.ok(tableLayout.wideScrolls, "Wide tables must retain horizontal scrolling");
+      assert.ok(tableLayout.wideCellsStayOnOneLine, "Wide tables must not squeeze ordinary values into narrow columns");
+      await page.screenshot({ path: join(artifacts, `markdown-tables-${viewport.width}.png`) });
+      console.log(`PASS: ${viewport.width}px wrapping long table cells and scrolling wide tables`);
+      assert.equal(await finalMessage.getByRole("button", { name: /^Thinking/ }).count(), 0);
+      assert.equal(await finalMessage.getByText("test/E2E Model", { exact: true }).count(), 1);
+      // The turn's work sits inside its folds, so open them to reach the tool card below. How
+      // many folds there are is this fork's own design (one per run of thinking and tool calls,
+      // where upstream keeps one per turn) and is asserted nowhere here.
+      const processDetails = page.getByRole("button", { name: /^Process details/ });
+      for (const group of await processDetails.all()) await group.click();
+      // A shell card's header is the command it ran, without a `bash` label in front.
+      await page.getByText("echo E2E tool output", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "echo E2E tool output", exact: true }).click();
+      await page.getByText("E2E tool output", { exact: true }).waitFor();
       await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
-      await heading.waitFor({ state: "visible" });
+      const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });
+      await heading.waitFor({ state: "attached" });
+      if (viewport.width > 600) {
+        const node = page.locator("[data-minimap-node-index='0']");
+        await node.waitFor();
+        const rect = await node.boundingBox();
+        assert.ok(rect);
+        await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        const preview = page.locator("[data-minimap-preview-box]");
+        await preview.getByRole("button", { name: "E2E compaction anchor", exact: true }).click();
+        // The turn it names is what the click has to reach: in the scroller's view and in its
+        // upper half. Where exactly is a design choice, not something a check fixes.
+        await page.waitForFunction(() => {
+          const anchor = document.querySelector("[data-entry-id='compact']");
+          const scroll = anchor?.closest(".overflow-y-auto");
+          if (!anchor || !scroll) return false;
+          const offset = anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+          return offset >= 0 && offset < scroll.clientHeight / 2;
+        });
+        await page.screenshot({ path: join(artifacts, "compaction-minimap.png") });
+
+        // A session row of the sidebar's sessions, found by its visible title
+        // (the row's tooltip adds message count and time, so no exact title match).
+        const sessionRow = (title) => page.locator("#session-sidebar-panel-sessions .session-tree-session").filter({
+          has: page.locator(".session-tree-title", { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }),
+        });
+        const clickSessionRow = async (title) => {
+          await showSidebarSessions(page);
+          await sessionRow(title).locator(".session-tree-main").click();
+        };
+        const selectSession = async (title, entryId) => {
+          await clickSessionRow(title);
+          await page.locator(`[data-entry-id="${entryId}"]:not([data-message-role])`).waitFor({ state: "visible" });
+        };
+        const readingOffset = (target) => target.evaluate((element) => (
+          element.getBoundingClientRect().top - element.closest(".overflow-y-auto").getBoundingClientRect().top
+        ));
+        // The offsets below are pixels, so a comparison between two of them only means
+        // something against a window that has stopped growing. The session this reads is
+        // sized so one gesture to the sentinel loads all of it: ChatWindow renders the
+        // sentinel while rows are hidden or the server has older entries, so "the sentinel is
+        // gone" says the rows are final — a state, not a layout that happens to have gone
+        // quiet, which is what measuring this against the long session could not establish.
+        const positionForReading = async (target) => {
+          await target.evaluate((element) => {
+            const scroll = element.closest(".overflow-y-auto");
+            // A quarter down from the scroller's top: far enough that the row is not clipped by
+            // the header, and taken from the box rather than from a number.
+            scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+              - scroll.clientHeight / 4;
+          });
+          return readingOffset(target);
+        };
+        await selectSession(restoreText(0), "s98");
+        const loadEarlier = page.getByText("Scroll up to load earlier messages", { exact: true });
+        await loadEarlier.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+        await loadEarlier.waitFor({ state: "detached" });
+        await page.evaluate(() => document.fonts.ready);
+        const olderMessage = page.locator("[data-entry-id='s80']");
+        const olderOffset = await positionForReading(olderMessage);
+        // Leaving a session and coming back must restore the reading position. What followed here
+        // was upstream's: it expanded the one group its turn had and expected the answer not to
+        // move once the group came back collapsed. This fork folds each run of thinking and tool
+        // calls, so that geometry is the branch's own design and is not asserted from e2e.
+        // The restore runs in a layout effect, so the viewport has already moved by the time the
+        // row it anchors can be observed: selectSession's own wait is enough for it.
+        await selectSession("Render **E2E markdown**", "user");
+        await selectSession(restoreText(0), "s80");
+        const back = await readingOffset(olderMessage);
+        // Within one row of where it was: the anchor's own height is the tolerance, so a row that
+        // grows with its text does not make this fail for being taller.
+        const rowHeight = await olderMessage.evaluate((element) => element.getBoundingClientRect().height);
+        assert.ok(Math.abs(back - olderOffset) < rowHeight,
+          `Returning to older history must restore its reading offset (${Math.round(back)}px from the top, was ${Math.round(olderOffset)}px)`);
+
+        // Hold pagination until a different branch has loaded, exercising effect cancellation.
+        let releaseHistory;
+        const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
+        const contextRoute = `**/api/sessions/${LONG}/context?*`;
+        await page.route(contextRoute, async (route) => {
+          if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
+          await route.continue().catch(() => {});
+        });
+        // Context loading is real; avoid starting an agent just to persist the test branch.
+        const agentRoute = `**/api/agent/${LONG}`;
+        await page.route(agentRoute, (route) => route.fulfill({ json: {} }));
+        try {
+          // The cached view restores the paged-in window without a page read; drop
+          // it, as its expiry or eviction would, so the remount pages history again.
+          await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
+          const pendingHistory = page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before"));
+          await clickSessionRow(text(0));
+          // Older history is asked for the way a user asks for it: the sentinel scrolling into
+          // view. Re-opening the session no longer fetches on its own, because the window now
+          // shows every message that is loaded, so the content is already tall enough to restore
+          // the reading position into — the extra page this used to wait for was the window bug
+          // asking for content it had just cut off the top.
+          await page.getByText("Scroll up to load earlier messages", { exact: true })
+            .evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+          await pendingHistory;
+          await page.getByRole("button", { name: "Branches", exact: true }).click();
+          await page.getByText("E2E alternate history branch", { exact: true }).click();
+          await page.locator("[data-entry-id='alternate']:not([data-message-role])").waitFor({ state: "visible" });
+          await page.screenshot({ path: join(artifacts, "scroll-restore-branch.png") });
+        } finally {
+          releaseHistory();
+          await page.unroute(contextRoute);
+          await page.unroute(agentRoute);
+        }
+        console.log("PASS: session reading offsets and cancelled branch restoration");
+        await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
+        await heading.waitFor({ state: "visible" });
+      }
     }
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.locator(".markdown-code-block pre").waitFor();
-    await checkFilePanel(page, previewFile);
-    await checkLargeHtmlStorage(page, largeStorageFile);
-    await checkExtensionDialogs(page, artifacts, viewport.width);
-    await checkExtensionDialogSizing(page, viewport.width);
-    await checkComposerFocus(page, { base, sessionId: RICH });
-    await checkComposerFastTyping(page, { base, sessionId: RICH });
-    if (viewport.width > 600) {
-      // A row's actions, on the desktop leg only: at 390px the same menu is the
-      // sidebar's bottom sheet, and a phone has no right-click to open it with.
-      await checkFileRowMenu(page, previewFile, "preview.html", filePanelFixture);
-      // The undo, on the repository fixture: it asks first, and Shift is the way past the question.
-      await page.goto(`${base}/?session=${REVERT}`, { waitUntil: "domcontentloaded" });
-      await checkFileRowRevert(page, trackedFile, "tracked.txt", committedText, editedText);
-      // The delete half of the same item: a file Git never held goes away, asked first.
-      await checkFileRowRevertDelete(page, scratchFile, "scratch.txt");
-      await checkFileRowRevertDelete(page, stagedNewFile, "staged-new.txt");
-      // A folder row's undo covers every changed file under it, each with its own action.
-      await checkFileRowRevertFolder(page, bundleDir, "bundle", bundleFile, bundleCommitted, bundleFresh);
-      await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
-      await page.locator(".markdown-code-block pre").waitFor();
-      await checkChatAppearance(page);
-      await page.setViewportSize(viewport);
-      // Returning from the mobile breakpoint restores the desktop sidebar preference in an effect, so wait for the toggle to settle.
-      const hideSidebar = page.getByRole("button", { name: "Hide sidebar", exact: true });
-      const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-      // Seen once: the toggle absent for the whole 30s after the breakpoint changed back, with the
-      // session otherwise rendered — a hydration that had not settled. Reloading is what a reader
-      // would do, and it costs one navigation in a suite that runs minutes.
-      await hideSidebar.or(showSidebar).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+    if (plan.suites.has("interactions")) {
+      await checkFilePanel(page, previewFile);
+      await checkLargeHtmlStorage(page, largeStorageFile);
+      await checkExtensionDialogs(page, artifacts, viewport.width);
+      await checkExtensionDialogSizing(page, viewport.width);
+      await checkComposerFocus(page, { base, sessionId: RICH });
+      await checkComposerFastTyping(page, { base, sessionId: RICH });
+      if (viewport.width > 600) {
+        // A row's actions, on the desktop leg only: at 390px the same menu is the
+        // sidebar's bottom sheet, and a phone has no right-click to open it with.
+        await checkFileRowMenu(page, previewFile, "preview.html", filePanelFixture);
+        // The undo, on the repository fixture: it asks first, and Shift is the way past the question.
+        await page.goto(`${base}/?session=${REVERT}`, { waitUntil: "domcontentloaded" });
+        await checkFileRowRevert(page, trackedFile, "tracked.txt", committedText, editedText);
+        // The delete half of the same item: a file Git never held goes away, asked first.
+        await checkFileRowRevertDelete(page, scratchFile, "scratch.txt");
+        await checkFileRowRevertDelete(page, stagedNewFile, "staged-new.txt");
+        // A folder row's undo covers every changed file under it, each with its own action.
+        await checkFileRowRevertFolder(page, bundleDir, "bundle", bundleFile, bundleCommitted, bundleFresh);
+      }
+    }
+    if (plan.suites.has("settings")) {
+      if (viewport.width > 600) {
         await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
         await page.locator(".markdown-code-block pre").waitFor();
-      });
-      await hideSidebar.or(showSidebar).waitFor({ state: "visible" });
-      if (await showSidebar.isVisible()) await showSidebar.click();
-      // The toggle keeps settling after a breakpoint change, so a click can land before it
-      // takes effect. The sidebar being open is what matters, not how many clicks it took.
-      await hideSidebar.waitFor({ state: "visible", timeout: 5_000 }).catch(async () => {
+        await checkChatAppearance(page);
+        await page.setViewportSize(viewport);
+        // Returning from the mobile breakpoint restores the desktop sidebar preference in an effect, so wait for the toggle to settle.
+        const hideSidebar = page.getByRole("button", { name: "Hide sidebar", exact: true });
+        const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+        // Seen once: the toggle absent for the whole 30s after the breakpoint changed back, with the
+        // session otherwise rendered — a hydration that had not settled. Reloading is what a reader
+        // would do, and it costs one navigation in a suite that runs minutes.
+        await hideSidebar.or(showSidebar).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+          await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+          await page.locator(".markdown-code-block pre").waitFor();
+        });
+        await hideSidebar.or(showSidebar).waitFor({ state: "visible" });
         if (await showSidebar.isVisible()) await showSidebar.click();
-      });
-      await hideSidebar.waitFor({ state: "visible" });
-      // The files sit below the sessions on a desktop; Settings › General ›
-      // File browser brings the tabs back, and goes back.
-      await checkFilesPlacement(page);
-      console.log("PASS: files below the sessions by default, tabs from Settings and back");
-      await checkModelDiscovery(page, modelDiscoveryStub);
+        // The toggle keeps settling after a breakpoint change, so a click can land before it
+        // takes effect. The sidebar being open is what matters, not how many clicks it took.
+        await hideSidebar.waitFor({ state: "visible", timeout: 5_000 }).catch(async () => {
+          if (await showSidebar.isVisible()) await showSidebar.click();
+        });
+        await hideSidebar.waitFor({ state: "visible" });
+        // The files sit below the sessions on a desktop; Settings › General ›
+        // File browser brings the tabs back, and goes back.
+        await checkFilesPlacement(page);
+        console.log("PASS: files below the sessions by default, tabs from Settings and back");
+        await checkModelDiscovery(page, modelDiscoveryStub);
+      }
+      await checkModelContext(page);
+      await checkModelOrder(page);
     }
-    await checkModelContext(page);
-    await checkModelOrder(page);
-    await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
-    await page.locator(".markdown-code-block pre").waitFor();
-    await checkCodeBackground(page);
-    await checkStreamingMetrics(page);
-    await checkModelSelector(page, { base, project, artifacts });
-    // Last on this session: the merged run row this measures is the compacted session's, whose
-    // 48 shell calls are the longest run the suite holds, and whose own checks are done above.
-    await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
-    await checkToolRunIndentation(page);
-    await checkTurnChanges(page, base, TURN_CHANGES, {
-      fileName: "turn-changes.txt",
-      expect: ["E2E turn line", "E2E last line", "turn-changes.txt"],
-      avoid: ["a line no turn here wrote"],
-    });
-    await checkTurnChanges(page, base, TURN_CHANGES, {
-      fileName: "turn-written.txt",
-      expect: ["E2E written head", "E2E written tail", "This turn wrote the whole file"],
-      avoid: ["a line no turn here wrote"],
-    });
+    if (plan.suites.has("transcript")) {
+      await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
+      await page.locator(".markdown-code-block pre").waitFor();
+      await checkCodeBackground(page);
+      await checkStreamingMetrics(page);
+      await checkModelSelector(page, { base, project, artifacts });
+      // Last on this session: the merged run row this measures is the compacted session's, whose
+      // 48 shell calls are the longest run the suite holds, and whose own checks are done above.
+      await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
+      await checkToolRunIndentation(page);
+      await checkTurnChanges(page, base, TURN_CHANGES, {
+        fileName: "turn-changes.txt",
+        expect: ["E2E turn line", "E2E last line", "turn-changes.txt"],
+        avoid: ["a line no turn here wrote"],
+      });
+      await checkTurnChanges(page, base, TURN_CHANGES, {
+        fileName: "turn-written.txt",
+        expect: ["E2E written head", "E2E written tail", "This turn wrote the whole file"],
+        avoid: ["a line no turn here wrote"],
+      });
+    }
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
-    console.log(`PASS: ${viewport.width}px browser pagination, branch, markdown, code, tool call, compaction and merged run indentation navigation`);
+    console.log(`PASS: ${viewport.width}px E2E suites: ${[...plan.suites].filter((suite) => !["sessions", "projects"].includes(suite)).join(", ")}`);
     await context.tracing.stop();
     await context.close();
     context = undefined;
@@ -844,19 +866,23 @@ try {
   }
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
-  await checkSessionNavigation({
-    browser,
-    base,
-    artifacts,
-    a: { id: BRANCH, entry: "new", text: "Active branch answer" },
-    b: { id: CODE_BACKGROUND, entry: "answer", text: "const x = 1;" },
-    api,
-    deleteSession,
-  });
-  await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
-  await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
-  await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
-  await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
+  if (plan.suites.has("sessions")) {
+    await checkSessionNavigation({
+      browser,
+      base,
+      artifacts,
+      a: { id: NAVIGATION_A, entry: "new", text: "Active branch answer" },
+      b: { id: NAVIGATION_B, entry: "answer", text: "const x = 1;" },
+      api,
+      deleteSession,
+    });
+  }
+  if (plan.suites.has("projects")) {
+    await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
+    await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
+    await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+    await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
+  }
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
