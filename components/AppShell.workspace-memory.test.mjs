@@ -84,6 +84,7 @@ test("a linked session that is gone gets no other session in its place (#1168)",
       // Ordinary project switches keep their restore.
       context.navigate.handleCwdChange("/p2", "/p2", "/p2");
       assert.equal(context.selectedSession?.id, otherLastOpen.id);
+      assert.equal(urls.at(-1), `?session=${otherLastOpen.id}`);
       assert.equal(context.skipWorkspaceRestoreRef.current, false);
     });
   }

@@ -1130,6 +1130,8 @@ export function AppShell() {
     setSessionKey((k) => k + 1);
     // The debug panel stays open across the switch: it follows whichever session is shown.
     setActiveTopPanel(null);
+    // Clear the outgoing route before the catalog fast path installs the restored URL.
+    router.replace(typeof window !== "undefined" ? window.location.pathname : "/", { scroll: false });
     if (currentProject !== newProject) {
       // Keep #281's project isolation, but park each workspace's file tabs
       // instead of discarding them so they return when the user switches back.
@@ -1138,7 +1140,6 @@ export function AppShell() {
       // the default welcome page when none is remembered.
       if (!skipWorkspaceRestore) restoreWorkspaceContext(newProject, cwd);
     }
-    router.replace(typeof window !== "undefined" ? window.location.pathname : "/", { scroll: false });
   }, [activeCwd, changeFileWorkspace, invalidateWorkspaceRestore, newSessionCwd, router, selectedSession, restoreWorkspaceContext]);
 
   const handleSelectSession = useCallback((session: SessionInfo, isRestore = false, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
