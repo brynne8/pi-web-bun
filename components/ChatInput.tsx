@@ -1,5 +1,7 @@
 "use client";
 
+import { isManagedWorkspace } from "@/lib/project-groups";
+
 import React, { memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, KeyboardEvent } from "react";
 import type { BuiltinSlashCommandResult, CompactResultInfo, QueuedMessages, SlashCommandInfo } from "@/hooks/useAgentSession";
 import type { SkillsResponse } from "@/lib/api-types";
@@ -1303,7 +1305,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // A chip's tooltip: the project folder and when the session last changed,
   // the two facts a title alone does not tell.
   const referenceTooltip = useCallback((reference: SessionReferenceTarget) => {
-    const project = reference.cwd ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
+    const project = reference.cwd && !isManagedWorkspace(reference.cwd) ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
     const updated = reference.modified
       ? formatShortRelativeTime(reference.modified, locale, new Date())
       : "";
@@ -2840,7 +2842,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     hashMatches.map((session, index) => {
                       const active = index === hashActiveIndex;
                       const title = session.name || session.firstMessage || session.id;
-                      const cwdBase = session.cwd.split(/[\\/]/).pop() || session.cwd;
+                      const cwdBase = isManagedWorkspace(session.cwd) ? null : session.cwd.split(/[\\/]/).pop() || session.cwd;
                       return (
                         <button
                           key={session.id}
@@ -2880,7 +2882,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             color: "var(--text-dim)",
                             fontFamily: "var(--font-mono)",
                           }}>
-                            {cwdBase} · {formatShortRelativeTime(session.modified, locale)}
+                            {cwdBase && `${cwdBase} · `}{formatShortRelativeTime(session.modified, locale)}
                           </span>
                         </button>
                       );

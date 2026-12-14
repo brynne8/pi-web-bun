@@ -454,6 +454,7 @@ export const enMessages = {
   "chat.configureModel": "Set up model",
   "activity.idle": "No background commands or result notifications for this chat.",
   "activity.loadFailed": "Could not refresh background activity.",
+  "sidebar.unassigned": "Unassigned",
   "sidebar.chooseNewProject": "Choose or create a project",
   "sidebar.chooseWorkplace": "Where will you work?",
   "sidebar.recentAttention": "Needs you",

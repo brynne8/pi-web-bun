@@ -384,7 +384,7 @@ export function ProjectWorktreePicker({
       {
         type: "item",
         id: "default-directory",
-        label: t("sidebar.useDefaultDirectory"),
+        label: t("sidebar.outsideProject"),
         icon: <FolderIcon size={13} />,
         onSelect: () => onUseDefaultDirectory(),
       },

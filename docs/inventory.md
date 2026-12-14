@@ -40,7 +40,7 @@ app/api/auth/logout/[provider]/route.ts                             POST OAuth l
 app/api/auth/providers/route.ts                                     GET OAuth and API-key provider lists
 app/api/cwd/validate/route.ts                                       POST validate/select a cwd
 app/api/cwd/browse/route.ts                                         GET browse any readable directory for the cwd picker | POST create child directory
-app/api/default-cwd/route.ts                                        POST dated default cwd; scope=session creates a unique scratch folder
+app/api/default-cwd/route.ts                                        POST create a private workspace for a chat without a project
 app/api/home/route.ts                                               GET user home directory
 app/api/open-in-explorer/route.ts                                   GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
 app/api/files/[...path]/route.ts                                    GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete|write
@@ -216,7 +216,7 @@ lib/read-snapshot-view-state.ts         a read panel's own Source/Preview and wr
 lib/file-tree-visibility.ts             which entries the file tree lists (git check-ignore, name-list fallback)
 lib/file-tree-expansion.ts              the file tree's open directories per cwd: page-memory LRU of 20 folders
 lib/display-path.ts                     display-only ~ / ./ path shortening for settings panels
-lib/default-cwd.ts                      dated ~/pi-cwd/YYYYMMDD path for "Use default directory"
+lib/default-cwd.ts                      unique workspaces under the configured agent directory
 lib/home-dir.ts                         homeDir(): $HOME before the user database, which is all Bun's os.homedir() reads
 lib/worktree.ts                         project/worktree resolution and git worktree operations
 lib/git-changes.ts                      the working tree's listing: the status, the line counts, and the untracked files' lines

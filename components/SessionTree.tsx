@@ -1,5 +1,6 @@
 "use client";
 
+import { UNASSIGNED } from "@/lib/project-groups";
 import type { Translate } from "@/lib/i18n/types";
 import {
   memo,
@@ -282,7 +283,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
   const groupsPerBand = useMemo(() => {
     const count = { pinned: 0, other: 0 };
     for (const row of rows) {
-      if (row.kind === "group") count[row.project.pinned ? "pinned" : "other"]++;
+      if (row.kind === "group" && row.project.key !== UNASSIGNED) count[row.project.pinned ? "pinned" : "other"]++;
     }
     return count;
   }, [rows]);
@@ -485,7 +486,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
                     menuOpen={menuOpen}
                     renaming={renaming}
                     // A header that is a name field is no handle to drag.
-                    canDrag={canMoveGroups && !renaming && groupsPerBand[row.project.pinned ? "pinned" : "other"] > 1}
+                    canDrag={row.project.key !== UNASSIGNED && canMoveGroups && !renaming && groupsPerBand[row.project.pinned ? "pinned" : "other"] > 1}
                     dragPhase={dragView?.projectKey === row.project.key ? dragView.phase : null}
                     drag={groupDrag.handlers}
                     handlers={handlersRef}
@@ -576,13 +577,14 @@ const SessionRowView = memo(function SessionRowView({
   const title = sessionRowTitle(root);
   const points = Array.from((root.name || skillExpansionToCommand(root.firstMessage) || root.firstMessage || title).split(/\r?\n/, 1)[0]);
   const displayTitle = duplicatePrefix && points.length > 18 ? points.slice(0, 8).join("") + "…" + points.slice(-9).join("") : title;
+  const assigned = row.project.key !== UNASSIGNED;
   const nowDate = new Date(now);
   const className = [
     "session-tree-row session-tree-session",
     status.selected ? "is-selected" : "",
     status.running ? "is-running" : "",
     context === "archive" ? "is-archived" : "",
-    context === "recent" ? "is-recent" : "",
+    context === "recent" && assigned ? "is-recent" : "",
     menuOpen ? "is-menu-open" : "",
     confirming ? "is-confirming" : "",
     renaming ? "is-renaming" : "",
@@ -641,7 +643,7 @@ const SessionRowView = memo(function SessionRowView({
   const details = root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
-  const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
+  const projectPart = assigned && (context === "pinned" || context === "recent") ? `${row.project.name} · ` : "";
   const activity = context === "recent" ? new Date(family.latestModified) : null;
   const exactTime = activity && Number.isFinite(activity.getTime()) ? activity.toLocaleString(locale) : undefined;
   const tooltip = `${points.join("")}\n${projectPart}${details} · ${exactTime ?? formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
@@ -669,7 +671,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned") {
+  } else if (context === "pinned" && assigned) {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
     meta = activity && exactTime
@@ -691,7 +693,7 @@ const SessionRowView = memo(function SessionRowView({
       ) : (
         <span className="session-tree-title" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
       )}
-      {context === "recent" && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
+      {assigned && context === "recent" && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
       {branch && context !== "recent" && (
         <span className="session-tree-branch">
           <BranchIcon size={10} className="session-tree-branch-icon" />
@@ -1017,38 +1019,41 @@ const GroupRowView = memo(function GroupRowView({
             column of its own, so the name starts where the session titles
             below it do and every header's chevron lines up. */}
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <span className="session-tree-group-name">{project.key === UNASSIGNED ? t("sidebar.unassigned") : project.name}</span>
+        {project.key === UNASSIGNED && <span className="session-tree-archive-group-count">· {row.count}</span>}
         {project.pinned && <PinIcon size={10} className="session-tree-group-pin" label={t("sidebar.pinnedProject")} />}
         {!expanded && <ActivitySummary running={row.running} awaiting={row.awaiting} unread={row.unread} t={t} />}
       </button>
-      <span className="session-tree-group-actions">
-        <button
-          type="button"
-          className="session-tree-group-action"
-          aria-label={t("sidebar.newSessionInProject", { name: project.name })}
-          title={t("sidebar.newSessionInProject", { name: project.name })}
-          onClick={(event) => {
-            event.stopPropagation();
-            handlers.current.onGroupNew(project, event.currentTarget);
-          }}
-        >
-          <PlusIcon size={13} />
-        </button>
-        <button
-          type="button"
-          className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
-          aria-label={t("sidebar.projectActions", { name: project.name })}
-          title={t("sidebar.projectActions", { name: project.name })}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={(event) => {
-            event.stopPropagation();
-            handlers.current.onGroupMenu(project, event.currentTarget);
-          }}
-        >
-          <MoreIcon size={13} />
-        </button>
-      </span>
+      {project.key !== UNASSIGNED && (
+        <span className="session-tree-group-actions">
+          <button
+            type="button"
+            className="session-tree-group-action"
+            aria-label={t("sidebar.newSessionInProject", { name: project.name })}
+            title={t("sidebar.newSessionInProject", { name: project.name })}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlers.current.onGroupNew(project, event.currentTarget);
+            }}
+          >
+            <PlusIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
+            aria-label={t("sidebar.projectActions", { name: project.name })}
+            title={t("sidebar.projectActions", { name: project.name })}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlers.current.onGroupMenu(project, event.currentTarget);
+            }}
+          >
+            <MoreIcon size={13} />
+          </button>
+        </span>
+      )}
     </div>
   );
 });
@@ -1229,25 +1234,27 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
         onClick={(event) => handlers.current.onToggleArchiveGroup?.(project.key, event.altKey)}
       >
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <span className="session-tree-group-name">{project.key === UNASSIGNED ? t("sidebar.unassigned") : project.name}</span>
         <span className="session-tree-archive-group-count">· {row.count}</span>
       </button>
-      <span className="session-tree-group-actions">
-        <button
-          type="button"
-          className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
-          aria-label={t("sidebar.archivedProjectActions", { name: project.name })}
-          title={t("sidebar.archivedProjectActions", { name: project.name })}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={(event) => {
-            event.stopPropagation();
-            handlers.current.onArchiveGroupMenu?.(project, event.currentTarget);
-          }}
-        >
-          <MoreIcon size={13} />
-        </button>
-      </span>
+      {project.key !== UNASSIGNED && (
+        <span className="session-tree-group-actions">
+          <button
+            type="button"
+            className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
+            aria-label={t("sidebar.archivedProjectActions", { name: project.name })}
+            title={t("sidebar.archivedProjectActions", { name: project.name })}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlers.current.onArchiveGroupMenu?.(project, event.currentTarget);
+            }}
+          >
+            <MoreIcon size={13} />
+          </button>
+        </span>
+      )}
     </div>
   );
 });

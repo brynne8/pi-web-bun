@@ -8,6 +8,7 @@
  */
 
 import { projectNameOf, type SidebarProject } from "./session-tree.ts";
+import { isManagedWorkspace, UNASSIGNED } from "./project-groups.ts";
 import { workspaceKeyOf } from "./workspace-memory.ts";
 
 export interface WorktreeChoice {
@@ -212,7 +213,7 @@ export function mergeProjectChoices(
   const seen = new Set<string>();
   const merged: ProjectChoice[] = [];
   for (const choice of [...first, ...more]) {
-    if (seen.has(choice.key)) continue;
+    if (choice.key === UNASSIGNED || isManagedWorkspace(choice.root) || seen.has(choice.key)) continue;
     seen.add(choice.key);
     merged.push(withProjectAlias(choice, names));
   }

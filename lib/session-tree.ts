@@ -24,6 +24,7 @@
 import { getSessionFamily, listSessionFamilies, type SessionFamily } from "./session-family.ts";
 import { storedProjectName, type ProjectMovePosition, type SessionUiFamilyState, type SessionUiState } from "./session-ui-state-shared.ts";
 import type { SessionInfo } from "./types.ts";
+import { isManagedWorkspace, UNASSIGNED } from "./project-groups.ts";
 import { workspaceKeyOf } from "./workspace-memory.ts";
 
 export type SidebarLayout = "desktop" | "mobile";
@@ -83,7 +84,7 @@ export type SidebarRow =
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
   | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-more"; key: "pinned-more"; hidden: number; canShowLess: boolean; nextShown: number }
-  | { kind: "group"; key: string; project: SidebarProject; expanded: boolean; running: number; awaiting: number; unread: number }
+  | { kind: "group"; key: string; project: SidebarProject; count: number; expanded: boolean; running: number; awaiting: number; unread: number }
   | { kind: "group-more"; key: string; projectKey: string; hidden: number; canShowLess: boolean; nextShown: number }
   | { kind: "group-empty"; key: string; project: SidebarProject }
   | { kind: "recent-header"; key: `recent:${RecentSection}`; section: RecentSection; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
@@ -220,7 +221,7 @@ export function isGroupExpanded(project: SidebarProject, groupExpansion: Readonl
     const choice = groupExpansion[project.key];
     if (typeof choice === "boolean") return choice;
   }
-  return project.current || project.pinned;
+  return project.key === UNASSIGNED || project.current || project.pinned;
 }
 
 /**
@@ -303,7 +304,7 @@ function activityCounts(
 }
 
 function familyProjectKey(family: SessionFamily): string {
-  return workspaceKeyOf(family.root);
+  return isManagedWorkspace(family.root.cwd) ? UNASSIGNED : workspaceKeyOf(family.root);
 }
 
 function familyProjectRoot(family: SessionFamily): string {
@@ -330,6 +331,11 @@ function createProjectResolver(
     get(key: string): SidebarProject {
       const cached = projects.get(key);
       if (cached) return cached;
+      if (key === UNASSIGNED) {
+        const group = { key, root: "", name: "", customName: null, pinned: false, current: currentProject?.key === key };
+        projects.set(key, group);
+        return group;
+      }
       const pinnedEntry = Object.hasOwn(uiState.projects, key) ? uiState.projects[key] : undefined;
       const current = currentProject !== null && currentProject.key === key;
       const root = roots.get(key)
@@ -488,7 +494,9 @@ function moreRowState(total: number, visible: number, revealed: number): { hidde
 }
 
 export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
-  const { uiState, runningIds, currentProject } = input;
+  const { uiState, runningIds } = input;
+  const currentProject = isManagedWorkspace(input.currentProject?.root)
+    ? { key: UNASSIGNED, root: "" } : input.currentProject;
   const families = listSessionFamilies(input.sessions);
   const resolver = createProjectResolver(uiState, currentProject);
 
@@ -553,8 +561,10 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     seen.add(key);
     projectKeys.push(key);
   };
-  if (currentProject) addKey(currentProject.key);
-  for (const key of Object.keys(uiState.projects)) addKey(key);
+  if (currentProject && currentProject.key !== UNASSIGNED) addKey(currentProject.key);
+  for (const [key, entry] of Object.entries(uiState.projects)) {
+    if (!isManagedWorkspace(entry.root)) addKey(key);
+  }
 
   const projects = projectKeys.map((key) => resolver.get(key));
   // A Map: a stored key such as "constructor" must not find a prototype member.
@@ -578,7 +588,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const activityOf = (project: SidebarProject) => projectActivity.get(project.key)
     ?? (project.current ? Infinity : -Infinity);
   const projectPinnedAt = (project: SidebarProject) => finiteNumber(uiState.projects[project.key]?.pinnedAt) ?? 0;
-  const indexed = projects.map((project, index) => ({ project, index }));
+  const indexed = projects.filter((project) => project.key !== UNASSIGNED).map((project, index) => ({ project, index }));
   const pinnedProjects = orderBand(
     indexed.filter(({ project }) => project.pinned),
     (a, b) => compareDesc(projectPinnedAt(b.project), projectPinnedAt(a.project)) || a.index - b.index,
@@ -588,10 +598,11 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     (a, b) => compareDesc(activityOf(a.project), activityOf(b.project)) || a.index - b.index,
   );
   const orderedProjects = [...pinnedProjects, ...otherProjects];
+  if (projectFamilies.has(UNASSIGNED)) orderedProjects.unshift(resolver.get(UNASSIGNED));
   const unorderedKeys = (band: SidebarProject[]) => band.filter((project) => !rank.has(project.key)).map((project) => project.key);
   const unorderedKeysByBand = { pinned: unorderedKeys(pinnedProjects), other: unorderedKeys(otherProjects) };
   const projectKeysToRecord = orderedProjects
-    .filter((project) => !rank.has(project.key) && recordable(project))
+    .filter((project) => project.key !== UNASSIGNED && !rank.has(project.key) && recordable(project))
     .map((project) => project.key);
 
   if (input.listMode === "recent" && input.recent) {
@@ -609,7 +620,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     const groupFamilies = projectFamilies.get(project.key) ?? [];
     const expanded = isGroupExpanded(project, input.groupExpansion);
     const { running, awaiting, unread } = activityCounts(groupFamilies, input);
-    rows.push({ kind: "group", key: `group:${project.key}`, project, expanded, running, awaiting, unread });
+    rows.push({ kind: "group", key: `group:${project.key}`, project, count: groupFamilies.length, expanded, running, awaiting, unread });
 
     if (expanded) {
       if (groupFamilies.length === 0) {
@@ -832,7 +843,7 @@ export function getRowOffsets(rows: readonly SidebarRow[], layout: SidebarLayout
   offsets[0] = 0;
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const extra = row.kind === "session" && row.context === "recent" ? (layout === "mobile" ? 8 : 14) : 0;
+    const extra = row.kind === "session" && row.context === "recent" && row.project.key !== UNASSIGNED ? (layout === "mobile" ? 8 : 14) : 0;
     offsets[index + 1] = offsets[index] + heights[row.kind] + extra;
   }
   return offsets;
@@ -901,8 +912,8 @@ const DROP_LINE_MIN_Y = 3;
  */
 export function groupDropAt(blocks: readonly GroupBlock[], draggedKey: string, y: number): GroupDrop | null {
   const dragged = blocks.find((block) => block.key === draggedKey);
-  if (!dragged) return null;
-  const band = blocks.filter((block) => block.pinned === dragged.pinned);
+  if (!dragged || draggedKey === UNASSIGNED) return null;
+  const band = blocks.filter((block) => block.key !== UNASSIGNED && block.pinned === dragged.pinned);
   const from = band.indexOf(dragged);
   const others = band.filter((block) => block !== dragged);
   if (others.length === 0) return null;
@@ -925,8 +936,8 @@ export function adjacentProjectMove(
   direction: "up" | "down",
 ): { anchorKey: string; position: ProjectMovePosition } | null {
   const project = projects.find((item) => item.key === key);
-  if (!project) return null;
-  const band = projects.filter((item) => item.pinned === project.pinned);
+  if (!project || key === UNASSIGNED) return null;
+  const band = projects.filter((item) => item.key !== UNASSIGNED && item.pinned === project.pinned);
   const index = band.indexOf(project);
   const neighbour = band[direction === "up" ? index - 1 : index + 1];
   if (!neighbour) return null;

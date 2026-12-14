@@ -131,7 +131,7 @@ export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomPr
     setOpen("new-session");
   }, []);
 
-  /** "Use default directory": today's ~/pi-cwd folder, validated as a picked one. */
+  /** "Use default directory": a fresh private workspace, validated as a picked one. */
   const openDefaultDirectory = useCallback(async (purpose: CustomPathPurpose = "files") => {
     try {
       const res = await fetch("/api/default-cwd", { method: "POST" });

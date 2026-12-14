@@ -16,6 +16,7 @@ import type {
 import { listTrackedEventSources, readHttpProtocol, readPageVisibility, readRunningPoll } from "@/lib/page-debug";
 import { projectNameOf } from "@/lib/session-tree";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
+import { isManagedWorkspace, UNASSIGNED } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers.ts";
 import type { Translate } from "@/lib/i18n/types";
@@ -992,10 +993,10 @@ export function groupDebugSessions(
 
   const projects = new Map<string, { key: string; name: string; families: Family[] }>();
   for (const family of families.values()) {
-    const key = workspaceKeyOf(family.root);
+    const key = isManagedWorkspace(family.root.cwd) ? UNASSIGNED : workspaceKeyOf(family.root);
     let project = projects.get(key);
     if (!project) {
-      project = { key, name: projectNameOf(family.root.projectRoot ?? family.root.cwd), families: [] };
+      project = { key, name: key === UNASSIGNED ? "" : projectNameOf(family.root.projectRoot ?? family.root.cwd), families: [] };
       projects.set(key, project);
     }
     project.families.push(family);

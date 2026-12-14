@@ -1,5 +1,7 @@
 "use client";
 
+import { isManagedWorkspace } from "@/lib/project-groups";
+
 import { useContext } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
@@ -23,7 +25,7 @@ export function SessionReferenceBlock({ reference }: { reference: SessionReferen
   const countLabel = reference.messages === null
     ? ""
     : t("chat.referencedMessages", { count: reference.messages });
-  const project = reference.cwd ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
+  const project = reference.cwd && !isManagedWorkspace(reference.cwd) ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
   const updated = reference.modified
     ? formatShortRelativeTime(reference.modified, locale, new Date())
     : "";

@@ -1,5 +1,7 @@
 "use client";
 
+import { isManagedWorkspace } from "@/lib/project-groups";
+
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense, useSyncExternalStore, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -1846,7 +1848,7 @@ export function AppShell() {
   const handleNewSessionBarFocusDone = useCallback(() => {
     newSessionBarFocusRef.current = null;
   }, []);
-  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd ? (
+  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd && !isManagedWorkspace(effectiveNewSessionCwd) ? (
     <NewSessionContextBar
       context={contextForCwd(sidebarNewSessionContext, effectiveNewSessionCwd, newSessionMoveRef.current)}
       mobile={isMobile}

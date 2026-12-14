@@ -1,5 +1,7 @@
 "use client";
 
+import { isManagedWorkspace } from "@/lib/project-groups";
+
 import { useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatRelativeTime } from "@/lib/i18n/format";
@@ -103,10 +105,12 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               </span>
             )}
             <span className="mt-1 flex min-w-0 gap-2 text-[10px] text-text-dim">
-              <span className="min-w-0 flex-1 truncate" title={session.cwd}>
-                <span className="font-medium text-text-muted">{projectLabelOf(session)}</span>
-                {session.cwd !== (session.projectRoot ?? session.cwd) && ` · ${session.cwd}`}
-              </span>
+              {!isManagedWorkspace(session.cwd) && (
+                <span className="min-w-0 flex-1 truncate" title={session.cwd}>
+                  <span className="font-medium text-text-muted">{projectLabelOf(session)}</span>
+                  {session.cwd !== (session.projectRoot ?? session.cwd) && ` · ${session.cwd}`}
+                </span>
+              )}
               <span className="shrink-0">{formatRelativeTime(session.modified, locale)}</span>
             </span>
             {!titleMatch && (

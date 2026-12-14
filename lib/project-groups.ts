@@ -1,6 +1,12 @@
 import type { SessionInfo } from "./types.ts";
 import { workspaceKeyOf } from "./workspace-memory.ts";
 
+// Reserved basename across custom agent homes. A display grouping, never a filesystem key.
+export const UNASSIGNED = ":unassigned:";
+export function isManagedWorkspace(cwd: string | null | undefined): boolean {
+  return !!cwd && /[\\/]workspaces[\\/]pi-web-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}[\\/]?$/i.test(cwd);
+}
+
 export interface RecentProject {
   /** Stable server-provided identity used for comparison and Map keys. */
   key: string;
@@ -13,7 +19,7 @@ export function getRecentProjects(sessions: readonly SessionInfo[]): RecentProje
   const latestByProject = new Map<string, { root: string; modified: string }>();
   for (const session of sessions) {
     const root = session.projectRoot ?? session.cwd;
-    if (!root) continue;
+    if (!root || isManagedWorkspace(session.cwd)) continue;
     const key = workspaceKeyOf(session);
     const previous = latestByProject.get(key);
     if (!previous || session.modified > previous.modified) {
@@ -32,6 +38,7 @@ export function getProjectActivity(
 ): Map<string, { running: number; unread: number }> {
   const counts = new Map<string, { running: number; unread: number }>();
   for (const session of sessions) {
+    if (isManagedWorkspace(session.cwd)) continue;
     const key = workspaceKeyOf(session);
     if (!key) continue;
     let entry = counts.get(key);

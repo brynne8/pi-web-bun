@@ -7,7 +7,7 @@ import { clearDraft } from "@/lib/draft-store";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
 import { cancelHoverPrefetch, prefetchSessionView, prefetchSessionViewOnHover, selectWhenSessionViewReady } from "@/lib/session-view-prefetch";
-import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
+import { getProjectActivity, getRecentProjects, isManagedWorkspace } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import {
   adjacentProjectMove,
@@ -318,7 +318,7 @@ export interface SessionSidebarControl {
    * the picker closes without moving the composer.
    */
   openFolderForNewSession(onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null): void;
-  /** "Use default directory": today's ~/pi-cwd folder, validated as the folder picker's, goes to `onPicked`. */
+  /** "Use default directory": a fresh private workspace, validated as the folder picker's, goes to `onPicked`. */
   openDefaultDirectoryForNewSession(onPicked: (target: NewSessionTarget) => void): void;
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
@@ -388,12 +388,6 @@ const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
 /** The archive bar's "Delete archived over 30 days ago", by archive time. */
 const ARCHIVED_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TOAST_TITLE_MAX = 28;
-
-
-
-function isScratchWorkplace(value: string): boolean {
-  return /[\\/]pi-cwd[\\/]\d{8}[\\/]scratch-[^\\/]+$/.test(value);
-}
 
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, string> = {
   "open-new-tab": "sidebar.openInNewTab",
@@ -1426,7 +1420,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // menu refetches, which is where a checkout made in a terminal is looked for.
   const [wtRefreshKey, setWtRefreshKey] = useState(0);
   useLayoutEffect(() => {
-    if (!selectedCwd) {
+    if (!selectedCwd || isManagedWorkspace(selectedCwd)) {
       setWorktreeState(null);
       setWorktreeLoadingCwd(null);
       return;
@@ -1749,7 +1743,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     setCustomPathError(null);
     setWorkplaceBusy(true);
     try {
-      const res = await fetch("/api/default-cwd?scope=session", { method: "POST" });
+      const res = await fetch("/api/default-cwd", { method: "POST" });
       const data = await res.json() as { cwd?: string; error?: string };
       if (!res.ok || !data.cwd) throw new Error(data.error ?? `HTTP ${res.status}`);
       pickWorkplace(data.cwd);
@@ -1920,11 +1914,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // tree is rebuilt on every refresh and running poll; the bar above a fresh
   // composer hears of it only when something it shows changed.
   const workplaceBasename = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
-  const workplaceProject = recentProjects.find((item) => !isScratchWorkplace(item.root));
-  const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isScratchWorkplace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
+  const workplaceProject = recentProjects[0];
+  const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isManagedWorkspace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
   const workplaceProjectName = workplaceCwd ? (workplaceCwd === newSessionCwd ? (projectNames?.[selectedProject?.key ?? ""] ?? workplaceBasename(selectedProject?.root ?? workplaceCwd)) : undefined) ?? workplaceBasename(workplaceCwd) : "";
   const workplaceMatches = workplaceQuery === null ? [] : projectChoiceList.filter((item) => {
-    if (isScratchWorkplace(item.root)) return false;
     const candidate = `${item.alias ?? ""} ${item.root}`.toLocaleLowerCase();
     let cursor = 0;
     for (const char of workplaceQuery.trim().toLocaleLowerCase()) {
@@ -1935,7 +1928,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     return true;
   });
   const newSessionContext = useMemo<NewSessionContext | null>(() => {
-    if (!selectedCwd || !selectedProject) return null;
+    if (!selectedCwd || !selectedProject || isManagedWorkspace(selectedCwd)) return null;
     const listed = showWorktreeSwitcher && worktreeState !== null;
     return {
       cwd: selectedCwd,
@@ -3850,7 +3843,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
             >
               <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${filesCollapsed ? "" : " is-open"}`} />
               <span className="sidebar-files-section-label">{t("sidebar.tabFiles")}</span>
-              {selectedProject && <span className="sidebar-files-dock-project">{projectNames?.[selectedProject.key] ?? workplaceBasename(selectedProject.root)}</span>}
+              {selectedProject && !isManagedWorkspace(explorerCwd) && <span className="sidebar-files-dock-project">{projectNames?.[selectedProject.key] ?? workplaceBasename(selectedProject.root)}</span>}
               {/* As the pinned section's count; the changes key says it to a screen reader. */}
               {changedFilesTitle && <span className="sidebar-files-section-count" aria-hidden="true">· {changesCount}</span>}
             </button>
@@ -3911,7 +3904,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
               context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
               mobile={isMobile}
               label={t("sidebar.projectAndWorktree")}
-              placeholder={initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
+              placeholder={isManagedWorkspace(explorerCwd) ? t("sidebar.outsideProject") : initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
               homeDir={homeDir}
               projectActivity={projectActivity}
               worktreeHint={inactiveWorktreeSelector}

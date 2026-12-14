@@ -458,6 +458,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.configureModel": "設定模型",
     "activity.idle": "目前對話沒有背景命令或結果通知",
     "activity.loadFailed": "無法更新背景活動。",
+    "sidebar.unassigned": "未歸屬專案",
     "sidebar.chooseNewProject": "選擇或新增專案",
     "sidebar.chooseWorkplace": "這次要在哪裡工作？",
     "sidebar.recentAttention": "需要你",

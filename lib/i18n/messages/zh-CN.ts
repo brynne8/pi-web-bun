@@ -458,6 +458,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.configureModel": "配置模型",
     "activity.idle": "当前会话没有后台命令或结果通知",
     "activity.loadFailed": "未能更新后台活动。",
+    "sidebar.unassigned": "未归属项目",
     "sidebar.chooseNewProject": "选择或新建项目",
     "sidebar.chooseWorkplace": "这次在哪儿工作？",
     "sidebar.recentAttention": "需要你",
