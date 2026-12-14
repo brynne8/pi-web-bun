@@ -166,6 +166,13 @@ test("still renders double-tilde strikethrough", () => {
   assert.match(html, /<del>gone<\/del>/);
 });
 
+test("inline project paths offer one preview action, never inside explicit links or fences", () => {
+  const html = renderMarkdown("`src/cart.ts` and `../outside/file.ts` and `git add src/cart.ts` and [`src/link.ts`](guide.md)\n\n```ts\nsrc/cart.ts\n```", { cwd: "/work" });
+  assert.equal(html.match(/class="chat-file-path"/g)?.length, 1);
+  assert.match(html, /title="Preview src\/cart.ts"/);
+  assert.doesNotMatch(renderMarkdown("`src/cart.ts`", { onOpenFile: undefined }), /chat-file-path/);
+});
+
 test("renders backslash-escaped backticks inside inline code", () => {
   const html = renderMarkdown("`AudioManager\\`1.cs`");
 

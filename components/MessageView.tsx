@@ -515,13 +515,14 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
   return (
     <div
+      className="chat-user-turn"
       style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end" }}
       onFocus={() => setActionFocused(true)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActionFocused(false); }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, maxWidth: "85%" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, maxWidth: "90%" }}>
         <div
           style={{
             flex: 1,
@@ -529,10 +530,10 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             background: isEditing ? "color-mix(in srgb, var(--accent) 14%, var(--user-bg))" : "var(--user-bg)",
             border: isEditing ? "1px solid color-mix(in srgb, var(--accent) 62%, var(--user-bg))" : "1px solid var(--user-border, rgba(59,130,246,0.2))",
             boxShadow: isEditing ? "0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
-            borderRadius: 12,
-            padding: "8px 12px",
-            fontSize: "calc(14px + var(--chat-font-size-offset, 0px))",
-            lineHeight: 1.6,
+            borderRadius: "14px 14px 3px 14px",
+            padding: "11px 16px",
+            fontSize: "calc(15px + var(--chat-font-size-offset, 0px))",
+            lineHeight: 1.75,
             color: "var(--text)",
             wordBreak: "break-word",
           }}

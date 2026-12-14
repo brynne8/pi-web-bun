@@ -390,6 +390,12 @@ test("shows one delivery button and folds the other timing behind its menu", () 
   assert.match(html, /title="Delivered as soon as this reply and the tool calls it started finish/);
 });
 
+test("the idle composer keeps Send after the model and secondary controls", () => {
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(ChatInput, { onSend() {}, isStreaming: false, onCompact() {} })));
+  assert.match(html, /class="chat-write".*<textarea.*chat-write-footer.*chat-input-controls.*chat-extra-actions" hidden="".*aria-label="Send"/s);
+});
+
 test("keeps Stop out of the controls row so a second click cannot reach compaction", () => {
   const html = renderToStaticMarkup(
     React.createElement(I18nProvider, null, React.createElement(ChatInput, {

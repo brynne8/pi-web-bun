@@ -19,6 +19,28 @@ import { SvgBlock } from "./SvgBlock";
 
 const MarkdownLinkContext = createContext(false);
 
+// A relative path in prose is a preview shortcut, not a new link protocol.
+// Keep identifiers, shell commands, code fences and explicit links unchanged.
+function InlinePath({ text, cwd, onOpenFile, children }: {
+  text: string;
+  cwd: string;
+  onOpenFile: NonNullable<MarkdownBodyProps["onOpenFile"]>;
+  children: ReactNode;
+}) {
+  const insideLink = useContext(MarkdownLinkContext);
+  const { t } = useI18n();
+  const file = !insideLink && resolveLocalFileLink(text, cwd);
+  if (!file) return children;
+  return (
+    <button type="button" className="chat-file-path" dir="ltr" title={t("i18n.previewFile", { file: text })}
+      onClick={() => onOpenFile(file.path, file.target)}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinejoin="round">
+        <path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4" />
+      </svg>{text}
+    </button>
+  );
+}
+
 interface MarkdownBodyProps {
   children: string;
   className?: string;
@@ -205,11 +227,12 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
   // Stable renderer identities keep stateful blocks mounted across message hover updates.
   const components = useMemo<Components>(() => ({
     code({ className, children, ...props }) {
+      delete props.node;
       const lang = className?.replace("language-", "").toLowerCase() ?? "";
       const raw = String(children);
       const isBlock = className?.includes("language-") || raw.includes("\n");
       if (isBlock) return renderFence(lang, raw.replace(/\n$/, ""), isStreaming);
-      return (
+      const code = (
         <code
           className="markdown-inline-code"
           dir="ltr"
@@ -218,6 +241,10 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
           {children}
         </code>
       );
+      if (cwd && onOpenFile && !onNavigateLink && /^(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]+\.[a-zA-Z0-9]{1,12}(?::\d+(?::\d+)?)?$/u.test(raw)) {
+        return <InlinePath text={raw} cwd={cwd} onOpenFile={onOpenFile}>{code}</InlinePath>;
+      }
+      return code;
     },
     pre({ children }) {
       return <>{children}</>;

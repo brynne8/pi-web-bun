@@ -23,6 +23,7 @@ import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } fro
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { sessionTitle } from "./AgentSessionPanel";
+import { sessionRowTitle } from "./SessionTree";
 import type { ReadSnapshot } from "@/lib/read-snapshot";
 import type { TurnFileTab } from "@/lib/turn-changes";
 import type { SplitDiffFile } from "@/lib/patch";
@@ -575,16 +576,6 @@ export function AppShell() {
     setMobileToolbarMoreOpen((open) => !open);
   }, []);
 
-  const handleRightPanelToggle = useCallback(() => {
-    if (isMobile) {
-      setSidebarOpen(false);
-      setActiveTopPanel(null);
-      setMobileToolbarMoreOpen(false);
-    }
-    setActiveFileTabId((current) => current ?? "bg-tasks");
-    setRightPanelOpen((open) => !open);
-  }, [isMobile]);
-
   const handleRightPanelExpandToggle = useCallback(() => {
     setActiveTopPanel(null);
     setRightPanelExpanded((expanded) => !expanded);
@@ -602,6 +593,7 @@ export function AppShell() {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
+      mobileToolbarRef.current?.querySelector("button")?.focus();
       setMobileToolbarMoreOpen(false);
     };
 
@@ -916,8 +908,7 @@ export function AppShell() {
       setAgentTabs((tabs) => [...tabs.filter((tab) => !tab.side), ...restored.tabs]);
       const nextId = restored.activeId === `agent:${selectedSession?.id}` ? null : restored.activeId;
       if (nextId || activeFileTabId?.startsWith("agent:") || !activeFileTabId) {
-        // The panel always carries the activity tab, so the tab that left with the
-        // previous session's side chats always has somewhere to go.
+        // Fall back to Activity when the last preview leaves with the previous session.
         setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? "bg-tasks");
         if (nextId) setRightPanelOpen(restored.open);
       }
@@ -1684,7 +1675,7 @@ export function AppShell() {
   // A long-lived UI opening shows its tab at once, as pi's TUI shows the component (a phone
   // swaps the chat for the panel, as opening a file does). One the page saw before, replayed
   // when the chat comes back to its session, only returns as a tab. A closed one's tab goes;
-  // this fork's always-present activity tab keeps the panel available.
+  // Activity remains available even without previews.
   const seenLongLivedTabsRef = useRef(new Set<string>());
   const longLivedTabIds = longLivedTabs.map((tab) => tab.id).join("\n");
   const previousLongLivedTabIdsRef = useRef<readonly string[]>([]);
@@ -1936,11 +1927,12 @@ export function AppShell() {
   // Activity owns the rail, never a position in the preview strip. Remember the
   // last preview by id, not by position (tabs can be reordered or closed).
   const preview = panelTabs.find((tab) => tab.id === activeFileTabId);
+  const previewId = preview?.id;
   const activeBgTasksTab = !preview;
   const [lastPreviewId, setLastPreviewId] = useState<string | null>(null);
   useEffect(() => {
-    if (preview) setLastPreviewId(preview.id);
-  }, [preview?.id]);
+    if (previewId) setLastPreviewId(previewId);
+  }, [previewId]);
   const resumePreview = preview ?? panelTabs.find((tab) => tab.id === lastPreviewId) ?? panelTabs.at(-1);
   const previewLabel = resumePreview?.kind ? translate("activity.openTabs") : translate("activity.preview");
   const activeBgOutputTab = bgOutputTabs.find((tab) => `bg:${tab.taskId}` === activeFileTabId) ?? null;
@@ -2369,15 +2361,11 @@ export function AppShell() {
     const costText = formatCostShort(cost);
 
     let contextColor = "var(--text-muted)";
-    let desktopContextText: string | null = null;
     let mobileContextText: string | null = null;
     if (contextUsage?.contextWindow) {
       const percent = contextUsage.percent;
       if (percent !== null && percent > 90) contextColor = "var(--danger)";
       else if (percent !== null && percent > 70) contextColor = "var(--warning)";
-      desktopContextText = percent !== null
-        ? `${percent.toFixed(0)}% / ${formatCompactCount(contextUsage.contextWindow)}`
-        : `? / ${formatCompactCount(contextUsage.contextWindow)}`;
       mobileContextText = percent !== null ? `${percent.toFixed(0)}%` : null;
     }
 
@@ -2411,7 +2399,7 @@ export function AppShell() {
         aria-label={translate("session.title")}
         aria-pressed={activeTopPanel === "session"}
         aria-hidden={covered ? true : undefined}
-        className={mobile ? "mobile-session-stats" : undefined}
+        className={mobile ? "mobile-session-stats" : "chat-session-info"}
         data-mobile-toolbar-stats={mobile ? "true" : undefined}
         style={{
           display: "flex", alignItems: "center", justifyContent: "flex-end",
@@ -2473,55 +2461,27 @@ export function AppShell() {
             )}
           </>
         ) : (
-          <>
-            {tokens && tokens.input > 0 && (
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="5" y1="8.5" x2="5" y2="1.5" /><polyline points="2 4 5 1.5 8 4" />
-                </svg>
-                {formatCompactCount(tokens.input)}
-              </span>
-            )}
-            {tokens && tokens.output > 0 && (
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="5" y1="1.5" x2="5" y2="8.5" /><polyline points="2 6 5 8.5 8 6" />
-                </svg>
-                {formatCompactCount(tokens.output)}
-              </span>
-            )}
-            {tokens && tokens.cacheRead > 0 && (
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M8.5 5a3.5 3.5 0 1 1-1-2.45" /><polyline points="6.5 1.5 8.5 2.5 7.5 4.5" />
-                </svg>
-                {formatCompactCount(tokens.cacheRead)}
-              </span>
-            )}
-            {costText && (
-              <span style={{ display: "flex", alignItems: "center", color: "var(--text)", fontWeight: 500 }}>
-                {costText}
-              </span>
-            )}
-            {desktopContextText && (
-              <span style={{ display: "flex", alignItems: "center", gap: 4, color: contextColor }}>
-                <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M1 9 L1 5 Q1 1 5 1 Q9 1 9 5 L9 9" /><line x1="1" y1="9" x2="9" y2="9" />
-                </svg>
-                {desktopContextText}
-              </span>
-            )}
-          </>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke={contextColor} strokeWidth="1.5" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" /><path d="M10 9v5M10 5.5v1.8" />
+          </svg>
         )}
       </button>
     );
   };
 
+  const handleRightPanelToggle = useCallback(() => {
+    setActiveTopPanel(null);
+    setMobileToolbarMoreOpen(false);
+    if (isMobile) setSidebarOpen(false);
+    setActiveFileTabId("bg-tasks");
+    setRightPanelOpen((open) => !open || !activeBgTasksTab);
+  }, [isMobile, activeBgTasksTab]);
+
   const renderMainFileToggle = (mobile: boolean) => {
     const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     // The badge's number in words: the button's name says what it counts, not only that it is lit.
     const panelLabel = [
-      translate(rightPanelOpen ? "files.hidePanel" : "files.showPanel"),
+      rightPanelOpen && activeBgTasksTab ? translate("files.hidePanel") : translate("activity.tab"),
       activityRunningCount > 0 && translate("bgTasks.runningCount", { count: activityRunningCount }),
     ].filter(Boolean).join(" · ");
     return (
@@ -2531,10 +2491,11 @@ export function AppShell() {
         disabled={covered}
         tabIndex={covered ? -1 : undefined}
         aria-controls="file-panel"
-        aria-expanded={rightPanelOpen}
+        aria-expanded={rightPanelOpen && activeBgTasksTab}
         aria-hidden={covered ? true : undefined}
         title={panelLabel}
         aria-label={panelLabel}
+        className="chat-activity-toggle"
         data-mobile-toolbar-file={mobile ? "true" : undefined}
         style={{
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -2551,7 +2512,7 @@ export function AppShell() {
         onMouseLeave={(event) => { event.currentTarget.style.color = rightPanelOpen ? "var(--text)" : "var(--text-muted)"; }}
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
+          <path d="M2 12h5l3-9 4 18 3-9h5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         {renderActivityBadge()}
       </button>
@@ -2703,7 +2664,7 @@ export function AppShell() {
       {/* Center: chat */}
       <div inert={rightPanelFullWidth || (isMobile && sidebarOpen)} style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
         {/* Top bar with sidebar toggle */}
-        <div ref={topBarRef} style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
+        <div ref={topBarRef} className="chat-heading" style={{ flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           <button
             ref={sidebarToggleButtonRef}
@@ -2730,6 +2691,11 @@ export function AppShell() {
             )}
           </button>
           {!sidebarOpen && settingsButton}
+          {(!isMobile || (isNarrowMobile && !mobileToolbarMoreOpen)) && (
+            <span className="chat-subject" title={selectedSession ? sessionRowTitle(selectedSession) : undefined}>
+              {selectedSession ? sessionRowTitle(selectedSession) : translate("sidebar.newChat")}
+            </span>
+          )}
           {isMobile && (
             <div
               ref={mobileToolbarRef}
@@ -2775,7 +2741,7 @@ export function AppShell() {
                 </button>
               )}
               {!isNarrowMobile && renderChatToolbarActions(true)}
-              {renderSessionStatsButton(true)}
+              {!isNarrowMobile && renderSessionStatsButton(true)}
               {renderMainFileToggle(true)}
               {isNarrowMobile && mobileToolbarMoreOpen && (
                 <div
@@ -2788,8 +2754,7 @@ export function AppShell() {
                     top: 0,
                     right: 0,
                     bottom: 0,
-                    // Right of the Agents and More buttons, which stay in place.
-                    left: `calc(2 * ${TOP_BAR_ICON_BUTTON_SIZE})`,
+                    left: TOP_BAR_ICON_BUTTON_SIZE,
                     zIndex: 20,
                     display: "flex",
                     alignItems: "stretch",
@@ -2803,19 +2768,37 @@ export function AppShell() {
                   }}
                 >
                   {renderChatToolbarActions(true)}
+                  {renderSessionStatsButton(false)}
                 </div>
               )}
             </div>
           )}
           {!isMobile && renderProjectTrustWarning(false)}
-          {!isMobile && renderChatToolbarActions(false)}
+          {!isMobile && showChat && (
+            <div ref={mobileToolbarRef} className="chat-heading-actions">
+              <button type="button" aria-label={translate("sidebar.moreActions")} title={translate("sidebar.moreActions")}
+                aria-expanded={mobileToolbarMoreOpen} onClick={() => {
+                  setActiveTopPanel(null);
+                  setMobileToolbarMoreOpen((open) => !open);
+                }}>
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+                  <circle cx="3" cy="9" r="1.5" /><circle cx="9" cy="9" r="1.5" /><circle cx="15" cy="9" r="1.5" />
+                </svg>
+              </button>
+              {mobileToolbarMoreOpen && (
+                <div className="chat-heading-popover" onClick={() => setMobileToolbarMoreOpen(false)}>
+                  {renderChatToolbarActions(false)}
+                </div>
+              )}
+            </div>
+          )}
           {!isMobile && (
             <TopBarRightGroup>
               {renderSessionStatsButton(false)}
               {renderMainFileToggle(false)}
             </TopBarRightGroup>
           )}
-          {isMobile && sessionHasBranches && (
+          {(isMobile || !mobileToolbarMoreOpen) && sessionHasBranches && (
             <BranchNavigator
               tree={branchTree}
               activeLeafId={branchActiveLeafId}
