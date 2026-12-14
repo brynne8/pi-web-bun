@@ -341,8 +341,7 @@ export function ActivityPanel({
 
 /**
  * One fused view: one palette, one scroll, one section language. `--act-*` is the panel's own and
- * the read-out inherits it, so a warning reads the same on a task card and on a stream row. Every
- * row of it is 11px on one line: the section head's title, then what it says about itself.
+ * the read-out inherits it, so a warning reads the same on a task card and on a stream row.
  */
 const ACTIVITY_PANEL_CSS = `
   .activity-panel {
@@ -554,7 +553,11 @@ const ACTIVITY_PANEL_CSS = `
     overflow: hidden;
     color: var(--text-muted);
     font-family: var(--font-mono);
-    overflow-wrap: anywhere;
+    word-break: break-all;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .bg-task-badge {
     flex-shrink: 0;
