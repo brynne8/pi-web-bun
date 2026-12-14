@@ -262,16 +262,18 @@
   text-align: left;
 }
 
-.session-tree-session.is-recent .session-tree-main:has(.session-tree-recent-project) {
+.session-tree-session.is-recent .session-tree-main {
+  --recent-project-line-height: 15.4px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto var(--recent-project-line-height);
   align-content: center;
   gap: 1px 8px;
 }
 .session-tree-session.is-recent .session-tree-meta { grid-area: 1 / 2; }
 .session-tree-recent-project {
   grid-column: 1 / -1; color: var(--text-muted); font-family: var(--font-mono);
-  font-size: 11px; line-height: 1.4; min-width: 0;
+  font-size: 11px; line-height: var(--recent-project-line-height); min-width: 0;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 

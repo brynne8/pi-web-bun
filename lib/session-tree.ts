@@ -843,7 +843,7 @@ export function getRowOffsets(rows: readonly SidebarRow[], layout: SidebarLayout
   offsets[0] = 0;
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const extra = row.kind === "session" && row.context === "recent" && row.project.key !== UNASSIGNED ? (layout === "mobile" ? 8 : 14) : 0;
+    const extra = row.kind === "session" && row.context === "recent" ? (layout === "mobile" ? 8 : 14) : 0;
     offsets[index + 1] = offsets[index] + heights[row.kind] + extra;
   }
   return offsets;
