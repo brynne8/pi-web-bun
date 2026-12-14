@@ -254,6 +254,7 @@ export interface SelectSessionOptions {
 }
 
 interface Props {
+  settingsButton?: ReactNode;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => void;
   /** The row menu's "Insert into chat": the session joins the open composer as a chip. */
@@ -589,7 +590,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -634,7 +635,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [explorerKey, setExplorerKey] = useState(0);
   const [explorerUploadBusy, setExplorerUploadBusy] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
-  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [projectDock, setProjectDock] = useState<HTMLDivElement | null>(null);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
@@ -676,7 +677,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   // The files below the sessions (desktop, by default: both in view, a
   // separator between them, the files section foldable to its header row),
-  // or Sessions | Files tabs (the setting, and always on phones), each panel
+  // or Sessions | Files tabs (the setting), each panel
   // shown alone. Both layouts render the same elements in the same order,
   // only attributes and a few rows of their own differ, so a switch (the
   // setting, the phone breakpoint) never remounts the explorer, the tree or
@@ -685,7 +686,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // browser storage after hydration; the layout's choice is read the same
   // way (useFilesPlacement's server snapshot).
   const filesPlacement = useFilesPlacement();
-  const stacked = !isMobile && filesPlacement === "below";
+  const stacked = filesPlacement === "below";
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("sessions");
   const [filesCollapsed, setFilesCollapsed] = useState(true);
   // The file tree starts listing only once the files panel has been in view;
@@ -887,7 +888,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   useScrollbarVisibility(explorerScrollRef);
   // The toolbar row's search button: always there and enabled, so focus has
   // somewhere to go when there are no tabs (selectedTabButton).
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const drawerToggleRef = useRef<HTMLButtonElement>(null);
   const workplaceDialogRef = useRef<HTMLDialogElement>(null);
@@ -1655,6 +1656,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const select = () => {
       setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
       if (s.cwd) setSelectedCwd(s.cwd);
+      setSessionSearchQuery("");
       onSelectSession(s, false, entryId, blockIndex, options);
     };
     if (s.id === selectedSessionIdRef.current) select();
@@ -1856,6 +1858,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     [today, recentCollapsed, residentIds, visits.sessions],
   );
   const model = useMemo(() => buildSessionTree({
+    projectDock: stacked,
     sessions: allSessions,
     uiState,
     runningIds: runningSessionIds,
@@ -1868,7 +1871,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     pinnedCollapsed,
     listMode,
     recent: recentList,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList]);
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;
@@ -1936,6 +1939,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const workplaceProject = projectChoiceList[0];
   const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isManagedWorkspace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
   const workplaceProjectName = workplaceCwd ? (workplaceCwd === newSessionCwd ? (projectNames?.[selectedProject?.key ?? ""] ?? workplaceBasename(selectedProject?.root ?? workplaceCwd)) : undefined) ?? workplaceBasename(workplaceCwd) : "";
+  const projectHits = useMemo(() => sessionSearchQuery.trim()
+    ? searchProjects(projectChoiceList, sessionSearchQuery).slice(0, 5) : [], [projectChoiceList, sessionSearchQuery]);
   const workplaceMatches = workplaceQuery === null ? [] : searchProjects(workplaceSnapshot ?? projectChoiceList, workplaceQuery);
   const newSessionContext = useMemo<NewSessionContext | null>(() => {
     if (!selectedCwd || !selectedProject || isManagedWorkspace(selectedCwd)) return null;
@@ -1985,7 +1990,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
    * null): the toolbar row's search button, always there and enabled.
    */
   const selectedTabButton = useCallback(
-    () => (sessionsPanelRef.current?.hidden ? filesTabRef : sessionsTabRef).current ?? searchButtonRef.current,
+    () => (sessionsPanelRef.current?.hidden ? filesTabRef : sessionsTabRef).current ?? searchInputRef.current,
     [],
   );
 
@@ -2087,7 +2092,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     setMenu(null);
     setArchiveView(true);
     // Search results would cover it.
-    setSessionSearchOpen(false);
+    setSessionSearchQuery("");
     switchTab("sessions");
     if (projectKey === undefined) return;
     if (archiveCollapsed.includes(projectKey)) {
@@ -2370,7 +2375,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // tab's change reach the effect only while a selection still waits.
   const mainTreeShown = (stacked || sidebarTab === "sessions")
     && !archiveView
-    && !(sessionSearchOpen && sessionSearchQuery.trim() !== "");
+    && !sessionSearchQuery.trim();
   // The selection still to reveal, and the last one seen.
   const openRevealRef = useRef<string | null>(null);
   const openRevealSessionIdRef = useRef<string | null>(null);
@@ -3452,7 +3457,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The toolbar row's search button searches the files on the files tab:
   // the head has no search of its own. Below the sessions it is the
   // sessions' search alone; the files section's header has the files'.
-  const sessionsShown = stacked || sidebarTab === "sessions";
   const searchesFiles = !stacked && sidebarTab === "files" && explorerCwd !== null;
   // What the toolbar row's widths depend on: New's label, and the tabs (the
   // chosen tab's label is bolder, the files tab carries the count). The
@@ -3626,12 +3630,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onSelect={(path) => void commitCustomPath(path)}
         />
       )}
-      {/* One toolbar row, in the cells of the chat's top bar beside it (its
-          line continues that bar's): Sessions | Files, then New and the
-          search of the tab in view, then Sort by date, always there. Only the two tabs are the tablist. With the files
-          below the sessions there is nothing to choose: the brand stands
-          there (the panel's anchor, the versions on a click), and the
-          search is the sessions'. */}
+      {/* Search and grouping stay with the session list under the workspace actions. */}
       <div ref={headerRef} className="sidebar-header">
         {stacked && <PiWebTitle onWidthChange={fitHeader} />}
         {!stacked && (
@@ -3671,6 +3670,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           </div>
         )}
         <span className="sidebar-header-spacer" />
+        {settingsButton}
         <button
           type="button"
           className="sidebar-new-button"
@@ -3679,42 +3679,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           title={t("sidebar.chooseWorkplace")}
         >
           <PlusIcon size={12} />
-          <span className="sidebar-new-label">{t("sidebar.new")}</span>
+          <span className="sidebar-new-label">{t(stacked ? "sidebar.newChat" : "sidebar.new")}</span>
         </button>
-        <button
-          ref={searchButtonRef}
-          type="button"
-          onClick={() => {
-            // The search of the tab in view: the files tab's searches its
-            // files; without a folder there, it opens the sessions tab's.
-            if (searchesFiles) {
-              setFileSearchOpen((open) => !open);
-              return;
-            }
-            if (!sessionsShown) {
-              switchTab("sessions");
-              setSessionSearchOpen(true);
-              return;
-            }
-            setSessionSearchOpen((open) => !open);
-          }}
-          title={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
-          aria-label={searchesFiles ? t("sidebar.searchFiles") : t("sidebar.toggleSessionSearch")}
-          aria-expanded={searchesFiles ? fileSearchOpen : sessionSearchOpen}
-          aria-controls={searchesFiles ? "file-search-input" : "session-search-input"}
-          className={`sidebar-search-toggle${(searchesFiles ? fileSearchOpen : sessionSearchOpen) ? " is-active" : ""}`}
-        >
-          <SearchIcon size={16} />
-        </button>
-        <select
-          className="sidebar-list-mode-select"
-          aria-label={t("sidebar.tabsLabel")}
-          value={listMode}
-          onChange={(event) => handleListModeChange(event.currentTarget.value as SidebarListMode)}
-        >
-          <option value="recent">{t("sidebar.listByDate")}</option>
-          <option value="projects">{t("sidebar.listProjects")}</option>
-        </select>
+        {searchesFiles && (
+          <button type="button" onClick={() => setFileSearchOpen(open => !open)}
+            title={t("sidebar.searchFiles")} aria-label={t("sidebar.searchFiles")} aria-expanded={fileSearchOpen}
+            aria-controls="file-search-input" className={fileSearchOpen ? "sidebar-search-toggle is-active" : "sidebar-search-toggle"}>
+            <SearchIcon size={16} />
+          </button>
+        )}
       </div>
 
       {/* Sessions: every project's sessions, or the archive. A tab's panel,
@@ -3730,29 +3703,47 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         className="sidebar-panel sidebar-sessions-panel"
         onScrollCapture={rememberScroll}
       >
-        {sessionSearchOpen && (
-          <div className="sidebar-search">
-            <input
-              id="session-search-input"
-              type="search"
-              autoFocus
-              value={sessionSearchQuery}
-              maxLength={200}
-              aria-label={t("sidebar.searchSessions")}
-              placeholder={t("sidebar.searchSessions")}
-              onChange={(event) => setSessionSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                  event.stopPropagation();
-                  setSessionSearchQuery("");
-                }
-              }}
-              className="sidebar-search-input"
-            />
+        <div className="sidebar-search">
+          <SearchIcon size={15} />
+          <input
+            id="session-search-input"
+            type="search"
+            ref={searchInputRef}
+            value={sessionSearchQuery}
+            maxLength={200}
+            aria-label={t("sidebar.findWork")}
+            placeholder={t("sidebar.findWork")}
+            onChange={(event) => setSessionSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.stopPropagation();
+                setSessionSearchQuery("");
+              }
+            }}
+            className="sidebar-search-input"
+          />
+          <select
+            className="sidebar-list-mode-select"
+            aria-label={t("sidebar.tabsLabel")}
+            value={listMode}
+            onChange={(event) => handleListModeChange(event.currentTarget.value as SidebarListMode)}
+          >
+            <option value="recent">{t("sidebar.listByDate")}</option>
+            <option value="projects">{t("sidebar.listProjects")}</option>
+          </select>
+        </div>
+        {!!projectHits.length && (
+          <div className="workspace-project-results" role="group" aria-label={t("sidebar.filterProjects")}>
+            {projectHits.map(({ key, root, alias }) => (
+              <button type="button" key={key} title={root} onClick={() => {
+                setSessionSearchQuery("");
+                handleFilesPick({ cwd: root, projectKey: key, projectRoot: root });
+              }}><FolderIcon size={15} /><span>{alias ?? workplaceBasename(root)}</span></button>
+            ))}
           </div>
         )}
         <SessionSearch
-          open={sessionSearchOpen}
+          open
           query={sessionSearchQuery}
           selectedSessionId={selectedSessionId}
           onSelectSession={handleSelectSessionFromList}
@@ -3852,12 +3843,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
               title={changedFilesTitle}
               onClick={() => setFilesSectionCollapsed(!filesCollapsed)}
             >
-              <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${filesCollapsed ? "" : " is-open"}`} />
+              <FolderIcon size={16} />
               <span className="sidebar-files-section-label">{t("sidebar.tabFiles")}</span>
-              {selectedProject && !isManagedWorkspace(explorerCwd) && <span className="sidebar-files-dock-project">{projectNames?.[selectedProject.key] ?? workplaceBasename(selectedProject.root)}</span>}
               {/* As the pinned section's count; the changes key says it to a screen reader. */}
               {changedFilesTitle && <span className="sidebar-files-section-count" aria-hidden="true">· {changesCount}</span>}
             </button>
+            <div className="workspace-project-dock" ref={setProjectDock} />
           </div>
         )}
         {/* Everything under that header row: hidden while the section is
@@ -3911,11 +3902,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
                 project keeps the box instead of flickering while it refetches. */}
             <ProjectWorktreePicker
               handleRef={filesPickerRef}
+              projectDock={stacked ? projectDock : null}
               layout={stacked ? "row" : "stacked"}
               context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
               mobile={isMobile}
               label={t("sidebar.projectAndWorktree")}
-              placeholder={isManagedWorkspace(explorerCwd) ? t("sidebar.outsideProject") : initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
+              placeholder={isManagedWorkspace(explorerCwd) ? t("sidebar.noProject") : initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
               homeDir={homeDir}
               projectActivity={projectActivity}
               worktreeHint={inactiveWorktreeSelector}

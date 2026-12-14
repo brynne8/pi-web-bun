@@ -333,18 +333,19 @@ test("the unassigned group only folds and its recent rows leave the project line
   assert.equal(header.match(/<button /g).length, 1);
   const row = sessionRow(session("free"), { context: "recent", rowProject: unassigned });
   const html = rowMarkup(render({ rows: [row] }), row.key);
-  assert.match(html, /first free<\/span><span class="session-tree-meta"><time/);
-  assert.match(html, /height:42px/);
+  assert.match(html, /first free<\/span><span class="workspace-row-info"><\/span><span class="session-tree-meta"><time/);
+  assert.match(html, /height:48px/);
 });
 
-test("recent rows keep the project on a second line even when status replaces the time", () => {
+test("recent rows keep the project on a second line with status and time together", () => {
   const recent = rowMarkup(render({ rows: [sessionRow(session("r"), { context: "recent" })] }), "session:recent:r");
-  assert.match(recent, /<span class="session-tree-recent-project" title="app">app<\/span><span class="session-tree-meta">/);
+  assert.match(recent, /<span class="session-tree-recent-project" title="app">app<\/span><\/span><span class="session-tree-meta">/);
   assert.match(recent, /aria-label="Archive"/);
   assert.match(recent, /title="first r\napp · 3 msgs · /);
-  for (const [status, mark] of [[{ running: true }, /is-running/], [{ unread: true }, /session-tree-unread/], [{ running: true, awaiting: true }, /session-tree-awaiting/]]) {
+  for (const [status, mark] of [[{ running: true }, /is-running/], [{ unread: true }, /session-tree-unread/], [{ running: true, awaiting: true }, /workspace-wait/]]) {
     const row = rowMarkup(render({ rows: [sessionRow(session("s"), { context: "recent", status })] }), "session:recent:s");
     assert.match(row, mark);
+    assert.match(row, /<time dateTime=/);
     assert.match(row, /class="session-tree-recent-project"/, "status never displaces the project");
     assert.match(row, /title="first s\napp · /, "the tooltip still names it");
   }

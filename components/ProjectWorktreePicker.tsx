@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import {
   currentWorktreeOf,
-  describeProjectChoices,
+  describeProjectChoices, searchProjects,
   projectChoices,
   type NewSessionTarget,
   type ProjectChoice,
@@ -64,6 +65,7 @@ interface Props {
    * extras: the activity dot, the worktree hint, the menus' minimum width.
    */
   layout: "inline" | "stacked" | "row";
+  projectDock?: HTMLElement | null;
   context: ProjectWorktreeContext;
   mobile: boolean;
   /** The group's accessible name. */
@@ -201,6 +203,7 @@ function WorktreeConfirmRow({ busy, onForce, onCancel }: { busy: boolean; onForc
  */
 export function ProjectWorktreePicker({
   layout,
+  projectDock,
   context,
   mobile,
   label,
@@ -232,7 +235,8 @@ export function ProjectWorktreePicker({
   onPickRef.current = onPick;
   // The files' picker, either way its boxes are laid out.
   const stacked = layout !== "inline";
-  const inline = !stacked;
+  const inline = !stacked || !!projectDock;
+  const openProjects = useRef<ProjectChoice[]>([]);
   // The menus on a desktop look as main's dropdowns did: whole paths,
   // "Custom path…", the "New worktree…" form under the list, a dirty
   // checkout's question in its row. A phone keeps the sheet.
@@ -260,6 +264,7 @@ export function ProjectWorktreePicker({
 
   const openMenu = (kind: ProjectWorktreeControl, opener: HTMLElement) => {
     const rect = opener.getBoundingClientRect();
+    if (kind === "project") openProjects.current = projectChoices(context);
     // At least as wide as its box, as main's dropdowns were.
     const width = Math.max(stacked ? STACKED_MENU_MIN_WIDTH : kind === "project" ? 260 : 240, Math.round(rect.width));
     // In the row the worktree box is the right one, narrower than its menu:
@@ -355,11 +360,11 @@ export function ProjectWorktreePicker({
   };
 
   const projectItems = (): SidebarMenuItem[] => {
-    const choices = describeProjectChoices(projectChoices(context)).map(({ choice, name, note }): SidebarMenuItem => {
+    const choices = describeProjectChoices(openProjects.current).filter(({ choice }) => !projectDock || choice.key !== project?.key).map(({ choice, name, note }): SidebarMenuItem => {
       const activity = projectActivity?.get(choice.key);
       // A desktop shows the whole path, unless the user named the project:
       // then that name alone, in the same code type; the tooltip keeps the path.
-      const wholePath = classic && choice.alias === undefined;
+      const wholePath = classic && !projectDock && choice.alias === undefined;
       return {
         type: "item",
         id: `project:${choice.key}`,
@@ -505,17 +510,21 @@ export function ProjectWorktreePicker({
     menuTitle = t("sidebar.switchWorktree");
     menuItems = worktreeItems();
   }
+  const matchProjects = (items: SidebarMenuItem[], query: string) => {
+    const choices = new Map(items.map(item => [item.id, item]));
+    const matches = searchProjects(openProjects.current, query).flatMap(({ key }) => choices.get(`project:${key}`) ?? []);
+    return [...matches, ...items.filter(item => !item.id.startsWith("project:"))];
+  };
   const filter = menu?.kind === "project"
     // Main showed the projects' field only past 8 of them, the worktrees' from 8.
-    ? { placeholder: t("sidebar.filterProjects"), emptyLabel: t("sidebar.noMatchingProjects"), minChoices: classic ? 9 : undefined }
+    ? { match: matchProjects, placeholder: t("sidebar.filterProjects"), emptyLabel: t("sidebar.noMatchingProjects"), minChoices: projectDock ? 1 : classic ? 9 : undefined }
     : { placeholder: t("sidebar.filterWorktrees"), emptyLabel: t("sidebar.noMatchingWorktrees") };
   // A dot in the files' project box: something runs or waits in another project.
   const otherActivity = stacked && projectActivity !== undefined && [...projectActivity].some(
     ([key, { running, unread }]) => key !== project?.key && (running > 0 || unread > 0),
   );
 
-  return (
-    <div className={`project-picker is-${layout}`} role="group" aria-label={label}>
+  const projectButton = (
       <button
         ref={projectRef}
         type="button"
@@ -530,7 +539,7 @@ export function ProjectWorktreePicker({
             left (the folder name at its end is what tells paths apart), no
             icon and no chevron: the path is the box. A project the user
             named shows that name; the tooltip keeps the path. */}
-        {inline && <FolderIcon size={12} className="project-picker-icon" />}
+        {inline && !projectDock && <FolderIcon size={12} className="project-picker-icon" />}
         {/* A twin's parent folder is cut before its name, the "/" never. */}
         {inline && project ? (
           <span className="project-picker-name">
@@ -549,6 +558,10 @@ export function ProjectWorktreePicker({
         )}
         {inline && <ChevronIcon size={9} className="project-picker-chevron sidebar-icon-down" />}
       </button>
+  );
+  return (
+    <div className={`project-picker is-${layout}`} role="group" aria-label={label}>
+      {projectDock ? createPortal(projectButton, projectDock) : projectButton}
       {worktrees && (
         <button
           ref={worktreeRef}

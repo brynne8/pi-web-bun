@@ -656,7 +656,9 @@ const SessionRowView = memo(function SessionRowView({
   let meta: ReactNode;
   let metaState = "";
   let metaTitle: string | undefined;
-  if (status.awaiting) {
+  if (context === "recent" && activity && exactTime) {
+    meta = <time dateTime={activity.toISOString()} aria-label={exactTime}>{formatRecentTime(activity, locale, nowDate)}</time>;
+  } else if (status.awaiting) {
     // The run is parked on a dialog only the user can answer: the same slot as
     // the spinner, in the unread dot's shape, in warning amber. The tooltip says
     // which of the two it is, since the row keeps its running actions.
@@ -693,7 +695,14 @@ const SessionRowView = memo(function SessionRowView({
       ) : (
         <span className="session-tree-title" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
       )}
-      {assigned && context === "recent" && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
+      {context === "recent" && (
+        <span className="workspace-row-info">
+          {assigned && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
+          {status.awaiting ? <span className="workspace-wait" title={t("sidebar.agentAwaitingInput")}>{t("sidebar.waiting")}</span>
+            : status.running ? <span className="workspace-running">{t("bgTasks.running")}</span>
+            : status.unread ? <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} /> : null}
+        </span>
+      )}
       {branch && context !== "recent" && (
         <span className="session-tree-branch">
           <BranchIcon size={10} className="session-tree-branch-icon" />

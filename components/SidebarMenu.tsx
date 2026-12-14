@@ -85,6 +85,7 @@ export type SidebarMenuCloseReason = "escape" | "outside" | "select" | "cancel";
  * "New worktree…") always show.
  */
 export interface SidebarMenuFilter {
+  match?: (items: SidebarMenuItem[], query: string) => SidebarMenuItem[];
   placeholder: string;
   /** Shown when no choice matches. */
   emptyLabel: string;
@@ -496,7 +497,7 @@ export function SidebarMenuSurface({
   const custom = hasCustomMenuBody(children);
   const hasFooter = !custom && hasCustomMenuBody(footer);
   const filtered = filter !== undefined && !custom && sidebarMenuHasFilter(items, filter.minChoices);
-  const shown = filtered ? filterSidebarMenuItems(items ?? [], filterQuery) : items ?? [];
+  const shown = filtered ? (filter.match ?? filterSidebarMenuItems)(items ?? [], filterQuery) : items ?? [];
   const list = shown.map((item) => {
     if (item.type === "separator") return <div key={item.id} className="sidebar-menu-separator" role="separator" />;
     if (item.type === "header") return <div key={item.id} className="sidebar-menu-header" role="presentation">{item.label}</div>;

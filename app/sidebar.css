@@ -1813,3 +1813,67 @@ a.session-tree-main {
     animation: none;
   }
 }
+
+/* A fixed work dock below the independently scrolling list. */
+.workspace-settings {
+  display: inline-flex; align-items:center; justify-content:center; align-self:center;
+  flex: none; width:32px; height:32px; border:0; border-radius:6px; background:none;
+  color:var(--text-muted); cursor:pointer;
+}
+.workspace-settings:hover, .workspace-project-dock .project-picker-button:hover,
+.workspace-project-dock .project-picker-button[aria-expanded=true] { background:var(--bg-hover); color:var(--text); }
+.session-sidebar.is-files-below { --sidebar-header-height:54px; }
+.session-sidebar.is-files-below .sidebar-header {
+  height:var(--sidebar-header-height); align-items:center; padding:0 12px; gap:6px; border-bottom:0;
+}
+.session-sidebar.is-files-below .sidebar-header::after { display:none; }
+.session-sidebar.is-files-below .sidebar-brand { min-width:0; margin:0; padding:0 2px; font-size:21px; gap:7px; }
+.session-sidebar.is-files-below .sidebar-brand.is-version { font-size:12px; }
+.session-sidebar.is-files-below .sidebar-new-button {
+  height:32px; min-width:32px; gap:4px; align-items:center; justify-content:center;
+  border:0; padding:0 10px; border-radius:6px; font-size:12.5px; font-weight:550;
+  background:var(--text); color:var(--bg); cursor:pointer;
+}
+.session-sidebar.is-files-below .sidebar-new-button:hover { opacity:.86; }
+.sidebar-sessions-panel .sidebar-search { position:relative; display:flex; gap:6px; align-items:center; padding:0 12px 5px; }
+.sidebar-sessions-panel .sidebar-search > svg { position:absolute; left:21px; color:var(--text-muted); pointer-events:none; }
+.sidebar-sessions-panel .sidebar-search-input { height:35px; flex:1 1 0; padding:0 5px 0 30px; font-size:13px; background:var(--bg-panel); }
+.sidebar-sessions-panel .sidebar-list-mode-select { font-size:12px; max-width:38%; padding-inline:1px; }
+.session-sidebar:not(.is-files-below) .sidebar-search { padding-top:8px; }
+.session-sidebar.is-files-below .sidebar-files-section { height:50px; gap:6px; padding:6px 8px; }
+.session-sidebar.is-files-below .sidebar-files-section .sidebar-files-section-toggle {
+  flex:0 1 auto; height:37px; padding:0 8px; gap:6px; font-size:13px; font-weight:550; color:var(--text); flex-wrap:nowrap;
+}
+.sidebar-files-section-toggle[aria-expanded=true] { background:var(--bg-selected); }
+.workspace-project-dock { flex:1; min-width:0; display:flex; align-items:center; gap:6px; }
+.workspace-project-dock::before { content:""; height:20px; border-left:1px solid var(--border); }
+.workspace-project-dock .project-picker-button {
+  display:flex; justify-content:flex-end; align-items:center; gap:7px; min-width:0; flex:1;
+  height:37px; padding:0 8px; font:13px var(--font-mono); color:var(--text);
+  background:transparent; border:0; border-radius:6px;
+}
+.workspace-project-dock .project-picker-label { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.session-sidebar.is-files-below .sidebar-files-head:has(.project-picker:empty) { display:none; }
+.session-sidebar.is-files-below .project-picker.is-row .project-picker-button:only-child { flex:1; max-width:100%; }
+.session-tree .session-tree-session.is-recent .session-tree-title { font-size:13px; font-weight:450; line-height:20px; }
+.session-tree .session-tree-session.is-recent.is-selected .session-tree-title { font-weight:650; }
+.session-tree .session-tree-session.is-recent .session-tree-meta { display:flex; font-size:11px; color:var(--text-muted); }
+.session-tree .session-tree-session.is-recent .session-tree-actions { position:absolute; right:5px; bottom:0; }
+.session-tree-session.is-recent .workspace-row-info {
+  display:flex; align-items:center; grid-area:2 / 1 / 3 / -1; min-width:0; gap:8px;
+  padding-right:52px; font-size:11.5px; line-height:16px;
+}
+.session-tree .session-tree-session.is-recent .session-tree-recent-project { font:11.5px/16px var(--font-mono); color:var(--text-muted); }
+.workspace-wait, .workspace-running { flex:none; font-weight:550; color:var(--warning); }
+.workspace-running { color:var(--success); }
+.workspace-project-results { flex:none; max-height:28%; overflow:auto; padding:3px 10px; border-bottom:1px solid var(--border); }
+.workspace-project-results button { display:flex; align-items:center; gap:7px; width:100%; padding:6px 9px; font-size:13px; background:none; border:none; color:var(--text); cursor:pointer; }
+.workspace-project-results button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-project-results button:hover { background:var(--bg-hover); }
+@media (pointer:coarse), (max-width:768px) {
+  .session-sidebar .sidebar-search-input { font-size:16px; height:40px; }
+  .session-sidebar.is-files-below .sidebar-new-button,.workspace-settings,.workspace-project-dock .project-picker-button,
+  .session-sidebar.is-files-below .sidebar-files-section .sidebar-files-section-toggle { min-height:40px; }
+  .workspace-settings { width:40px; }
+  .session-tree .session-tree-session.is-recent .session-tree-title { font-size:14px; }
+}
