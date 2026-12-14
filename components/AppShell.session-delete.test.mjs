@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { runStripped } from "../lib/__fixtures__/strip-types.mjs";
 import test from "node:test";
 import vm from "node:vm";
+import { isManagedWorkspace } from "../lib/project-groups.ts";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 
@@ -30,6 +31,7 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     crypto: globalThis.crypto,
     window: { location: { pathname: "/", search: "" } },
     router: { replace: (url) => { state.routerReplaced = url; } },
+    isManagedWorkspace,
     capturedSelectedSession,
     selectedSession: capturedSelectedSession, // the stale closure value, if the code reads it
     selectedSessionRef: { current: active },

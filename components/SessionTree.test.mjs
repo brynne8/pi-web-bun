@@ -325,6 +325,18 @@ test("pinned rows name their project and archived rows offer restore with the fa
   assert.doesNotMatch(archived, /aria-label="Archive"/);
 });
 
+test("the unassigned group only folds and its recent rows have no project line", () => {
+  const unassigned = { key: ":unassigned:", name: "", root: "" };
+  const group = groupRow({ count: 2 }, unassigned);
+  const header = rowMarkup(render({ rows: [group] }), group.key);
+  assert.match(header, /Unassigned<\/span>.*· 2/);
+  assert.equal(header.match(/<button /g).length, 1);
+  const row = sessionRow(session("free"), { context: "recent", rowProject: unassigned });
+  const html = rowMarkup(render({ rows: [row] }), row.key);
+  assert.match(html, /first free<\/span><span class="session-tree-meta"><time/);
+  assert.match(html, /height:28px/);
+});
+
 test("recent rows keep the project on a second line even when status replaces the time", () => {
   const recent = rowMarkup(render({ rows: [sessionRow(session("r"), { context: "recent" })] }), "session:recent:r");
   assert.match(recent, /<span class="session-tree-recent-project" title="app">app<\/span><span class="session-tree-meta">/);

@@ -1006,7 +1006,7 @@ export function AppShell() {
         activeNewSessionDraftKeyRef.current = `new:${draftId}:${data.cwd}`;
         setNewSessionCwd(data.cwd);
         setInitialCwdStatus("ready");
-        if (!new URLSearchParams(window.location.search).get("cwd")) {
+        if (!isManagedWorkspace(data.cwd) && !new URLSearchParams(window.location.search).get("cwd")) {
           router.replace(`?cwd=${encodeURIComponent(data.cwd)}`, { scroll: false });
         }
       })
@@ -1235,7 +1235,7 @@ export function AppShell() {
     setSessionKey((k) => k + 1);
     setActiveTopPanel(null);
     if (isMobile) setSidebarOpen(false);
-    router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
+    router.replace(isManagedWorkspace(cwd) ? window.location.pathname : `?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
     // The fresh composer takes the caret once it renders (#1313), unless the
     // move came from the new-session bar, whose control keeps focus instead
     // (newSessionBarFocusRef), or a phone would raise the keyboard for it.
@@ -1487,7 +1487,7 @@ export function AppShell() {
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
       setActiveTopPanel(null);
-      router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
+      router.replace(cwd && !isManagedWorkspace(cwd) ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
   }, [invalidateWorkspaceRestore, router]);
 
@@ -1948,7 +1948,7 @@ export function AppShell() {
   // One file's changes in one turn: its rows already came with the chat's messages.
   const activeTurnFileTab = turnFileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeLongLivedTab = longLivedTabs.find((tab) => tab.id === activeFileTabId) ?? null;
-  const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
+  const activeCwdName = activeCwd && !isManagedWorkspace(activeCwd) ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
   useEffect(() => {

@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceDisplayPath } from "@/lib/project-groups";
+
 import { useRef, useState } from "react";
 import { getFileIcon } from "./FileIcons";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
@@ -185,7 +187,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                 flex: 1,
                 fontWeight: isActive ? 500 : 400,
               }}
-              title={tab.filePath}
+              title={workspaceDisplayPath(tab.filePath)}
             >
               {directory ? (
                 <>

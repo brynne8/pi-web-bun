@@ -3,8 +3,14 @@ import { workspaceKeyOf } from "./workspace-memory.ts";
 
 // Reserved basename across custom agent homes. A display grouping, never a filesystem key.
 export const UNASSIGNED = ":unassigned:";
+const managedRoot = /^.*[\\/]workspaces[\\/]pi-web-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}(?:[\\/]|$)/i;
+
 export function isManagedWorkspace(cwd: string | null | undefined): boolean {
-  return !!cwd && /[\\/]workspaces[\\/]pi-web-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}[\\/]?$/i.test(cwd);
+  return !!cwd && cwd.match(managedRoot)?.[0] === cwd;
+}
+
+export function workspaceDisplayPath(path: string): string {
+  return path.replace(managedRoot, "");
 }
 
 export interface RecentProject {

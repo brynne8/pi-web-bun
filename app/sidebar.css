@@ -262,7 +262,7 @@
   text-align: left;
 }
 
-.session-tree-session.is-recent .session-tree-main {
+.session-tree-session.is-recent .session-tree-main:has(.session-tree-recent-project) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;

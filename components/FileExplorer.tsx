@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceDisplayPath } from "@/lib/project-groups";
+
 import { forwardRef, memo, useState, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
@@ -551,12 +553,12 @@ export const FileRow = memo(function FileRow({
             whiteSpace: "nowrap",
             flex: 1,
           }}
-          title={hidden ? `${node.fullPath}\n${t(HIDDEN_REASON_KEYS[hidden])}` : node.fullPath}
+          title={hidden ? `${workspaceDisplayPath(node.fullPath)}\n${t(HIDDEN_REASON_KEYS[hidden])}` : workspaceDisplayPath(node.fullPath)}
         >
           {node.name}
         </span>
         )}
-        {parentLabel && <span className="sidebar-file-match-path" title={getFileDirectory(node.fullPath)}>{parentLabel}</span>}
+        {parentLabel && <span className="sidebar-file-match-path" title={workspaceDisplayPath(getFileDirectory(node.fullPath)) || parentLabel}>{parentLabel}</span>}
         {!hovered && pendingLinkTarget && (
           <span
             title={t("files.outsideLink", { target: pendingLinkTarget })}
