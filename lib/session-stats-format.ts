@@ -14,6 +14,13 @@ export function formatCompactCount(value: number): string {
   return String(value);
 }
 
+/** Keep tenths for small windows; unknown occupancy after compaction is not zero. */
+export function formatContextCount(tokens: number | null): string {
+  if (tokens === null) return "—";
+  if (tokens >= 1000 && tokens < 100000) return Math.round(tokens / 100) / 10 + "k";
+  return formatCompactCount(tokens);
+}
+
 /** $0.12 · <$0.01 · null when nothing was billed. */
 export function formatCostShort(cost: number): string | null {
   if (!(cost > 0)) return null;

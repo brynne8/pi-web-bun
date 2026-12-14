@@ -118,7 +118,7 @@ import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
 import type { RailNotificationSnapshot } from "@/lib/background-notifications";
-import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
+import { formatActiveDuration, formatCompactCount, formatContextCount, formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { PRESET_READ_ONLY } from "@/lib/tool-presets";
@@ -2354,6 +2354,11 @@ export function AppShell() {
     );
   };
 
+  const usage = contextUsage ?? sessionStats?.contextUsage;
+  const pct = usage?.percent;
+  const contextReading = usage?.contextWindow
+    ? [usage.tokens?.toLocaleString(locale) ?? "—", "/", usage.contextWindow.toLocaleString(locale), pct == null ? "" : "(" + pct.toFixed(1) + "%)"].join(" ").trim()
+    : null;
   const renderSessionStatsButton = (mobile: boolean) => {
     if (!mobile && (!showChat || (!sessionStats && !contextUsage))) return null;
 
@@ -2361,15 +2366,8 @@ export function AppShell() {
     const cost = sessionStats?.cost ?? 0;
     const costText = formatCostShort(cost);
 
-    let contextColor = "var(--text-muted)";
-    let mobileContextText: string | null = null;
-    if (contextUsage?.contextWindow) {
-      const percent = contextUsage.percent;
-      if (percent !== null && percent > 90) contextColor = "var(--danger)";
-      else if (percent !== null && percent > 70) contextColor = "var(--warning)";
-      mobileContextText = percent !== null ? `${percent.toFixed(0)}%` : null;
-    }
-
+    const contextColor = pct != null && pct > 90 ? "var(--danger)"
+      : pct != null && pct > 70 ? "var(--warning)" : "var(--text-muted)";
     const tooltipParts: string[] = [];
     if (tokens) {
       tooltipParts.push(`${translate("session.input")}: ${tokens.input.toLocaleString(locale)}`);
@@ -2378,16 +2376,13 @@ export function AppShell() {
       tooltipParts.push(`${translate("session.cacheWrite")}: ${tokens.cacheWrite.toLocaleString(locale)}`);
       if (cost > 0) tooltipParts.push(`${translate("session.cost")}: $${cost.toFixed(4)}`);
     }
-    if (contextUsage?.contextWindow) {
-      const percent = contextUsage.percent;
-      tooltipParts.push(`${translate("session.context")}: ${percent !== null ? `${percent.toFixed(1)}%` : "?"} / ${contextUsage.contextWindow.toLocaleString(locale)}`);
-    }
+    if (contextReading) tooltipParts.push(`${translate("session.context")}: ${contextReading}`);
     const tooltip = tooltipParts.join("  |  ");
     const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     const hasMobileValues = Boolean(
       (tokens && (tokens.input > 0 || tokens.output > 0))
       || costText
-      || mobileContextText,
+      || contextReading,
     );
 
     return (
@@ -2397,7 +2392,8 @@ export function AppShell() {
         disabled={!showChat || covered}
         tabIndex={covered ? -1 : undefined}
         title={tooltip || translate("session.title")}
-        aria-label={translate("session.title")}
+        aria-label={contextReading ? `${translate("session.title")} · ${translate("session.context")}: ${contextReading}` : translate("session.title")}
+        data-context={contextReading ? "true" : undefined}
         aria-pressed={activeTopPanel === "session"}
         aria-hidden={covered ? true : undefined}
         className={mobile ? "mobile-session-stats" : "chat-session-info"}
@@ -2427,7 +2423,13 @@ export function AppShell() {
           event.currentTarget.style.color = activeTopPanel === "session" ? "var(--text)" : "var(--text-muted)";
         }}
       >
-        {mobile ? (
+        {contextReading && usage ? (
+          <span className="context-meter" style={{ color: contextColor }}>
+            <span className="context-ring" aria-hidden="true" style={{ background: `conic-gradient(currentColor ${Math.max(0, Math.min(100, pct ?? 0))}%, var(--border) 0)` }} />
+            {formatContextCount(usage.tokens)} / {formatContextCount(usage.contextWindow)}
+            {pct != null && <span className="context-percent">{Math.round(pct)}%</span>}
+          </span>
+        ) : mobile ? (
           <>
             {tokens && tokens.input > 0 && (
               <span className="mobile-session-stat-io" style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
@@ -2448,11 +2450,6 @@ export function AppShell() {
             {costText && (
               <span className="mobile-session-stat-cost" style={{ color: "var(--text)", fontWeight: 500, flexShrink: 0 }}>
                 {costText}
-              </span>
-            )}
-            {mobileContextText && (
-              <span style={{ color: contextColor, flexShrink: 0 }}>
-                {mobileContextText}
               </span>
             )}
             {!hasMobileValues && showChat && (
@@ -2742,7 +2739,7 @@ export function AppShell() {
                 </button>
               )}
               {!isNarrowMobile && renderChatToolbarActions(true)}
-              {!isNarrowMobile && renderSessionStatsButton(true)}
+              {(!isNarrowMobile || contextReading) && renderSessionStatsButton(true)}
               {renderMainFileToggle(true)}
               {isNarrowMobile && mobileToolbarMoreOpen && (
                 <div
@@ -2769,7 +2766,7 @@ export function AppShell() {
                   }}
                 >
                   {renderChatToolbarActions(true)}
-                  {renderSessionStatsButton(false)}
+                  {!contextReading && renderSessionStatsButton(false)}
                 </div>
               )}
             </div>
@@ -2881,10 +2878,9 @@ export function AppShell() {
                        ...(sessionStats.tokens.cacheWrite > 0 ? [[translate("session.cacheWrite"), sessionStats.tokens.cacheWrite.toLocaleString(locale)]] : []),
                        [translate("session.total"), sessionStats.tokens.total.toLocaleString(locale)],
                     ];
-                    const ctx = contextUsage ?? sessionStats.contextUsage;
                     const extraTokenRows = [
                        ...(sessionStats.cost > 0 ? [[translate("session.cost"), `$${sessionStats.cost.toFixed(4)}`]] : []),
-                       ...(ctx?.contextWindow ? [[translate("session.context"), `${ctx.percent !== null ? `${ctx.percent.toFixed(1)}%` : "?"} / ${formatCompactCount(ctx.contextWindow)}`]] : []),
+                       ...(contextReading ? [[translate("session.context"), contextReading]] : []),
                        // Cache hit rate = cache reads / (input + cache writes + cache reads) — the denominator covers all input-class tokens.
                        ...(sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite > 0 && sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite + sessionStats.tokens.input > 0
                          ? [[translate("session.cacheHitRate"), `${(sessionStats.tokens.cacheRead / (sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite + sessionStats.tokens.input) * 100).toFixed(1)}%`]]

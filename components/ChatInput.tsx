@@ -3261,7 +3261,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </button>
             <div className="chat-extra-actions" hidden={!controlsMenuOpen}>
             {onThinkingLevelChange && (
-              <div ref={thinkingDropdownRef} style={{ position: "relative" }}>
+              <div ref={thinkingDropdownRef} className="composer-choice">
                 <button
                   onClick={() => setThinkingDropdownOpen((v) => !v)}
                   title={isStreaming
@@ -3354,7 +3354,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </div>
             )}
             {onToolPresetChange && (
-              <div ref={toolDropdownRef} style={{
+              <div ref={toolDropdownRef} className="composer-choice" style={{
                 // On a phone the menu opens from the strip's right edge, not
                 // the button's: its preset descriptions are wider than the room
                 // right of the button, so it ran off the screen.
@@ -3444,7 +3444,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               // More controls popup, which re-enables this button in place.
               const compactBlocked = isStreaming && !isCompacting;
               return (
-                <div title={compactBlocked ? t("chat.busyWhileRunning") : undefined}>
+                <div className="composer-compact" title={compactBlocked ? t("chat.busyWhileRunning") : undefined}>
                   <button
                     onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStrayClick(e)) onCompact(); }}
                     disabled={compactBlocked}

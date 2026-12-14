@@ -1,5 +1,7 @@
 # Chat transcript and composer
 
+The header meter uses live context occupancy and capacity, not cumulative input/output. A missing token count stays unknown after compaction. Extra composer controls expand inline toward the left; narrow containers temporarily replace primary controls without moving Send.
+
 Transcript prose follows the configured chat size. Headings scale relative to it; nested quotes inherit the size and use indentation rather than multiplying the font size.
 
 The Skills button uses the session’s slash-command loader, not the global configuration inventory. Selection prefixes the current draft with the command without submitting it. Hidden skills remain manually callable. Both the slash palette and the skill picker link to Settings › Skills.
