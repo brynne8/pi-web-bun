@@ -3583,9 +3583,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         </button>
         {workplaceQuery !== null && <form id="sidebar-workplace-projects" onSubmit={(event) => { event.preventDefault(); if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root); }}>
           <input type="search" autoFocus value={workplaceQuery} disabled={workplaceBusy || customPathValidating} maxLength={200}
-            aria-label={t("directoryPicker.directoryPath")} placeholder={t("directoryPicker.directoryPath")}
+            aria-label={t("sidebar.searchKnownProjects")} placeholder={t("sidebar.searchKnownProjects")}
             onChange={(event) => setWorkplaceQuery(event.target.value)} />
           <div className="sidebar-workplace-projects">
+            {workplaceQuery.trim() && workplaceMatches.length === 0 && (
+              <p role="status">{t("sidebar.projectQueryEmpty", { query: workplaceQuery.trim() })}</p>
+            )}
             {workplaceMatches.map((item) => (
               <button type="button" key={item.key} className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => pickWorkplace(item.root)}>
                 <strong>{item.alias ?? workplaceBasename(item.root)}</strong><small>{item.root}</small>
@@ -3595,7 +3598,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           <button type="button" className="sidebar-workplace-browse" disabled={workplaceBusy || customPathValidating} onClick={() => {
             workplaceDialogRef.current?.close();
             askFolderForNewSession(newSessionButtonRef.current);
-          }}>{t("directoryPicker.selectDirectory")}…</button>
+          }}>{t("sidebar.browseOrCreate")}</button>
         </form>}
         {(workplaceError || customPathError) && !customPathOpen && <p role="alert">{workplaceError ?? customPathError}</p>}
       </dialog>

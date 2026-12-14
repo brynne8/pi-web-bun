@@ -556,7 +556,7 @@ export const FileRow = memo(function FileRow({
           {node.name}
         </span>
         )}
-        {parentLabel && <span className="sidebar-file-match-path" title={parentLabel}>{parentLabel}</span>}
+        {parentLabel && <span className="sidebar-file-match-path" title={getFileDirectory(node.fullPath)}>{parentLabel}</span>}
         {!hovered && pendingLinkTarget && (
           <span
             title={t("files.outsideLink", { target: pendingLinkTarget })}
@@ -2080,11 +2080,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           {!searchLoading && !searchError && searchPaths.length > 0 && (
             <div>
               <div className="sidebar-file-match-tools">
-                <span>{searchPaths.length}</span>
+                <span>{t("files.changedCount", { count: searchPaths.length })}</span>
                 <button type="button" aria-pressed={searchAsTree} onClick={() => setSearchAsTree((tree) => !tree)}>{t(searchAsTree ? "files.viewAsList" : "files.viewAsTree")}</button>
               </div>
               {searchRows.map((row) => {
-                const parentLabel = !searchAsTree ? getRelativeFilePath(getFileDirectory(row.node.fullPath), cwd) : undefined;
+                const parentLabel = !searchAsTree ? getFileDirectory(getRelativeFilePath(row.node.fullPath, cwd)) || t("files.rootLabel") : undefined;
                 return <div key={row.key}>{renderTreeRow(row, handleSearchToggle, { gitStatusByPath, changedDirectoryPaths, highlightedPaths, dropTargetPath, activeFilePath, parentLabel }, handlersRef, t)}</div>;
               })}
             </div>

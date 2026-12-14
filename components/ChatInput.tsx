@@ -3173,8 +3173,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             <button
               type="button"
               onClick={onOpenModelSettings}
-              title="配置模型"
-              aria-label="配置模型"
               style={{
                 flexShrink: 0,
                 alignSelf: "flex-end",
@@ -3190,7 +3188,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 letterSpacing: "-0.01em",
               }}
             >
-              {t("common.models")}
+              {t("chat.configureModel")}
             </button>
           ) : (
             <button
@@ -3273,7 +3271,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
             {modelAvailability === "none" && onOpenModelSettings ? (
-              <button type="button" className="composer-configure-model" onClick={onOpenModelSettings}>{t("chat.noAvailableModels")} · {t("common.models")} →</button>
+              isLocalCommand || isStreaming ? (
+                <button type="button" className="composer-configure-model" onClick={onOpenModelSettings}>{t("chat.configureModel")}</button>
+              ) : (
+                <span className="composer-no-model">{t("chat.noAvailableModels")}</span>
+              )
             ) : (modelOptions.length > 0 || model || modelError) && onModelChange && (
               <ModelSelector
                 options={modelOptions}
