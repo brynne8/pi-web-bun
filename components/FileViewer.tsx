@@ -52,7 +52,9 @@ import { saveTextFile } from "@/lib/file-manage-client";
 import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
 import type { MessageKey } from "@/lib/i18n/types";
 import { editableText } from "@/lib/text-editor";
-import { MentionIcon } from "./SidebarIcons";
+import { DownloadIcon, MoreIcon, PencilIcon, SearchIcon } from "./SidebarIcons";
+import { SidebarMenu } from "./SidebarMenu";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
@@ -78,6 +80,7 @@ interface Props {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (@ mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
+  onLocate?: () => void;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
   /** PDF page to open on first render (`#page=N` from a markdown link). */
@@ -301,15 +304,6 @@ function scrollToSourceLines(content: HTMLElement, lines: FileLineRange): boolea
 interface SelectedLineRange {
   startLine: number;
   endLine: number;
-}
-
-function SearchIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="16.5" y1="16.5" x2="21" y2="21" />
-    </svg>
-  );
 }
 
 function closestSourceLine(node: Node): HTMLElement | null {
@@ -553,22 +547,78 @@ function useWatchRecovery(): [number, (es: EventSource) => () => void] {
   return [attempt, supervise];
 }
 
-function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceSessionId?: string | null }) {
+interface FileBarProps extends Pick<Props, "filePath" | "cwd" | "sourceSessionId" | "onLocate"> {
+  metadata: string;
+  watching: boolean;
+  deleted?: boolean;
+  onReference?: () => void;
+  referenceTitle?: string;
+  onWrap?: () => void;
+  wrapLines?: boolean;
+  modes?: ReactNode;
+  editActions?: ReactNode;
+  children?: ReactNode;
+}
+
+function FileBar({ filePath, cwd, sourceSessionId, metadata, watching, deleted, onLocate,
+  onReference, referenceTitle, wrapLines, onWrap, modes, editActions, children }: FileBarProps) {
   const { t } = useI18n();
+  const mobile = useIsMobile();
+  const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
+  const relative = getRelativeFilePath(filePath, cwd);
+  const name = getFileName(relative);
+  const prefix = relative.slice(0, -name.length);
+  const label = t("sidebar.moreActions");
+  const download = () => {
+    const link = document.createElement("a");
+    link.href = getFileApiUrl(filePath, "download", sourceSessionId);
+    link.download = getFileName(filePath);
+    link.click();
+  };
   return (
-    <a
-      href={getFileApiUrl(filePath, "download", sourceSessionId)}
-      download={getFileName(filePath)}
-      title={t("i18n.downloadFile")}
-      aria-label={t("i18n.downloadFile")}
-      className="file-viewer-icon-button"
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="7 10 12 15 17 10" />
-        <line x1="12" y1="15" x2="12" y2="3" />
-      </svg>
-    </a>
+    <div className="file-viewer-toolbar">
+      <div className="file-viewer-path" title={workspaceDisplayPath(filePath)}>
+        {prefix && <bdi><span dir="ltr">{prefix}</span></bdi>}
+        <bdi>{name}</bdi>
+      </div>
+      <div className="file-viewer-controls">
+        {!deleted && onLocate && (
+          <button type="button" onClick={onLocate} title={t("files.locateInTree")} aria-label={t("files.locateInTree")}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.01" />
+            </svg>
+            {t("files.locate")}
+          </button>
+        )}
+        {onReference && (
+          <button type="button" onPointerDown={event => event.preventDefault()} onClick={onReference}
+            title={referenceTitle ?? t("files.insertPath")} aria-label={referenceTitle ?? t("files.insertPath")}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M9 13a5 5 0 0 0 7.5.5l4-4a5 5 0 0 0-7-7l-2 2M15 11a5 5 0 0 0-7.5-.5l-4 4a5 5 0 0 0 7 7l2-2" />
+            </svg>
+            {t("files.reference")}
+          </button>
+        )}
+        {editActions}
+        <div className="file-viewer-actions">
+          {children}
+          <button type="button" aria-haspopup="menu" aria-label={label} title={label} aria-expanded={!!opener}
+            onClick={event => setOpener(event.currentTarget)}><MoreIcon size={16} /></button>
+        </div>
+      </div>
+      {modes}
+      {opener && <SidebarMenu open sheet={mobile} title={label} ariaLabel={label} width={260}
+        anchor={{ kind: "rect", rect: opener.getBoundingClientRect(), align: "end" }}
+        returnFocusTo={opener} onClose={() => setOpener(null)} cancelLabel={t("sidebar.cancel")}
+        items={[
+          { type: "header", id: "meta", label: metadata },
+          ...(!deleted ? [{ type: "header" as const, id: "sync", label: t(watching ? "i18n.liveSync" : "i18n.notWatching") }] : []),
+          ...(onWrap ? [{ type: "item" as const, id: "wrap", checked: wrapLines,
+            label: t(wrapLines ? "i18n.disableWrap" : "i18n.enableWrap"), onSelect: onWrap }] : []),
+          ...(!deleted ? [{ type: "item" as const, id: "download", icon: <DownloadIcon size={16} />,
+            label: t("i18n.downloadFile"), onSelect: download }] : []),
+        ]} />}
+    </div>
   );
 }
 
@@ -989,7 +1039,7 @@ export function SplitDiffView({
 // SOURCE_HIGHLIGHT_MAX_LINES lines again.
 const MemoizedDiffView = memo(DiffView);
 
-function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function ImageViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1087,43 +1137,10 @@ function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={workspaceDisplayPath(filePath)}>
-          {getRelativeFilePath(filePath, cwd)}
-        </span>
-        <span style={{ marginLeft: "auto" }}>{ext || "image"}</span>
-        {naturalSize && <span>{naturalSize.w} × {naturalSize.h}</span>}
-        {formatSizeStr && <span>{formatSizeStr}</span>}
-        <span
-          title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "var(--success)" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "var(--success)" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
-      </div>
+      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+        onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
+        metadata={[ext || "image", naturalSize && `${naturalSize.w} × ${naturalSize.h}`, formatSizeStr].filter(Boolean).join(" · ")} />
+
       <div
         style={{
           flex: 1,
@@ -1172,7 +1189,7 @@ function formatDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function AudioViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1268,43 +1285,10 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={workspaceDisplayPath(filePath)}>
-          {getRelativeFilePath(filePath, cwd)}
-        </span>
-        <span style={{ marginLeft: "auto" }}>{ext || "audio"}</span>
-        {duration != null && <span>{formatDuration(duration)}</span>}
-        {size != null && <span>{formatSize(size)}</span>}
-        <span
-          title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "var(--success)" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "var(--success)" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
-      </div>
+      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+        onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
+        metadata={[ext || "audio", duration != null && formatDuration(duration), size != null && formatSize(size)].filter(Boolean).join(" · ")} />
+
       <div
         style={{
           flex: 1,
@@ -1336,7 +1320,7 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
   );
 }
 
-function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function VideoViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1432,43 +1416,10 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={workspaceDisplayPath(filePath)}>
-          {getRelativeFilePath(filePath, cwd)}
-        </span>
-        <span style={{ marginLeft: "auto" }}>{ext || "video"}</span>
-        {duration != null && <span>{formatDuration(duration)}</span>}
-        {size != null && <span>{formatSize(size)}</span>}
-        <span
-          title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "var(--success)" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "var(--success)" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
-      </div>
+      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+        onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
+        metadata={[ext || "video", duration != null && formatDuration(duration), size != null && formatSize(size)].filter(Boolean).join(" · ")} />
+
       <div
         style={{
           flex: 1,
@@ -1502,7 +1453,7 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
   );
 }
 
-function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnabled = true }: Props) {
+function DocumentViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, initialPage, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1629,42 +1580,10 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={workspaceDisplayPath(filePath)}>
-          {getRelativeFilePath(filePath, cwd)}
-        </span>
-        <span style={{ marginLeft: "auto" }}>{ext === "docx" ? "docx preview" : "pdf"}</span>
-        {size != null && <span>{formatSize(size)}</span>}
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
-        <span
-          title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "var(--success)" : "var(--text-dim)", flexShrink: 0 }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "var(--success)" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-      </div>
+      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+        onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
+        metadata={[ext === "docx" ? "docx preview" : "pdf", size != null && formatSize(size)].filter(Boolean).join(" · ")} />
+
       <div style={{ flex: 1, minHeight: 0, background: "var(--bg-panel)" }}>
         {error ? (
           <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: "var(--danger)", fontSize: 13, textAlign: "center" }}>
@@ -1691,6 +1610,7 @@ export function FileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  onLocate,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -1705,16 +1625,16 @@ export function FileViewer({
   const pageHidden = usePageHiddenFor(HIDDEN_PAGE_GRACE_MS);
   const watchEnabled = watchRequested && !pageHidden;
   if (isImagePath(filePath)) {
-    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <ImageViewer onLocate={onLocate} onAtMention={onAtMention} filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
   }
   if (isAudioPath(filePath)) {
-    return <AudioViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <AudioViewer onLocate={onLocate} onAtMention={onAtMention} filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
   }
   if (isVideoPath(filePath)) {
-    return <VideoViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <VideoViewer onLocate={onLocate} onAtMention={onAtMention} filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
   }
   if (isDocumentPreviewPath(filePath)) {
-    return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} initialPage={initialPage} watchEnabled={watchEnabled} />;
+    return <DocumentViewer onLocate={onLocate} onAtMention={onAtMention} filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} initialPage={initialPage} watchEnabled={watchEnabled} />;
   }
   return (
     <TextFileViewer
@@ -1724,6 +1644,7 @@ export function FileViewer({
       onOpenFile={onOpenFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
+      onLocate={onLocate}
       gitRefreshKey={gitRefreshKey}
       initialDisplayMode={initialDisplayMode}
       initialState={initialState}
@@ -1741,6 +1662,7 @@ function TextFileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  onLocate,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -2664,142 +2586,81 @@ function TextFileViewer({
       onPointerLeave={() => { pointerInsideRef.current = false; }}
       style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}
     >
-      <div
-        className="file-viewer-toolbar"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "5px 12px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span className="file-viewer-path" style={{ fontFamily: "var(--font-mono)" }} title={workspaceDisplayPath(filePath)}>
-          {getRelativeFilePath(filePath, cwd)}
-        </span>
-
-        <span className="file-viewer-meta" title={metadata}>{metadata}</span>
-        {!isDeletedDiff && (
-          <span
-            title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-            aria-label={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
-            className="file-viewer-live-indicator"
-            style={{
-              background: watching ? "var(--success)" : "var(--border)",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
+      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId}
+        metadata={metadata} watching={watching} deleted={isDeletedDiff} onLocate={onLocate}
+        referenceTitle={selectedLineRange && onMentionLines
+          ? `${t("i18n.mentionSelectedLines")} (L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? "-L" + selectedLineRange.endLine : ""})`
+          : undefined}
+        onReference={!editing && (onAtMention || (selectedLineRange && onMentionLines)) ? () => {
+          if (selectedLineRange && onMentionLines) mentionLineRange(selectedLineRange);
+          else onAtMention?.(getRelativeFilePath(filePath, cwd), false);
+        } : undefined}
+        wrapLines={wrapLines}
+        onWrap={(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary ? toggleWrapLines : undefined}
+        editActions={editing && (
+          <>
+            <button
+              type="button"
+              onClick={cancelEditing}
+              style={{ background: "transparent", color: "var(--text-muted)" }}
+            >
+              {t("files.cancelEdit")}
+            </button>
+            {/* A save over a file that changed on disk is refused anyway: the
+                way on is the notice's Reload or Copy text. */}
+            <button
+              type="button"
+              onClick={() => void saveDraft()}
+              disabled={saving || changedOnDisk}
+              title={changedOnDisk ? t("files.changedOnDisk") : undefined}
+              style={{
+                background: draftDirty && !changedOnDisk ? "var(--accent)" : "transparent",
+                color: changedOnDisk ? "var(--text-dim)" : draftDirty ? "var(--accent-contrast)" : "var(--text-muted)",
+                cursor: changedOnDisk ? "not-allowed" : undefined,
+              }}
+            >
+              {saving ? t("files.saving") : t("files.save")}
+            </button>
+          </>
+        )}
+        modes={!editing && (
+          <DisplayModeSwitch
+            modes={displayModes}
+            active={effectiveDisplayMode}
+            onSelect={updateDisplayMode}
           />
         )}
-
-        <div className="file-viewer-controls">
-          {editing && (
-            <div className="file-viewer-mode-switch">
-              <button
-                type="button"
-                onClick={cancelEditing}
-                className="file-viewer-mode-button"
-                style={{ background: "transparent", color: "var(--text-muted)" }}
-              >
-                {t("files.cancelEdit")}
-              </button>
-              {/* A save over a file that changed on disk is refused anyway: the
-                  way on is the notice's Reload or Copy text. */}
-              <button
-                type="button"
-                onClick={() => void saveDraft()}
-                disabled={saving || changedOnDisk}
-                title={changedOnDisk ? t("files.changedOnDisk") : undefined}
-                className="file-viewer-mode-button"
-                style={{
-                  background: draftDirty && !changedOnDisk ? "var(--accent)" : "transparent",
-                  color: changedOnDisk ? "var(--text-dim)" : draftDirty ? "var(--accent-contrast)" : "var(--text-muted)",
-                  cursor: changedOnDisk ? "not-allowed" : undefined,
-                }}
-              >
-                {saving ? t("files.saving") : t("files.save")}
-              </button>
-            </div>
-          )}
-          {!editing && (
-            <DisplayModeSwitch
-              modes={displayModes}
-              active={effectiveDisplayMode}
-              onSelect={updateDisplayMode}
-            />
-          )}
-
-          <div className="file-viewer-actions">
-            {!editing && !isBinary && !isDeletedDiff && data?.edit && (
-              <button
-                type="button"
-                onClick={startEditing}
-                aria-disabled={!data.edit.editable}
-                title={data.edit.editable ? t("files.edit") : t(NOT_EDITABLE_KEYS[data.edit.reason])}
-                aria-label={t("files.edit")}
-                className="file-viewer-icon-button"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 20h9" />
-                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                </svg>
-              </button>
-            )}
-            {(onAtMention || onMentionLines) && !editing && (
-              <button
-                type="button"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  // Mention selected lines when a range is active (and line
-                  // mention is wired up); otherwise fall back to a whole-file
-                  // @mention. Same button, behavior follows the selection.
-                  if (selectedLineRange && onMentionLines) {
-                    mentionLineRange(selectedLineRange);
-                  } else {
-                    onAtMention?.(getRelativeFilePath(filePath, cwd), false);
-                  }
-                }}
-                title={
-                  selectedLineRange && onMentionLines
-                    ? `${t("i18n.mentionSelectedLines")} (L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? `-L${selectedLineRange.endLine}` : ""})`
-                    : t("files.insertPath")
-                }
-                aria-label={t("files.mention")}
-                disabled={!onAtMention && !onMentionLines}
-                className="file-viewer-icon-button"
-              >
-                <MentionIcon size={14} />
-              </button>
-            )}
-            {/* A split diff always wraps (see SplitDiffView): no wrap choice to offer there. */}
-            {(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
-              <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />
-            )}
-            {showingSource && (
-              <button
-                type="button"
-                className="file-viewer-icon-button"
-                onClick={() => {
-                  setFindOpen(true);
-                  requestAnimationFrame(() => {
-                    findInputRef.current?.focus();
-                    findInputRef.current?.select();
-                  });
-                }}
-                title={`${t("files.find")} (⌘/Ctrl+F)`}
-                aria-label={t("files.find")}
-              >
-                <SearchIcon />
-              </button>
-            )}
-          </div>
-
-          {!isDeletedDiff && <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />}
-        </div>
-      </div>
+      >
+        {showingSource && (
+          <button
+            type="button"
+            className="file-viewer-icon-button"
+            onClick={() => {
+              setFindOpen(true);
+              requestAnimationFrame(() => {
+                findInputRef.current?.focus();
+                findInputRef.current?.select();
+              });
+            }}
+            title={`${t("files.find")} (⌘/Ctrl+F)`}
+            aria-label={t("files.find")}
+          >
+            <SearchIcon size={16} />
+          </button>
+        )}
+        {!editing && !isBinary && !isDeletedDiff && data?.edit && (
+          <button
+            type="button"
+            onClick={startEditing}
+            aria-disabled={!data.edit.editable}
+            title={data.edit.editable ? t("files.edit") : t(NOT_EDITABLE_KEYS[data.edit.reason])}
+            aria-label={t("files.edit")}
+            className="file-viewer-icon-button"
+          >
+            <PencilIcon size={16} />
+          </button>
+        )}
+      </FileBar>
 
       {findOpen && showingSource && (
         <div className="file-find" role="search">

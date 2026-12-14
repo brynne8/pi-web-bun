@@ -42,6 +42,20 @@ export function getRelativeFilePath(filePath: string, cwd?: string): string {
   return filePath;
 }
 
+/** Lexical ancestors up to and including the file. Never resolve a path outside the tree. */
+export function fileTreeTrail(cwd: string, file: string): string[] | null {
+  let parent = normalizeFilePathSlashes(cwd).replace(/\/$/, "");
+  const path = normalizeFilePathSlashes(file);
+  if (!cwd || !path.startsWith(parent + "/")) return null;
+  const trail: string[] = [];
+  for (const part of path.slice(parent.length + 1).split("/")) {
+    if (!part || part === "." || part === "..") return null;
+    parent += "/" + part;
+    trail.push(parent);
+  }
+  return trail;
+}
+
 export function joinFilePath(parent: string, child: string): string {
   return `${normalizeFilePathSlashes(parent).replace(/\/$/, "")}/${child}`;
 }

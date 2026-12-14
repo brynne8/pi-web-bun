@@ -1990,7 +1990,7 @@ export function AppShell() {
         selectedCwd={selectedSession?.cwd ?? newSessionCwd ?? null}
         onCwdChange={handleCwdChange}
         onOpenFile={handleOpenFile}
-        activeFilePath={rightPanelOpen ? activeFileTab?.filePath : null}
+        activeFilePath={rightPanelOpen || (isMobile && sidebarOpen) ? activeFileTab?.filePath : null}
         onFileEntryMoved={handleFileEntryMoved}
         onFileEntryDeleted={handleFileEntryDeleted}
         onOpenTerminal={handleOpenTerminal}
@@ -3280,6 +3280,13 @@ export function AppShell() {
                       viewerState,
                     )}
                     onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
+                    onLocate={() => {
+                      setRightPanelExpanded(false);
+                      if (isMobile) setRightPanelOpen(false);
+                      else desktopSidebarOpenRef.current = true;
+                      setSidebarOpen(true);
+                      sidebarControlRef.current?.locateFile(tab.filePath!);
+                    }}
                     onAtMention={handleAtMention}
                     onOpenFile={(filePath, target) => handleOpenFile(
                       filePath,

@@ -7,6 +7,7 @@ import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
 import {
   encodeFilePathForApi,
+  fileTreeTrail,
   getFileDirectory,
   getFileName,
   getRelativeFilePath,
@@ -43,12 +44,14 @@ import { useI18n } from "@/hooks/useI18n";
 import { getVisibleRowIndices, revealScrollTop } from "@/lib/session-tree";
 import {
   flattenFileTree,
+  locateTreeEntry,
   FILE_TREE_ROW_HEIGHT,
   EMPTY_NOTE_HEIGHT,
   type DirResolve,
   type FileTreeNode,
   type FlatTreeRow,
-} from "@/lib/file-tree-rows";import type { Translate } from "@/lib/i18n/types";
+} from "@/lib/file-tree-rows";
+import type { Translate } from "@/lib/i18n/types";
 import { errorMessage } from "@/lib/errors";
 
 /** Why a listed entry is normally left out; only listings with `hidden=1` report it. */
@@ -158,6 +161,7 @@ export interface FileExplorerToast {
 const FOLDER_INPUT_PROPS = { webkitdirectory: "" } as React.InputHTMLAttributes<HTMLInputElement>;
 
 export interface FileExplorerHandle {
+  locate: (path: string) => void;
   /** Files, or one folder with its subfolders. */
   openUploadPicker: (kind: "files" | "folder") => void;
   /** Starts naming a new folder at the top of the tree. */
@@ -454,6 +458,7 @@ export const FileRow = memo(function FileRow({
         // thing about itself, so a new kind of row is not left without a menu.
         data-file-row-path={edit ? undefined : node.fullPath}
         data-file-row-is-dir={edit ? undefined : node.isDir ? "true" : "false"}
+        tabIndex={edit ? undefined : -1}
         aria-current={activeFile ? "true" : undefined}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -1073,6 +1078,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 }, ref) {
   const { t } = useI18n();
   const [roots, setRoots] = useState<FileNode[]>([]);
+  const [locateRequest, setLocateRequest] = useState<{ cwd: string; path: string } | null>(null);
+  const [focusFile, setFocusFile] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
@@ -1623,6 +1630,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, [draggingPath, endDrag, performMove]);
 
   useImperativeHandle(ref, () => ({
+    locate(path) {
+      setSearchQuery("");
+      setFocusFile(null);
+      setLocateRequest({ cwd, path: normalizeFilePathSlashes(path) });
+    },
     openUploadPicker(kind) {
       if (uploadBusy) return;
       (kind === "folder" ? uploadFolderInputRef : uploadInputRef).current?.click();
@@ -1782,6 +1794,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       expandedPathsRef.current = restored;
       setExpandedPaths(restored);
       setHighlightedPaths(new Set());
+      setFocusFile(null);
       setRenamingPath(null);
       setCreatingIn(null);
       setDirLoads(new Map());
@@ -1938,8 +1951,59 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     };
   }, [scrollLayoutSignature]);
 
-  // Bring a highlighted row (files just uploaded, or a path a message names)
-  // into view once it is in the tree.
+  // A preview can predate the listing. Walk fresh entries by exact path, stopping at
+  // unapproved links. Include only the requested hidden branch, not its siblings.
+  useEffect(() => {
+    if (!locateRequest || !treeVisible || loading) return;
+    const { path } = locateRequest;
+    if (locateRequest.cwd !== cwd) { setLocateRequest(null); return; }
+    let cancelled = false;
+    const locate = async () => {
+      const trail = fileTreeTrail(cwd, path);
+      if (!trail) throw new Error(t("files.outsideFolder"));
+      const listings = new Map<string, DirLoad>();
+      let nextRoots: FileNode[] = [];
+      let directory = cwd;
+      for (const target of trail) {
+        const entries = await fetchEntries(directory, true);
+        if (cancelled) return;
+        const step = locateTreeEntry(entries, target, target !== path, showHidden, allowedLinkTargets);
+        if (step.kind === "missing") throw new Error(t("files.notInTree"));
+        if (step.kind === "blocked") throw new Error(t("files.outsideLink", { target: step.target }));
+        if (directory === cwd) nextRoots = step.children;
+        else listings.set(directory, { children: step.children, loading: false, error: null });
+        directory = target;
+      }
+      setRoots(nextRoots);
+      setDirLoads(prev => new Map([...prev, ...listings]));
+      setExpandedPaths(prev => new Set([...prev, ...trail.slice(0, -1)]));
+      setFocusFile(path);
+    };
+    void locate().catch(error => {
+      if (!cancelled) notify({ message: errorMessage(error) });
+    }).finally(() => { if (!cancelled) setLocateRequest(null); });
+    return () => { cancelled = true; };
+  }, [locateRequest, cwd, treeVisible, loading, allowedLinkTargets, showHidden, notify, t]);
+
+  // The virtual list mounts only visible rows. Scroll by offsets before focusing the DOM node.
+  useLayoutEffect(() => {
+    if (!focusFile || !treeActive || loading) return;
+    const list = listRef.current;
+    const scroller = list?.closest<HTMLElement>(".sidebar-files-scroll");
+    if (!list || !scroller || !scroller.clientHeight) return;
+    const index = treeDisplayRows.findIndex(row => row.kind === "tree" && row.row.node.fullPath === focusFile);
+    if (index < 0) { setFocusFile(null); return; }
+    const above = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const next = revealScrollTop(treeOffsets, index, scroller.scrollTop - above, scroller.clientHeight);
+    if (next !== null) scroller.scrollTop = above + next;
+    const target = list.querySelector<HTMLElement>(`[data-file-row-path="${CSS.escape(focusFile)}"]`);
+    if (target) {
+      target.focus({ preventScroll: true });
+      setFocusFile(null);
+    }
+  }, [focusFile, treeActive, loading, treeDisplayRows, treeOffsets, scroll]);
+
+  // Bring uploaded files into view once they are in the tree.
   useLayoutEffect(() => {
     if (!treeActive || highlightedPaths.size === 0) return;
     const root = rootRef.current;

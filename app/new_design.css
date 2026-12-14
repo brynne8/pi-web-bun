@@ -1186,31 +1186,10 @@ html.dark .markdown-body strong {
   .panel-tab-compact small { font-size: 11px; font-weight: 400; color: var(--nd-dim); }
 }
 
-.file-viewer-toolbar {
-  position: relative;
-  border-bottom: 0;
-  background: transparent;
-}
-.file-viewer-toolbar::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 0;
-  left: 12px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--nd-hairline) 15%, var(--nd-hairline) 85%, transparent);
-}
 .file-viewer-path {
   font-family: var(--nd-mono);
   font-size: 11.5px;
   color: var(--nd-text);
-}
-.file-viewer-meta,
-.file-viewer-live-indicator {
-  font-family: var(--nd-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--nd-dim);
 }
 .file-viewer-mode-switch {
   border: 1px solid var(--nd-hairline);

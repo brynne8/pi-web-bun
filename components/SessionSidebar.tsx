@@ -331,6 +331,7 @@ export interface SessionSidebarControl {
   /** Opens a listed session as picking it from the list does (a side chat as
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
+  locateFile(path: string): void;
 }
 
 type WorktreeEntry = WorktreeChoice;
@@ -1687,6 +1688,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const startNewSessionInRef = useRef(startNewSessionIn);
   startNewSessionInRef.current = startNewSessionIn;
 
+  const locateFileRef = useRef<(path: string) => void>(() => {});
   const openSessionRef = useRef<(sessionId: string) => boolean>(() => false);
   openSessionRef.current = (sessionId) => {
     const session = allSessions.find((item) => item.id === sessionId);
@@ -1707,6 +1709,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
+    locateFile: (path) => locateFileRef.current(path),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
       folderReturnFocusRef.current = returnFocusTo;
@@ -3450,6 +3453,14 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   } as const;
 
   const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
+  locateFileRef.current = (path) => {
+    if (stacked) setFilesSectionCollapsed(false);
+    else switchTab("files");
+    setChangesCollapsed(true);
+    setFileSearchOpen(false);
+    if (fileExplorerRef.current) fileExplorerRef.current.locate(path);
+    else showFileToast({ message: t("files.outsideFolder") });
+  };
   const changedFilesTitle = explorerCwd && changesCount > 0 ? t("sidebar.changedFiles", { count: changesCount }) : undefined;
   // The changes view's key turns disabled once nothing is changed (a
   // commit, a revert), under a keyboard user too. The browser blurs it to

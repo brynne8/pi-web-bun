@@ -23,6 +23,20 @@ export interface FileTreeNode {
   hidden?: HiddenReason;
 }
 
+/** Validate the next segment before reading deeper; do not expose unrelated hidden entries. */
+export function locateTreeEntry(
+  entries: FileTreeNode[], target: string, directory: boolean, showHidden: boolean,
+  allowedLinks: ReadonlyMap<string, string>,
+) {
+  const node = entries.find(entry => entry.fullPath === target);
+  if (!node || node.isDir !== directory) return { kind: "missing" } as const;
+  if (node.outsideLinkTarget && allowedLinks.get(target) !== node.outsideLinkTarget) {
+    return { kind: "blocked", target: node.outsideLinkTarget } as const;
+  }
+  const children = showHidden ? entries : entries.filter(entry => !entry.hidden || entry === node);
+  return { kind: "found", children } as const;
+}
+
 /** The fixed height of one file-tree row. */
 export const FILE_TREE_ROW_HEIGHT = 24;
 /** The "empty" note under an open directory that lists nothing. */
