@@ -43,6 +43,7 @@ interface ModelSelectorProps {
   allOptions?: ModelSelectorOption[] | null;
   /** Set only while `enabledModels` narrows `options`: shows pi's `/model` "scoped | all" row and loads `allOptions`. */
   onShowAll?: () => void;
+  onManage?: () => void;
 }
 
 const MODEL_FILTER_THRESHOLD = 8;
@@ -97,6 +98,7 @@ export function ModelSelector({
   onSetDefault,
   allOptions,
   onShowAll,
+  onManage,
 }: ModelSelectorProps) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
@@ -436,6 +438,11 @@ export function ModelSelector({
                 </div>
               ))}
             </div>
+            {onManage && <button type="button" className="composer-manage-models" onClick={() => {
+              setOpen(false);
+              setFilter("");
+              onManage();
+            }}>{t("chat.manageModels")}</button>}
           </div>
         );
       })()}

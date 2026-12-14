@@ -1686,6 +1686,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       modelsLoading={modelsLoading}
       modelError={modelError}
       onOpenModelSettings={onOpenSettings ? () => onOpenSettings("models") : undefined}
+      onOpenSkillSettings={onOpenSettings ? () => onOpenSettings("skills") : undefined}
       onReloadModels={reloadModels}
       missingCwd={missingCwd}
       onForkMissingCwd={canForkMissingCwd ? openForkPicker : undefined}

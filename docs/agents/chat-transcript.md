@@ -1,5 +1,7 @@
 # Chat transcript and composer
 
+The Skills button uses the session’s slash-command loader, not the global configuration inventory. Selection prefixes the current draft with the command without submitting it. Hidden skills remain manually callable. Both the slash palette and the skill picker link to Settings › Skills.
+
 How the chat renders a session (messages, tool cards, Markdown, code, notices, streaming) and the composer's behavior. Session runtime, events and branching are in [sessions.md](sessions.md).
 
 ## ToolCall field normalization

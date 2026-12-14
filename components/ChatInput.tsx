@@ -63,6 +63,7 @@ import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
+import { SidebarMenu } from "./SidebarMenu";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { COMPOSER_MAX_HEIGHT, autoGrowTextarea } from "@/lib/composer-textarea";
 
@@ -88,6 +89,7 @@ interface Props {
   modelError?: string | null;
   modelsLoading?: boolean;
   onOpenModelSettings?: () => void;
+  onOpenSkillSettings?: () => void;
   onReloadModels?: () => void;
   /** The session's folder, when it no longer exists (moved or renamed): said instead of a model error (#1422). */
   missingCwd?: string | null;
@@ -888,7 +890,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelsLoading, modelError, onOpenModelSettings, onReloadModels, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelsLoading, modelError, onOpenModelSettings, onOpenSkillSettings, onReloadModels, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -926,6 +928,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const trimmedValue = value.trimStart();
   const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
+  const [skillAnchor, setSkillAnchor] = useState<{ opener: HTMLButtonElement; rect: DOMRect } | null>(null);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
@@ -1490,6 +1493,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     });
   }, [blockNormalMessageSubmit, value, attachedImages, isStreaming, attachedReferences, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
+  const skillCommands = skillAnchor ? (slashCommands ?? []).filter(c => c.source === "skill") : [];
   const filteredSlashCommands = (() => {
     if (slashQuery === null) return [];
     const builtinCommands = isStreaming
@@ -1907,8 +1911,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     });
   }, []);
 
-  const applySlashCommand = useCallback((command: SlashCommandPaletteItem) => {
-    const nextValue = `/${command.name} `;
+  const applySlashCommand = useCallback((command: SlashCommandPaletteItem, preserveDraft = false) => {
+    const draft = preserveDraft ? textareaRef.current?.value ?? "" : "";
+    const nextValue = `/${command.name} ${draft}`;
     setValue(nextValue);
     setSlashMenuOpen(false);
     setSlashActiveIndex(0);
@@ -2065,7 +2070,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // palette opens, so toggles made in the skills panel are reflected on the
   // next open. Failures degrade silently to the unannotated palette.
   useEffect(() => {
-    if (!slashMenuOpen || !cwd) return;
+    if ((!slashMenuOpen && !skillAnchor) || !cwd) return;
     const requestCwd = cwd;
     let cancelled = false;
     setSkillDormancyState({ cwd: requestCwd, values: {} });
@@ -2086,7 +2091,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return () => {
       cancelled = true;
     };
-  }, [slashMenuOpen, cwd]);
+  }, [slashMenuOpen, skillAnchor, cwd]);
 
   useEffect(() => {
     if (slashActiveIndex >= displayedSlashCommands.length) {
@@ -2573,6 +2578,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : `min(72.8vh, 598px, ${slashMenuMaxHeight}px)`)}
             >
               <div style={paletteHeaderStyle()}>
+                 {cwd && onOpenSkillSettings && <button type="button" className="composer-manage-skills" onMouseDown={event => event.preventDefault()} onClick={() => { setSlashMenuOpen(false); onOpenSkillSettings(); }}>{t("chat.manageSkills")}</button>}
                  <span>{slashCommandsLoading ? t("chat.loadingCommands") : t("chat.slashCommands", { label: slashCommandCountLabel })}</span>
                  <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
               </div>
@@ -3289,8 +3295,40 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 defaultValue={defaultModel}
                 onSetDefault={onSetDefaultModel}
                 allOptions={allModelList?.map((m) => ({ provider: m.provider, providerName: m.providerName, modelId: m.id, name: m.name }))}
+                onManage={onOpenModelSettings}
                 onShowAll={onLoadAllModels}
               />
+            )}
+            {cwd && onOpenSkillSettings && onLoadSlashCommands && !bashMode && !extensionUiOpen && (
+              <>
+                <button type="button" className="composer-skills" aria-haspopup="menu" aria-expanded={!!skillAnchor}
+                  title={t("chat.skills")} onClick={event => {
+                    if (skillAnchor) { setSkillAnchor(null); return; }
+                    setSlashMenuOpen(false);
+                    const opener = event.currentTarget;
+                    setSkillAnchor({ opener, rect: opener.getBoundingClientRect() });
+                    void Promise.resolve(onLoadSlashCommands()).catch(() => setSkillAnchor(null));
+                  }}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M3 4h6v6H3zM3 14h6v6H3zM14 14h6v6h-6zM17 2v9m-4.5-4.5h9" />
+                  </svg>{t("chat.skills")}
+                </button>
+                {skillAnchor && (
+                  <SidebarMenu open sheet={isMobile} title={t("chat.skills")} ariaLabel={t("chat.skills")}
+                    anchor={{ kind: "rect", rect: skillAnchor.rect, align: "start" }} width={310}
+                    returnFocusTo={skillAnchor.opener} onClose={() => setSkillAnchor(null)} cancelLabel={t("sidebar.cancel")}
+                    filter={{ placeholder: t("chat.skills"), emptyLabel: t("chat.noSkills"), minChoices: 6 }}
+                    items={[
+                      ...(skillCommands.length ? skillCommands.map(command => ({
+                        type: "item" as const, id: command.name, label: "/" + command.name, checked: false,
+                        title: command.description, note: isDormantSkillCommand(command, skillDormancy) ? t("chat.manualSkill") : undefined,
+                        onSelect: () => applySlashCommand(command, true),
+                      })) : [{ type: "header" as const, id: "empty", label: t(slashCommandsLoading ? "chat.loadingCommands" : "chat.noSkills") }]),
+                      { type: "separator", id: "separator" },
+                      { type: "item", id: "manage", label: t("chat.manageSkills"), onSelect: onOpenSkillSettings },
+                    ]} />
+                )}
+              </>
             )}
           </div>
 

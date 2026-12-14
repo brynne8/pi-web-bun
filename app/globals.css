@@ -2317,6 +2317,17 @@ pre, code {
   min-height: 35px;
 }
 
+.chat-input-controls .composer-skills, .composer-manage-skills, .composer-manage-models {
+  display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 0 8px;
+  min-height: 32px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-muted); font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.chat-input-controls .composer-skills:hover, .composer-skills[aria-expanded=true],
+.composer-manage-skills:hover, .composer-manage-models:hover { color: var(--text); background: var(--bg-hover); }
+.composer-manage-models { width: 100%; border-top: 1px solid var(--border); border-radius: 0; padding: 0 12px; min-height: 37px; }
+@media (pointer: coarse), (max-width: 640px) {
+  .chat-input-controls .composer-skills, .composer-manage-models { min-height: 40px; }
+}
 .composer-no-model { padding-inline: 5px; color: var(--text-muted); font-size: 12px; }
 .composer-configure-model { min-width: 0; min-height: 32px; padding-inline: 5px; color: var(--accent); font-size: 12px; text-align: start; }
 .file-viewer-shell { container: file-viewer / inline-size; }

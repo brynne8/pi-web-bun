@@ -525,6 +525,16 @@ test("renders enabledModels scope warnings", () => {
   );
 });
 
+test("the composer offers skills beside model selection in an open directory", () => {
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, isStreaming: false, cwd: "/project", onOpenSkillSettings() {},
+      onLoadSlashCommands: () => [], onModelChange() {}, modelList: [{ provider: "p", id: "example", name: "Example" }],
+    })));
+  assert.match(html, /class="composer-skills" aria-haspopup="menu" aria-expanded="false"/);
+  assert.match(html, /class="model-selector is-toolbar/);
+});
+
 test("keeps the model selector visible when a model error leaves no options", () => {
   const html = renderToStaticMarkup(
     React.createElement(
