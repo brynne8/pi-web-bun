@@ -1260,11 +1260,20 @@ a.session-tree-main {
   padding: 0;
 }
 
-/* Sort by date: a cell after the search, as wide, parted from it by a line;
-   pressed (the recent list shown), it takes the chosen cell's look. */
-.sidebar-list-mode-toggle {
-  border-left: 1px solid var(--border);
+.sidebar-list-mode-select {
+  flex: none;
+  max-width: 92px;
+  padding: 4px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
+.sidebar-list-mode-select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar-list-mode-select option { color: var(--text); background: var(--bg); }
 
 .sidebar-new-button:disabled {
   color: var(--text-dim);
@@ -1377,8 +1386,6 @@ a.session-tree-main {
 .sidebar-workplace-projects { max-height: 27dvh; overflow: auto; }
 .sidebar-workplace-browse { padding: 8px 12px; color: var(--accent); min-height: 44px; }
 .sidebar-workplace [role="alert"] { color: var(--danger); overflow-wrap: anywhere; }
-.sidebar-list-mode-label { font-size: 11px; white-space: nowrap; }
-.sidebar-header .sidebar-list-mode-toggle { width: auto; padding-inline: 5px; }
 
 .session-sidebar.is-files-folding .sidebar-files-body { animation: sidebar-drawer-in 180ms ease-out; }
 .session-sidebar.is-files-folding.is-files-collapsed .sidebar-files-body { animation: sidebar-drawer-out 180ms ease-in both; }

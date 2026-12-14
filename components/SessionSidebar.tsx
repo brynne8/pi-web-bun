@@ -36,6 +36,7 @@ import {
   type SidebarRow,
 } from "@/lib/session-tree";
 import {
+  DEFAULT_RECENT_COLLAPSED,
   forgetRetiredSidebarKeys,
   loadArchiveCollapsed,
   loadFilesCollapsed,
@@ -710,7 +711,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
   const [listMode, setListMode] = useState<SidebarListMode>("recent");
-  const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>([]);
+  const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>(DEFAULT_RECENT_COLLAPSED);
   // True once the mount effect below has put the browser's folds back: set
   // in the same batch, so a render that has it has them too.
   const [sidebarPrefsRestored, setSidebarPrefsRestored] = useState(false);
@@ -910,7 +911,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     if (loadPinnedCollapsed()) setPinnedCollapsed(true);
     setListMode(loadListMode());
     const recentFolds = loadRecentCollapsed();
-    if (recentFolds.length > 0) setRecentCollapsed(recentFolds);
+    setRecentCollapsed(recentFolds);
     const archiveFolds = loadArchiveCollapsed();
     if (archiveFolds.length > 0) setArchiveCollapsed(archiveFolds);
     setFilesCollapsed(loadFilesCollapsed());
@@ -2797,15 +2798,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     setMoreShown((prev) => showLessFamilies(prev, key));
   }, []);
 
-  // The toolbar's Sort by date: the list switches between project groups and
-  // the recent list, and the open session's row is brought into view in the
-  // list it switched to, as when it was opened. Its cell is always there, so
-  // the row's widths never change with the view: on the files tab or over
-  // the archive view it shows the session list, as the recent one (as the
-  // search opens the sessions' where the files have none to offer).
-  const handleToggleListMode = () => {
+  // Choosing a grouping also reveals the session list from Files or Archive.
+  const handleListModeChange = (next: SidebarListMode) => {
     const listInView = (stacked || sidebarTab === "sessions") && !archiveView;
-    const next: SidebarListMode = listInView && listMode === "recent" ? "projects" : "recent";
     if (!listInView) {
       switchTab("sessions");
       if (archiveView) setArchiveView(false);
@@ -3455,9 +3450,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // sessions' search alone; the files section's header has the files'.
   const sessionsShown = stacked || sidebarTab === "sessions";
   const searchesFiles = !stacked && sidebarTab === "files" && explorerCwd !== null;
-  // Sort by date is pressed while the recent list is in view: not on the
-  // files tab, nor under the archive view.
-  const listModePressed = listMode === "recent" && sessionsShown && !archiveView;
   // What the toolbar row's widths depend on: New's label, and the tabs (the
   // chosen tab's label is bolder, the files tab carries the count). The
   // brand's text reports its own changes (fitHeader).
@@ -3707,16 +3699,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         >
           <SearchIcon size={16} />
         </button>
-        <button
-          type="button"
-          className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
-          aria-pressed={listModePressed}
-          aria-label={t(listModePressed ? "sidebar.listProjects" : "sidebar.listByDate")}
-          title={t(listModePressed ? "sidebar.listProjects" : "sidebar.listByDate")}
-          onClick={handleToggleListMode}
+        <select
+          className="sidebar-list-mode-select"
+          aria-label={t("sidebar.tabsLabel")}
+          value={listMode}
+          onChange={(event) => handleListModeChange(event.currentTarget.value as SidebarListMode)}
         >
-          <span className="sidebar-list-mode-label">{t(listModePressed ? "sidebar.listByDate" : "sidebar.listProjects")}</span>
-        </button>
+          <option value="recent">{t("sidebar.listByDate")}</option>
+          <option value="projects">{t("sidebar.listProjects")}</option>
+        </select>
       </div>
 
       {/* Sessions: every project's sessions, or the archive. A tab's panel,

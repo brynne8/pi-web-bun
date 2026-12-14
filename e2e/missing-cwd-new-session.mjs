@@ -61,7 +61,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const mobile = viewport.width < 500;
     const context = await newTestContext(browser, { viewport, locale: "en-US", hasTouch: mobile, isMobile: mobile });
-    await context.addInitScript(() => { if (window === window.top) localStorage.setItem("pi-web:sidebar-list-mode", "projects"); });
+    await context.addInitScript(() => { if (window === window.top) localStorage.setItem("pi-web:sidebar-list-mode-v2", "projects"); });
     const errors = [];
     const created = [];
     const page = await context.newPage();

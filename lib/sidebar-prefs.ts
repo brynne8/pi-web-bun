@@ -24,8 +24,9 @@ const GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups-v2";
 const LEGACY_GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups";
 const ARCHIVE_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-archive-collapsed";
 const PINNED_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-pins-collapsed";
-const LIST_MODE_STORAGE_KEY = "pi-web:sidebar-list-mode";
-const RECENT_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-recent-collapsed";
+const LIST_MODE_STORAGE_KEY = "pi-web:sidebar-list-mode-v2";
+const RECENT_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-recent-collapsed-v2";
+export const DEFAULT_RECENT_COLLAPSED: readonly RecentSection[] = ["week", "earlier"];
 const SHOW_IGNORED_FILES_STORAGE_KEY = "pi-web:sidebar-files-show-ignored";
 const FILES_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-files-collapsed";
 const CHANGES_VIEW_MODE_STORAGE_KEY = "pi-web:sidebar-changes-view-mode";
@@ -201,16 +202,15 @@ export function saveListMode(mode: SidebarListMode, storage: StorageLike | null 
   }
 }
 
-/** The recent list's folded date sections; open unless saved here. Unknown names are dropped. */
+/** Restores explicit section choices; older history starts folded. */
 export function loadRecentCollapsed(storage: StorageLike | null = getBrowserStorage()): RecentSection[] {
-  if (!storage) return [];
   try {
-    const raw = storage.getItem(RECENT_COLLAPSED_STORAGE_KEY);
-    const value: unknown = raw === null ? [] : JSON.parse(raw);
-    if (!Array.isArray(value)) return [];
-    return RECENT_SECTIONS.filter((section) => value.includes(section));
+    const raw = storage?.getItem(RECENT_COLLAPSED_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_RECENT_COLLAPSED];
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? RECENT_SECTIONS.filter((section) => value.includes(section)) : [...DEFAULT_RECENT_COLLAPSED];
   } catch {
-    return [];
+    return [...DEFAULT_RECENT_COLLAPSED];
   }
 }
 

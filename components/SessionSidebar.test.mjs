@@ -151,7 +151,7 @@ test("the default desktop sidebar opens on sessions with a closed files drawer",
   assert.match(html, /^<div class="session-sidebar is-files-below is-files-collapsed">/);
   assert.match(html, /aria-expanded="false" aria-controls="session-sidebar-files-body"/);
   assert.match(openingTag(html, "session-sidebar-files-body"), /hidden=""/);
-  assert.match(html, /<span class="sidebar-list-mode-label">By date<\/span>/);
+  assert.match(html, /<select class="sidebar-list-mode-select"[^>]*><option value="recent" selected="">By date<\/option>/);
   assert.match(html, /<dialog class="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true">/);
 });
 
