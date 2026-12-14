@@ -601,6 +601,7 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.newChat": "新会话",
     "sidebar.noProject": "无项目",
     "sidebar.temporary": "临时",
+    "sidebar.temporaryHint": "临时会话 · 文件独立保存，不会自动删除。",
     "sidebar.findWork": "查找会话或项目",
     "sidebar.newSessionTitle": "在 {path} 中新建会话",
     "sidebar.newSessionFolderGone": "{path} 已不存在。请选择新会话的文件夹",

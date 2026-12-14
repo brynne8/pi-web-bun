@@ -545,6 +545,7 @@ export const enMessages = {
   "sidebar.newChat": "New chat",
   "sidebar.noProject": "No project",
   "sidebar.temporary": "Temporary",
+  "sidebar.temporaryHint": "Temporary chat · Files are saved separately and kept until deleted.",
   "sidebar.findWork": "Search chats or projects",
   "sidebar.newSessionTitle": "New session in {path}",
   "sidebar.newSessionFolderGone": "{path} no longer exists. Choose a folder for a new session",

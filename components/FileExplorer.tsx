@@ -118,6 +118,7 @@ interface Props {
   changesCollapsed: boolean;
   onChangesCountChange?: (count: number) => void;
   fileSearchOpen?: boolean;
+  persistentSearch?: boolean;
   onFileSearchOpenChange?: (open: boolean) => void;
   /** Also list what Git ignores, dimmed (the explorer bar's switch). */
   showHidden?: boolean;
@@ -1061,6 +1062,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   changesCollapsed,
   onChangesCountChange,
   fileSearchOpen = false,
+  persistentSearch = false,
   onFileSearchOpenChange,
   showHidden = false,
   treeVisible = true,
@@ -1240,8 +1242,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
   // Focus the search input whenever the search panel opens.
   useEffect(() => {
-    if (fileSearchOpen) searchInputRef.current?.focus();
-  }, [fileSearchOpen]);
+    if (fileSearchOpen && !persistentSearch) searchInputRef.current?.focus();
+  }, [fileSearchOpen, persistentSearch]);
 
   // Results render as a tree; keep every directory that contains a match
   // expanded, while preserving the user's manual collapses as they type.
@@ -1632,6 +1634,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       setCreatingIn(cwd);
     },
     startRename(path) {
+      setSearchQuery("");
       setCreatingIn(null);
       setRenamingPath(path);
     },
@@ -2040,17 +2043,22 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
               <input
                 ref={searchInputRef}
                 id="file-search-input"
+                className="sidebar-file-query"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape") return;
-                  // Handled here: the debug panel and other document listeners leave this Escape alone.
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                  if (persistentSearch) {
+                    if (!searchQuery) return; // The drawer handles Escape on an empty field.
+                    event.preventDefault();
+                    setSearchQuery("");
+                    return;
+                  }
                   event.preventDefault();
                   onFileSearchOpenChange?.(false);
                 }}
                 placeholder={t("sidebar.searchFilesPlaceholder")}
                 aria-label={t("sidebar.searchFiles")}
-                style={{ width: "100%", boxSizing: "border-box", padding: "6px 24px", border: "1px solid var(--border)", borderRadius: 8, outline: "none", background: "var(--bg)", color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 11 }}
               />
               {searchQuery && (
                 <button

@@ -205,7 +205,9 @@ function filesInsetRight(scrollbar) {
   return Math.max(Number(match[1]), scrollbar + Number(match[2]));
 }
 
-test("the drawer keeps the file actions and puts search last", () => {
+test("the drawer has a persistent file search instead of a toolbar toggle", () => {
+  assert.match(source, /fileSearchOpen=\{stacked \|\| fileSearchOpen\}\s+persistentSearch=\{stacked\}/);
+  assert.match(explorerSource, /if \(fileSearchOpen && !persistentSearch\) searchInputRef.current/);
   const keys = sectionKeys(render({ selectedCwd: "/work/alpha", onOpenTerminal: noop }));
   assert.deepEqual(keyLabels(keys), [
     "Open workspace terminal",
@@ -214,7 +216,6 @@ test("the drawer keeps the file actions and puts search last", () => {
     "Refresh file list",
     "Show ignored files pressed=false",
     "0 changed files (disabled) pressed=false",
-    "Search files expanded=false",
   ]);
 });
 

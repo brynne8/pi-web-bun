@@ -542,6 +542,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.newChat": "새 대화",
     "sidebar.noProject": "프로젝트 없음",
     "sidebar.temporary": "임시",
+    "sidebar.temporaryHint": "임시 대화 · 파일은 별도로 저장되며 자동 삭제되지 않습니다.",
     "sidebar.findWork": "대화 또는 프로젝트 검색",
     "sidebar.newSessionTitle": "{path}에서 새 세션 시작",
     "sidebar.newSessionFolderGone": "{path} 폴더가 존재하지 않습니다. 새 세션을 시작할 폴더를 선택하세요",

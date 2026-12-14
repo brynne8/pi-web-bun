@@ -137,6 +137,7 @@ import {
   FolderIcon,
   FileIcon,
   FolderOpenIcon,
+  CloseIcon,
   FolderPlusIcon,
   MentionIcon,
   MessageIcon,
@@ -255,6 +256,7 @@ export interface SelectSessionOptions {
 
 interface Props {
   settingsButton?: ReactNode;
+  onCloseDrawer?: () => void;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => void;
   /** The row menu's "Insert into chat": the session joins the open composer as a chip. */
@@ -590,7 +592,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -787,7 +789,7 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   // that asked was in the sessions tab, which hides with its focus, or the
   // files section was folded. A request also counts when the files already
   // show (below the sessions), hence the counter.
-  const filesFocusRef = useRef<"project-button" | "project-list" | "file-search" | null>(null);
+  const filesFocusRef = useRef<"project-button" | "project-list" | null>(null);
   const [filesFocusRequest, setFilesFocusRequest] = useState(0);
   const contextMenuFocusRef = useRef<HTMLElement | null>(null);
   // The composer's "Open another project…": where the validated folder goes,
@@ -2846,7 +2848,7 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   // Everything that goes to the files goes through here: the files tab, or
   // the files section below the sessions, opened (and saved so) if folded.
   // The focus follows once they show.
-  const revealFiles = useCallback((focusTarget: "project-button" | "project-list" | "file-search") => {
+  const revealFiles = useCallback((focusTarget: "project-button" | "project-list") => {
     filesFocusRef.current = focusTarget;
     setFilesFocusRequest((count) => count + 1);
     if (stacked) setFilesSectionCollapsed(false);
@@ -2870,8 +2872,8 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
     revealFiles("project-list");
   };
   // Once the files show, the project button takes the focus, or its menu
-  // opens below it (the menu takes the focus: its filter or first project),
-  // or the file search field does. Below the sessions they may show already:
+  // opens below it (the menu takes the focus: its filter or first project).
+  // Below the sessions they may show already:
   // the request counter runs it all the same. An unfolding section is not
   // shown yet: its button is still below the sidebar's edge, where the
   // project menu would be placed.
@@ -2881,7 +2883,6 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
     if (!target || !filesShown) return;
     filesFocusRef.current = null;
     if (target === "project-list") filesPickerRef.current?.openMenu("project");
-    else if (target === "file-search") document.getElementById("file-search-input")?.focus({ preventScroll: true });
     else filesPickerRef.current?.button("project")?.focus({ preventScroll: true });
   }, [filesShown, filesFocusRequest]);
 
@@ -3594,6 +3595,7 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
         )}
         <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => void createScratchWorkplace()}>
           <strong>{t("sidebar.outsideProject")}</strong>
+          <small>{t("sidebar.temporaryHint")}</small>
         </button>
         <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} aria-expanded={workplaceQuery !== null} aria-controls="sidebar-workplace-projects" onClick={() => { setWorkplaceSnapshot(projectChoiceList); setWorkplaceQuery(workplaceQuery === null ? "" : null); }}>
           <strong>{t("sidebar.chooseNewProject")}</strong>
@@ -3690,6 +3692,12 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t(stacked ? "sidebar.newChat" : "sidebar.new")}</span>
         </button>
+        {isMobile && onCloseDrawer && (
+          <button type="button" className="workspace-settings sidebar-close-drawer" onClick={onCloseDrawer}
+            title={t("sidebar.hide")} aria-label={t("sidebar.hide")}>
+            <CloseIcon size={17} />
+          </button>
+        )}
         {searchesFiles && (
           <button type="button" onClick={() => setFileSearchOpen(open => !open)}
             title={t("sidebar.searchFiles")} aria-label={t("sidebar.searchFiles")} aria-expanded={fileSearchOpen}
@@ -3875,23 +3883,6 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
               {refreshButton}
               {ignoredFilesButton()}
               {changesButton}
-              <ToolbarIconButton
-                onClick={() => {
-                  // Folded, the section opens first, with the field open and focused.
-                  if (filesCollapsed) {
-                    setFileSearchOpen(true);
-                    revealFiles("file-search");
-                    return;
-                  }
-                  setFileSearchOpen((open) => !open);
-                }}
-                disabled={!explorerCwd}
-                title={t("sidebar.searchFiles")}
-                expanded={fileSearchOpen}
-                controls="file-search-input"
-              >
-                <SearchIcon size={13} />
-              </ToolbarIconButton>
             </div>
           )}
           {/* One head: the folder in use, then (in the files tab) what is
@@ -3976,7 +3967,8 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
                 onUploadBusyChange={setExplorerUploadBusy}
                 changesCollapsed={changesCollapsed}
                 onChangesCountChange={setChangesCount}
-                fileSearchOpen={fileSearchOpen}
+                fileSearchOpen={stacked || fileSearchOpen}
+                persistentSearch={stacked}
                 onFileSearchOpenChange={setFileSearchOpen}
                 showHidden={showIgnoredFiles}
                 treeVisible={filesEverShown}

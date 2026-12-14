@@ -1974,6 +1974,7 @@ export function AppShell() {
     <>
       <SessionSidebar
         settingsButton={settingsButton}
+        onCloseDrawer={() => setSidebarOpen(false)}
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onSelectSideChat={handleSelectSideChat}
