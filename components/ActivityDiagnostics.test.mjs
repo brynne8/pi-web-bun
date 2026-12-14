@@ -465,7 +465,7 @@ test("resident sessions put identity and state before inline readings", () => {
   assert.match(resident(html, "Weekly plan"), /<button[^>]+>.*Weekly plan.*<\/button><details><summary/);
   assert.doesNotMatch(resident(html, "other-se"), /<button/);
   const [overview, readings] = current.split("</summary>");
-  assert.match(overview, /Current chat.*debug-resident-project">app<\/span><span>alive<\/span>/);
+  assert.match(overview, /Current chat.*debug-resident-project">app<\/span><span>idle<\/span>/);
   assert.match(readings, /SSE: 2 \(this page 1, other page 1\)/);
   assert.match(readings, /Next idle check in 8m 20s/);
   assert.match(readings, /1 subagent sessions, listed in Agents/);

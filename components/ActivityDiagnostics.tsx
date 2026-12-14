@@ -1220,9 +1220,9 @@ function SessionRow({ row, project, sources, idleTimeoutMs, clock, ctx, current,
   const identity = (
     <>
       <span className="debug-resident-name">{name}</span>
-      <span className="debug-resident-meta">
+      <span className="debug-resident-meta" data-state={state}>
         {project && <span className="debug-resident-project">{project}</span>}
-        {state && <span>{t(DEBUG_STATUS_KEYS[state])}</span>}
+        {state && <span>{t(state === "alive" ? "debug.stream.state.idle" : DEBUG_STATUS_KEYS[state])}</span>}
         {summary?.forcedByStop && remaining !== null && (
           <span className="is-warning">{t("debug.overlay.closesIn", { time: formatDebugSeconds(remaining, t) })}</span>
         )}
@@ -1849,6 +1849,9 @@ export const DIAGNOSTICS_CSS = `
   .debug-resident.is-current .debug-resident-name { font-weight: 600; }
   .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; color: var(--text-muted); }
   .debug-resident-project { overflow-wrap: anywhere; }
+  .debug-resident-project + span::before { content: "·"; margin-right: 6px; }
+  .debug-resident-meta:is([data-state="running"], [data-state="alive"]) { color: var(--nd-positive); }
+  .debug-resident-meta[data-state="awaiting"] { color: var(--accent); font-weight: 600; }
   .debug-resident details[open] .debug-resident-chevron { transform: rotate(180deg); }
   .debug-resident-body { padding: 6px 8px 8px; border-top: 1px solid var(--border); }
   .debug-resident-readings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

@@ -109,7 +109,8 @@ export function ActivityPanel({
     };
   }, [sessions]);
   const issues = debugFaults({ page, server, selectedSessionId, titleOf, t });
-  const summary = debugStreamSummary(page, t);
+  const connected = page?.client?.connection?.state === "connected" && issues.length === 0;
+  const summary = connected ? t("debug.stream.state.connected") : debugStreamSummary(page, t);
   // How many sessions the server holds something for, once it has answered; nothing before that.
   const sessionsShown = server.reply ? formatCompactCount(server.reply.sessions.length) : null;
 
@@ -329,7 +330,7 @@ export function ActivityPanel({
                 <path d="m9 6 6 6-6 6" />
               </svg>
               <span className="activity-section-title">{t("activity.diagnostics")}</span>
-              {!detailsOpen && summary && <span className="activity-section-count">{summary}</span>}
+              {!detailsOpen && summary && <span className="activity-connection" data-connected={connected}>{summary}</span>}
             </button>
             {detailsOpen && (
               <button type="button" className="activity-copy" onClick={readout.copyJson} title={t("debug.copyTitle")}>
@@ -404,6 +405,8 @@ const ACTIVITY_PANEL_CSS = `
     text-align: left;
   }
   .activity-disclosure:hover { background: var(--bg-hover); }
+  .activity-connection { font-size: 12px; color: var(--text-muted); }
+  .activity-connection[data-connected="true"] { color: var(--nd-positive); }
   .activity-disclosure .activity-section-title { color: var(--text); }
   .activity-disclosure:hover .activity-section-title { color: var(--text); }
   .activity-chevron { flex-shrink: 0; align-self: center; color: var(--text-dim); transition: transform 0.12s; }
