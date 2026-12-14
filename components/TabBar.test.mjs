@@ -32,6 +32,16 @@ test("right-panel tabs can be dragged when a reorder handler is provided", () =>
   assert.doesNotMatch(renderTabBar(2), /role="tab"[^>]*draggable="true"/);
 });
 
+test("duplicate file tabs keep their distinct labels when the directory moves below the name", () => {
+  const tabs = ["src/catalog", "src/checkout"].map((id) => ({ id, label: "cart.ts", filePath: `/p/${id}/cart.ts` }));
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(TabBar, { tabs, activeTabId: tabs[0].id, onSelectTab() {}, onCloseTab() {} })));
+  for (const folder of ["catalog", "checkout"]) {
+    assert.ok(html.includes('aria-label="' + folder + '/cart.ts"'));
+    assert.ok(html.includes('cart.ts<small>' + folder + '</small>'));
+  }
+});
+
 test("overflowing tabs keep the whole bar: the strip has no scrollbar", () => {
   // The app's 10px (6px on touch) scrollbar took its height out of the 36px
   // bar: 36px tabs were clipped (#1225), stretched ones squeezed to 26px.

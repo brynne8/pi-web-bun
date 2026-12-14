@@ -1147,6 +1147,7 @@ html.dark .markdown-body strong {
 /* ══ right panel ═══════════════════════════════════════════════════════ */
 
 .tabbar-scroll {
+  container: panel-tabs / inline-size;
   background: transparent !important;
   border-bottom: 1px solid var(--nd-hairline);
 }
@@ -1168,6 +1169,37 @@ html.dark .markdown-body strong {
   border-top-color: var(--accent);
   background: color-mix(in srgb, var(--nd-raised) 60%, transparent) !important;
   color: var(--nd-text) !important;
+}
+
+.panel-tab-icon { display: flex; align-items: center; }
+.panel-tab-compact { display: none; }
+@container panel-tabs (max-width: 380px) {
+  .tabbar-scroll [data-kind="bg-tasks"],
+  .tabbar-scroll [data-kind="file"] {
+    --tab-gap: 2px;
+    --tab-padding: 8px 2px;
+    --tab-min: 90px;
+    --tab-max: 150px;
+    font-family: var(--nd-sans);
+    flex-basis: 0;
+    flex-grow: 1;
+  }
+  .tabbar-scroll [data-kind="bg-tasks"] {
+    --tab-min: 46px;
+    --tab-padding: 8px;
+    flex: 0 0 auto;
+    text-align: center;
+  }
+  [data-kind="bg-tasks"] .panel-tab-icon,
+  [data-kind="file"] .panel-tab-icon,
+  .panel-tab-wide { display: none; }
+  .panel-tab-compact, .panel-tab-compact small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 15px;
+  }
+  .panel-tab-compact small { font-size: 11px; font-weight: 400; color: var(--nd-dim); }
 }
 
 .file-viewer-toolbar {

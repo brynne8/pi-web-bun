@@ -2644,13 +2644,14 @@ function TextFileViewer({
         ...(hasPreview ? ["preview" as const] : []),
         ...(hasGitDiff || gitDiffError ? ["diff" as const] : []),
       ];
+  const languageLabel = language === "typescript" ? "TS" : language === "javascript" ? "JS" : language;
   const metadata = isDeletedDiff
     ? t("files.deleted")
     : !data
       ? language
       : isBinary
         ? `${t("files.binary")} · ${formatSize(data.size)}`
-        : `${language} · ${lines.length} lines · ${formatSize(data.size)}`;
+        : `${languageLabel} · ${t(lines.length === 1 ? "chat.extensionWidgetLine" : "chat.extensionWidgetLines", { count: lines.length })} · ${formatSize(data.size)}`;
   const draftDirty = isFileDraftDirty(draft);
 
   return (

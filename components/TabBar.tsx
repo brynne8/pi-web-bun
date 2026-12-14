@@ -62,19 +62,21 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
-        const siblings = tabs.filter((other) => other !== tab && !other.kind && other.label === tab.label);
+        const siblings = !tab.kind && tabs.filter((other) => other !== tab && !other.kind && other.label === tab.label);
         const parts = tab.filePath.split(/[\/]+/).filter(Boolean);
         let label = tab.label;
-        if (!tab.kind && siblings.length > 0) {
+        if (siblings && siblings.length > 0) {
           for (let count = 2; count <= parts.length; count++) {
             label = parts.slice(-count).join("/");
             if (!siblings.some((other) => other.filePath.split(/[\/]+/).filter(Boolean).slice(-count).join("/") === label)) break;
           }
         }
+        const directory = label === tab.label ? "" : label.slice(0, label.lastIndexOf("/"));
         return (
           <div
             key={tab.id}
             role="tab"
+            data-kind={tab.kind ?? "file"}
             aria-label={tab.kind === "terminal" ? t("terminal.tabLabel", { name: tab.label }) : tab.kind === "agent" ? t("subagent.tabLabel", { name: tab.label }) : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: tab.label }) : tab.kind === "side" ? t("sideChat.tabLabel") : label}
             aria-selected={isActive}
             draggable={Boolean(onReorderTab)}
@@ -134,23 +136,22 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 6,
-              paddingLeft: 12,
-              paddingRight: 6,
+              gap: "var(--tab-gap, 6px)",
+              paddingInline: "var(--tab-padding, 12px 6px)",
               borderRight: "1px solid var(--border)",
               background: isActive ? "var(--bg)" : "var(--bg-panel)",
               cursor: "pointer",
               fontSize: 12,
               color: isActive ? "var(--text)" : "var(--text-muted)",
               whiteSpace: "nowrap",
-              maxWidth: 180,
-              minWidth: 80,
+              maxWidth: "var(--tab-max, 180px)",
+              minWidth: "var(--tab-min, 80px)",
               flexShrink: 0,
               userSelect: "none",
               boxShadow: dropTarget?.id === tab.id ? `inset ${dropTarget.after ? "-2px" : "2px"} 0 var(--accent)` : undefined,
             }}
           >
-            <span style={{ flexShrink: 0, opacity: isActive ? 1 : 0.7, display: "flex", alignItems: "center" }}>
+            <span className="panel-tab-icon" style={{ flexShrink: 0, opacity: isActive ? 1 : 0.7 }}>
               {tab.kind === "bg-output" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
@@ -186,7 +187,12 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               }}
               title={tab.filePath}
             >
-              {label}
+              {directory ? (
+                <>
+                  <span className="panel-tab-wide">{label}</span>
+                  <span className="panel-tab-compact">{tab.label}<small>{directory}</small></span>
+                </>
+              ) : label}
             </span>
             <button
               draggable={false}
