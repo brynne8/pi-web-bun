@@ -486,6 +486,36 @@ div:has(> div:first-child > div > button[style*="border-top: 2px solid transpare
   color: var(--nd-text);
 }
 
+.session-tree-pinned-toggle {
+  padding-inline: calc(var(--session-tree-inset-left) + 12px) 12px;
+  gap: 6px;
+}
+.session-tree-pinned-toggle::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-inline: 4px;
+  background: var(--border);
+}
+.session-tree-pinned-toggle .session-tree-chevron {
+  order: 1;
+}
+.session-tree-pinned-toggle .session-tree-pinned-label {
+  color: var(--nd-text);
+  font: 680 13px/1.35 var(--nd-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.session-tree-session.is-recent .session-tree-title {
+  color: var(--nd-text);
+}
+.session-tree-session.is-recent .session-tree-recent-project,
+.session-tree-session.is-recent .session-tree-meta:not(.is-running) {
+  color: var(--nd-dim);
+  font-family: var(--nd-sans);
+  font-size: 11px;
+}
+
 .session-tree-session {
   padding: 0 8px 0 12px;
   border-radius: 8px;

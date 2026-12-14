@@ -34,7 +34,7 @@ import {
 import type { SessionInfo } from "@/lib/types";
 import { isPlainActivation, sessionDeepLink } from "@/lib/session-links";
 import { SESSION_DRAG_MIME, sessionDragData } from "@/lib/session-drag";
-import { formatRelativeTime, formatShortRelativeTime } from "@/lib/i18n/format";
+import { formatRecentTime, formatRelativeTime, formatShortRelativeTime } from "@/lib/i18n/format";
 import { skillExpansionToCommand } from "@/lib/slash-display";
 import { useGroupDrag, type GroupDragHandlers } from "@/hooks/useGroupDrag";
 import { useI18n } from "@/hooks/useI18n";
@@ -642,11 +642,12 @@ const SessionRowView = memo(function SessionRowView({
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
-  const tooltip = `${points.join("")}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
+  const activity = context === "recent" ? new Date(family.latestModified) : null;
+  const exactTime = activity && Number.isFinite(activity.getTime()) ? activity.toLocaleString(locale) : undefined;
+  const tooltip = `${points.join("")}\n${projectPart}${details} · ${exactTime ?? formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
-  // running, else unread, else when (a pinned or recent row names its project
-  // instead).
+  // running, else unread, else when (a pinned row names its project instead).
   // An archived row shows its family's time like every row, never the archive
   // time: an old session archived today read as "just now" (#1351).
   // Nothing sits before the title, so it gets the room.
@@ -671,7 +672,9 @@ const SessionRowView = memo(function SessionRowView({
   } else if (context === "pinned") {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else {
-    meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
+    meta = activity && exactTime
+      ? <time dateTime={activity.toISOString()} aria-label={exactTime}>{formatRecentTime(activity, locale, nowDate)}</time>
+      : formatShortRelativeTime(family.latestModified, locale, nowDate);
   }
 
   // Archive (or restore) one click away: desktop only, never for a running

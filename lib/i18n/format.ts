@@ -120,6 +120,18 @@ export function formatUpdatedTime(timestamp: number, locale: Locale, now = new D
   return formatRelativeTime(target, locale, now);
 }
 
+export function formatRecentTime(date: Date, locale: Locale, now: Date): string {
+  if (Number.isNaN(date.getTime())) return "";
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (date >= midnight) return formatShortRelativeTime(date, locale, now);
+  midnight.setDate(midnight.getDate() - 1);
+  if (date >= midnight) {
+    return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  }
+  return date.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
+
 const SHORT_TIME_UNITS: Record<Locale, { now: string; minute: string; hour: string; day: string; week: string; month: string; year: string }> = {
   en: { now: "now", minute: "m", hour: "h", day: "d", week: "w", month: "mo", year: "y" },
   "zh-CN": { now: "刚刚", minute: "分", hour: "小时", day: "天", week: "周", month: "个月", year: "年" },
