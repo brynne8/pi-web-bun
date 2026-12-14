@@ -1927,6 +1927,7 @@ export const enMessages = {
   "activity.tab": "Activity",
   "activity.tabCount": "Activity ({count})",
   "bgTasks.title": "Commands",
+  "bgTasks.more": "{count} more commands",
   "activity.problems": "Problems",
   "activity.notifications": "Notifications",
   "activity.notificationsMore": "{count} more",

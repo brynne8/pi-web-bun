@@ -26,6 +26,7 @@ import { sessionRowTitle } from "./SessionTree";
 /** A task that has written nothing for this long is worth noticing. */
 const STALE_AFTER_MS = 30_000;
 const SLOW_POLL_MS = 5000;
+const COMMAND_PREVIEW_LIMIT = 5;
 
 interface Props {
   tasks: BgTaskSummary[];
@@ -88,6 +89,7 @@ export function ActivityPanel({
   const { t, locale } = useI18n();
   const [now, setNow] = useState(() => Date.now());
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [showAllCommands, setShowAllCommands] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [killingId, setKillingId] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export function ActivityPanel({
   const readout = useDebugReadout({ readerRef, selectedSessionId, pollingMs: detailsOpen ? DEBUG_POLL_MS : SLOW_POLL_MS });
   const { page, server, shown } = readout;
   const runningCount = tasks.filter((task) => task.finishedAtMs === null).length;
+  const hiddenCommandCount = Math.max(0, tasks.length - COMMAND_PREVIEW_LIMIT);
 
   const titleOf = useMemo(() => {
     const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -120,11 +123,10 @@ export function ActivityPanel({
     return () => clearTimeout(timer);
   }, [confirmingId]);
 
-  // Keep a sensible card highlighted: the selected one while it is listed, otherwise the first
-  // running task, otherwise the most recently started finished one.
+  // Keep the selected card highlighted while it is listed, otherwise use the first card.
   useEffect(() => {
     if (selectedId && tasks.some((task) => task.id === selectedId)) return;
-    setSelectedId((tasks.find((task) => task.finishedAtMs === null) ?? tasks[0])?.id ?? null);
+    setSelectedId(tasks[0]?.id ?? null);
   }, [selectedId, tasks]);
 
   const stopTask = useCallback(async (task: BgTaskSummary) => {
@@ -196,7 +198,7 @@ export function ActivityPanel({
               </span>
             </div>
             <div className="bg-task-grid">
-              {tasks.map((task) => {
+              {(showAllCommands ? tasks : tasks.slice(0, COMMAND_PREVIEW_LIMIT)).map((task) => {
                 const state = bgTaskState(task);
                 const running = state === "running" || state === "stopping";
                 const idleMs = Math.max(0, now - task.lastOutputAtMs);
@@ -270,6 +272,16 @@ export function ActivityPanel({
                   </div>
                 );
               })}
+              {hiddenCommandCount > 0 && (
+                <button
+                  type="button"
+                  className="agent-fold"
+                  aria-expanded={showAllCommands}
+                  onClick={() => setShowAllCommands((open) => !open)}
+                >
+                  {showAllCommands ? t("agentSwitcher.showLess") : t("bgTasks.more", { count: hiddenCommandCount })}
+                </button>
+              )}
             </div>
           </section>
         )}

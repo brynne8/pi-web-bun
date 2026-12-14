@@ -182,8 +182,8 @@ export function listBgTasks(now = Date.now()): BgTaskSummary[] {
   pruneFinished(now);
   return [...registry().values()]
     .filter((entry) => entry.phase === "background")
-    .sort((a, b) => (a.finishedAtMs ?? Number.MAX_SAFE_INTEGER) - (b.finishedAtMs ?? Number.MAX_SAFE_INTEGER)
-      || a.startedAtMs - b.startedAtMs)
+    .sort((a, b) => Number(a.finishedAtMs !== null) - Number(b.finishedAtMs !== null)
+      || b.startedAtMs - a.startedAtMs)
     .map(toBgTaskSummary);
 }
 

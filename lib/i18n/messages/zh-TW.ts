@@ -536,6 +536,7 @@ export const zhTWLocale: LocalePlugin = {
     "activity.tab": "活動",
     "activity.tabCount": "活動（{count}）",
     "bgTasks.title": "命令",
+    "bgTasks.more": "還有 {count} 條命令",
     "activity.problems": "問題",
     "debug.server.subagentsDelivering": "{count} 份待送达",
     "debug.server.subagentsAborting": "已请求终止",

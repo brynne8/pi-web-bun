@@ -540,6 +540,7 @@ export const zhCNLocale: LocalePlugin = {
     "activity.tab": "活动",
     "activity.tabCount": "活动（{count}）",
     "bgTasks.title": "命令",
+    "bgTasks.more": "还有 {count} 条命令",
     "activity.problems": "问题",
     "activity.notifications": "通知",
     "activity.notificationsMore": "还有 {count} 条",
