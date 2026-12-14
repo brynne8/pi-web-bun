@@ -600,6 +600,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.new": "新增",
     "sidebar.newChat": "新對話",
     "sidebar.noProject": "無專案",
+    "sidebar.temporary": "臨時",
     "sidebar.findWork": "搜尋對話或專案",
     "sidebar.newSessionTitle": "在 {path} 中新增工作階段",
     "sidebar.newSessionFolderGone": "{path} 已不存在。請選擇新工作階段的資料夾",

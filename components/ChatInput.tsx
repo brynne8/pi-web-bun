@@ -1308,12 +1308,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // A chip's tooltip: the project folder and when the session last changed,
   // the two facts a title alone does not tell.
   const referenceTooltip = useCallback((reference: SessionReferenceTarget) => {
-    const project = reference.cwd && !isManagedWorkspace(reference.cwd) ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
+    const project = isManagedWorkspace(reference.cwd) ? t("sidebar.temporary") : reference.cwd?.split(/[\\/]/).pop() ?? "";
     const updated = reference.modified
       ? formatShortRelativeTime(reference.modified, locale, new Date())
       : "";
     return [project, updated].filter(Boolean).join(" · ") || referenceTitle(reference);
-  }, [locale]);
+  }, [locale, t]);
 
   const clearImages = useCallback(() => {
     attachedImagesRef.current = [];
@@ -2851,7 +2851,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     hashMatches.map((session, index) => {
                       const active = index === hashActiveIndex;
                       const title = session.name || session.firstMessage || session.id;
-                      const cwdBase = isManagedWorkspace(session.cwd) ? null : session.cwd.split(/[\\/]/).pop() || session.cwd;
+                      const cwdBase = isManagedWorkspace(session.cwd) ? t("sidebar.temporary") : session.cwd.split(/[\\/]/).pop() || session.cwd;
                       return (
                         <button
                           key={session.id}

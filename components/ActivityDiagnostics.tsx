@@ -3,6 +3,7 @@
 import { Component, useMemo, type ReactNode } from "react";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugSessionDetail, DebugSessionSummary, DebugSnapshotResponse } from "@/lib/debug-types";
 import type { SessionInfo } from "@/lib/types";
+import { UNASSIGNED } from "@/lib/project-groups";
 import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers.ts";
 import { sessionRowTitle } from "./SessionTree";
 import { SpinnerIcon } from "./SidebarIcons";
@@ -913,7 +914,7 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx, onO
               <SessionRow
                 key={row.id}
                 row={row}
-                project={group.name}
+                project={group.key === UNASSIGNED ? t("sidebar.temporary") : group.name}
                 onOpenSession={onOpenSession}
                 sources={sources}
                 idleTimeoutMs={reply.server.idleTimeoutMs}

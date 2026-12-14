@@ -458,6 +458,13 @@ test("the meter's slots say what holds them: SSE, File, Term; a connecting one d
   assert.deepEqual([...zhMeter.matchAll(/class="debug-badge[^"]*"[^>]*>([^<]*)</g)].map((match) => match[1]), ["SSE", "SSE", "文件", "终端"]);
 });
 
+test("temporary residents show a label instead of the private workspace", () => {
+  const sessions = catalog.map(s => s.id === "notes-1" ? { ...s, cwd: "/tmp/workspaces/pi-web-1234abcd" } : s);
+  const row = resident(render({ sessions }), "Weekly plan");
+  assert.match(row, /debug-resident-project">Temporary</);
+  assert.doesNotMatch(row, /pi-web-1234abcd|:unassigned:/);
+});
+
 test("resident sessions put identity and state before inline readings", () => {
   const html = render();
   const current = resident(html, "Current chat");

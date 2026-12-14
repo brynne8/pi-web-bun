@@ -325,7 +325,7 @@ test("pinned rows name their project and archived rows offer restore with the fa
   assert.doesNotMatch(archived, /aria-label="Archive"/);
 });
 
-test("the unassigned group only folds and its recent rows leave the project line blank", () => {
+test("the unassigned group only folds; temporary chats retain a label, status and time", () => {
   const unassigned = { key: ":unassigned:", name: "", root: "" };
   const group = groupRow({ count: 2 }, unassigned);
   const header = rowMarkup(render({ rows: [group] }), group.key);
@@ -333,8 +333,13 @@ test("the unassigned group only folds and its recent rows leave the project line
   assert.equal(header.match(/<button /g).length, 1);
   const row = sessionRow(session("free"), { context: "recent", rowProject: unassigned });
   const html = rowMarkup(render({ rows: [row] }), row.key);
-  assert.match(html, /first free<\/span><span class="workspace-row-info"><\/span><span class="session-tree-meta"><time/);
+  assert.match(html, /first free.*session-tree-recent-project" title="Temporary">Temporary<\/span><\/span><span class="session-tree-meta"><time/s);
   assert.match(html, /height:48px/);
+  const pin = { ...sessionRow(session("free"), { context: "pinned", rowProject: unassigned, status: { running: true } }), dateLayout: true };
+  const pinned = rowMarkup(render({ rows: [pin] }), pin.key);
+  assert.match(pinned, /Temporary<\/span><span class="workspace-running">.*<time/);
+  assert.match(pinned, /height:48px/);
+  assert.doesNotMatch(pinned, /:unassigned:|pi-web-/);
 });
 
 test("recent rows keep the project on a second line with status and time together", () => {

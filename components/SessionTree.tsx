@@ -577,14 +577,15 @@ const SessionRowView = memo(function SessionRowView({
   const title = sessionRowTitle(root);
   const points = Array.from((root.name || skillExpansionToCommand(root.firstMessage) || root.firstMessage || title).split(/\r?\n/, 1)[0]);
   const displayTitle = duplicatePrefix && points.length > 18 ? points.slice(0, 8).join("") + "…" + points.slice(-9).join("") : title;
-  const assigned = row.project.key !== UNASSIGNED;
+  const projectLabel = row.project.key === UNASSIGNED ? t("sidebar.temporary") : row.project.name;
+  const twoLines = context === "recent" || row.dateLayout;
   const nowDate = new Date(now);
   const className = [
     "session-tree-row session-tree-session",
     status.selected ? "is-selected" : "",
     status.running ? "is-running" : "",
     context === "archive" ? "is-archived" : "",
-    context === "recent" ? "is-recent" : "",
+    twoLines ? "is-recent" : "",
     menuOpen ? "is-menu-open" : "",
     confirming ? "is-confirming" : "",
     renaming ? "is-renaming" : "",
@@ -643,8 +644,8 @@ const SessionRowView = memo(function SessionRowView({
   const details = root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
-  const projectPart = assigned && (context === "pinned" || context === "recent") ? `${row.project.name} · ` : "";
-  const activity = context === "recent" ? new Date(family.latestModified) : null;
+  const projectPart = context === "pinned" || context === "recent" ? `${projectLabel} · ` : "";
+  const activity = twoLines ? new Date(family.latestModified) : null;
   const exactTime = activity && Number.isFinite(activity.getTime()) ? activity.toLocaleString(locale) : undefined;
   const tooltip = `${points.join("")}\n${projectPart}${details} · ${exactTime ?? formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
@@ -656,7 +657,7 @@ const SessionRowView = memo(function SessionRowView({
   let meta: ReactNode;
   let metaState = "";
   let metaTitle: string | undefined;
-  if (context === "recent" && activity && exactTime) {
+  if (twoLines && activity && exactTime) {
     meta = <time dateTime={activity.toISOString()} aria-label={exactTime}>{formatRecentTime(activity, locale, nowDate)}</time>;
   } else if (status.awaiting) {
     // The run is parked on a dialog only the user can answer: the same slot as
@@ -673,8 +674,8 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned" && assigned) {
-    meta = <span className="session-tree-project">{row.project.name}</span>;
+  } else if (context === "pinned") {
+    meta = <span className="session-tree-project">{projectLabel}</span>;
   } else {
     meta = activity && exactTime
       ? <time dateTime={activity.toISOString()} aria-label={exactTime}>{formatRecentTime(activity, locale, nowDate)}</time>
@@ -695,15 +696,15 @@ const SessionRowView = memo(function SessionRowView({
       ) : (
         <span className="session-tree-title" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
       )}
-      {context === "recent" && (
+      {twoLines && (
         <span className="workspace-row-info">
-          {assigned && <span className="session-tree-recent-project" title={row.project.name}>{row.project.name}</span>}
+          <span className="session-tree-recent-project" title={projectLabel}>{projectLabel}</span>
           {status.awaiting ? <span className="workspace-wait" title={t("sidebar.agentAwaitingInput")}>{t("sidebar.waiting")}</span>
             : status.running ? <span className="workspace-running">{t("bgTasks.running")}</span>
             : status.unread ? <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} /> : null}
         </span>
       )}
-      {branch && context !== "recent" && (
+      {branch && !twoLines && (
         <span className="session-tree-branch">
           <BranchIcon size={10} className="session-tree-branch-icon" />
           {branch}

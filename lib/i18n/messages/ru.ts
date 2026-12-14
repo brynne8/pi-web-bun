@@ -549,6 +549,7 @@ export const ruLocale: LocalePlugin = {
     "sidebar.new": "Новая",
     "sidebar.newChat": "Новый чат",
     "sidebar.noProject": "Без проекта",
+    "sidebar.temporary": "Временный",
     "sidebar.findWork": "Поиск чатов и проектов",
     "sidebar.newSessionTitle": "Новая сессия в {path}",
     "sidebar.newSessionFolderGone": "{path} больше не существует. Выберите папку для нового сеанса",

@@ -77,6 +77,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
         // A side chat's own title: its first message is the parent's question.
         const sideHit = side ? sideChatHit(session, sessions, t("agentSwitcher.sideChat")) : null;
         const title = sideHit ? sideHit.label : session.name || session.firstMessage;
+        const highlightTitle = titleMatch || before + match + after === title;
         return (
           <button
             key={session.id}
@@ -92,8 +93,8 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
             className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-left hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate text-xs font-medium text-text">
-                {titleMatch ? <>{before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}</> : title}
+              <span className="min-w-0 truncate text-[13px] font-medium text-text">
+                {highlightTitle ? <>{before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}</> : title}
               </span>
               {archivedSessionIds?.has(session.id) && (
                 <span className="shrink-0 rounded-[4px] border border-border px-1 text-[10px] leading-[14px] text-text-dim">{t("sidebar.archived")}</span>
@@ -104,8 +105,10 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
                 {sideHit.parentTitle ? t("sidebar.sideChatOf", { name: sideHit.parentTitle }) : t("agentSwitcher.sideChat")}
               </span>
             )}
-            <span className="mt-1 flex min-w-0 gap-2 text-[10px] text-text-dim">
-              {!isManagedWorkspace(session.cwd) && (
+            <span className="mt-1 flex min-w-0 gap-2 text-[11.5px] text-text-muted">
+              {isManagedWorkspace(session.cwd) ? (
+                <span className="min-w-0 flex-1 truncate text-text-muted">{t("sidebar.temporary")}</span>
+              ) : (
                 <span className="min-w-0 flex-1 truncate" title={session.cwd}>
                   <span className="font-medium text-text-muted">{projectLabelOf(session)}</span>
                   {session.cwd !== (session.projectRoot ?? session.cwd) && ` · ${session.cwd}`}
@@ -113,7 +116,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               )}
               <span className="shrink-0">{formatRelativeTime(session.modified, locale)}</span>
             </span>
-            {!titleMatch && (
+            {!highlightTitle && (
               <span className="mt-1 block text-xs leading-relaxed wrap-anywhere text-text-muted">
                 {before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}
               </span>

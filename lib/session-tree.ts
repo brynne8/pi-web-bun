@@ -82,7 +82,7 @@ export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
 // input counts as awaiting, not running.
 export type SidebarRow =
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
-  | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; project: SidebarProject; status: SidebarFamilyStatus }
+  | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; dateLayout?: boolean; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-more"; key: "pinned-more"; hidden: number; canShowLess: boolean; nextShown: number }
   | { kind: "group"; key: string; project: SidebarProject; count: number; expanded: boolean; running: number; awaiting: number; unread: number }
   | { kind: "group-more"; key: string; projectKey: string; hidden: number; canShowLess: boolean; nextShown: number }
@@ -367,10 +367,12 @@ function sessionRow(
   context: SessionRowContext,
   project: SidebarProject,
   input: FamilyFlagsInput,
+  dateLayout = false,
 ): SidebarRow {
   return {
     kind: "session",
     key: `session:${context}:${family.root.id}`,
+    ...(dateLayout ? { dateLayout } : {}),
     family,
     context,
     project,
@@ -547,7 +549,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     if (!input.pinnedCollapsed) {
       const { visible, revealed, nextShown } = visibleFamilies(sorted, PINNED_VISIBLE_LIMIT, shownMoreFor(input.moreShown, PINNED_MORE_KEY), input);
       for (const family of visible) {
-        rows.push(sessionRow(family, "pinned", resolver.get(familyProjectKey(family)), input));
+        rows.push(sessionRow(family, "pinned", resolver.get(familyProjectKey(family)), input, input.listMode === "recent"));
       }
       const more = moreRowState(sorted.length, visible.length, revealed);
       if (more) rows.push({ kind: "pinned-more", key: "pinned-more", ...more, nextShown });
@@ -837,7 +839,7 @@ export function getRowOffsets(rows: readonly SidebarRow[], layout: SidebarLayout
   offsets[0] = 0;
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const extra = row.kind === "session" && row.context === "recent" ? (layout === "mobile" ? 8 : 20) : 0;
+    const extra = row.kind === "session" && (row.context === "recent" || row.dateLayout) ? (layout === "mobile" ? 8 : 20) : 0;
     offsets[index + 1] = offsets[index] + heights[row.kind] + extra;
   }
   return offsets;

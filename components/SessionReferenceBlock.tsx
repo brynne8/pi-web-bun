@@ -25,7 +25,7 @@ export function SessionReferenceBlock({ reference }: { reference: SessionReferen
   const countLabel = reference.messages === null
     ? ""
     : t("chat.referencedMessages", { count: reference.messages });
-  const project = reference.cwd && !isManagedWorkspace(reference.cwd) ? reference.cwd.split(/[\\/]/).pop() ?? "" : "";
+  const project = isManagedWorkspace(reference.cwd) ? t("sidebar.temporary") : reference.cwd?.split(/[\\/]/).pop() ?? "";
   const updated = reference.modified
     ? formatShortRelativeTime(reference.modified, locale, new Date())
     : "";

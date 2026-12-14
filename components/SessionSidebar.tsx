@@ -3916,7 +3916,7 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
               context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
               mobile={isMobile}
               label={t("sidebar.projectAndWorktree")}
-              placeholder={isManagedWorkspace(explorerCwd) ? t("sidebar.noProject") : initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
+              placeholder={isManagedWorkspace(explorerCwd) ? t("sidebar.temporary") : initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
               homeDir={homeDir}
               projectActivity={projectActivity}
               worktreeHint={inactiveWorktreeSelector}
