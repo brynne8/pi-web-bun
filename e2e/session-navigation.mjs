@@ -42,7 +42,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
 
   const panel = (target) => target.locator("#session-sidebar-panel-sessions");
   const row = (target, id, where = "recent") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
-  const link = (target, id, where = "recent") => row(target, id, where).locator("a.session-tree-main");
+  const control = (target, id, where = "recent") => row(target, id, where).locator("button.session-tree-main");
   const content = {
     [a.id]: (target) => target.locator(`[data-entry-id="${a.entry}"]:not([data-message-role])`).filter({ hasText: a.text }),
     [b.id]: (target) => target.locator(`[data-entry-id="${b.entry}"]:not([data-message-role])`).filter({ hasText: b.text }),
@@ -53,7 +53,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   const expectShows = async (target, id, { archived = false } = {}) => {
     await target.waitForFunction((expected) => new URLSearchParams(location.search).get("session") === expected, id);
     if (!archived) {
-      await panel(target).locator(`[data-row-key$=":${id}"] a.session-tree-main[aria-current="true"]`).waitFor();
+      await panel(target).locator(`[data-row-key$=":${id}"] button.session-tree-main[aria-current="true"]`).waitFor();
       assert.equal(await panel(target).locator('.session-tree-main[aria-current="true"]').count(), 1, "one selected row");
     }
     await content[id](target).waitFor({ state: "visible" });
@@ -86,18 +86,18 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await page.goto(`${base}/?session=${a.id}`, { waitUntil: "domcontentloaded" });
     await expectShows(page, a.id);
     for (const id of [a.id, b.id]) {
-      assert.equal(await link(page, id).getAttribute("href"), `?session=${id}`);
-      assert.equal(await link(page, id).getAttribute("target"), null);
+      assert.equal(await control(page, id).getAttribute("href"), null);
+      assert.equal(await control(page, id).getAttribute("target"), null);
     }
 
     // A plain click selects in this tab, in place: no new tab, no page load.
     await markDocument(page);
-    await link(page, b.id).click();
+    await control(page, b.id).click();
     await expectShows(page, b.id);
     assert.ok(await documentKept(page), "a plain click must not reload the page");
     assert.equal(context.pages().length, 1);
-    // Enter on the focused link does the same.
-    await link(page, a.id).focus();
+    // Enter on the focused button does the same.
+    await control(page, a.id).focus();
     await page.keyboard.press("Enter");
     await expectShows(page, a.id);
     assert.ok(await documentKept(page), "Enter must not reload the page");
@@ -108,7 +108,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     // the browser: the WebKit test shell has no tab UI for that gesture.)
     // ControlOrMeta: on macOS Ctrl-click is a secondary click (the row menu), Cmd opens tabs.
     for (const [label, open] of [
-      ["Ctrl/Cmd+click", () => link(page, b.id).click({ modifiers: ["ControlOrMeta"] })],
+      ["Ctrl/Cmd+click", () => control(page, b.id).click({ modifiers: ["ControlOrMeta"] })],
     ]) {
       const tab = await newTab(open);
       assert.equal(new URL(tab.url()).searchParams.get("session"), b.id, label);
@@ -189,38 +189,38 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await tab.close();
     console.log("PASS: two tabs keep their own sessions through reloads; tab memory and ?session= are not crossed");
 
-    // Pinned and archived rows link the same way; pin, archive and restore never navigate.
+    // Pinned and archived rows behave the same way; pin, archive and restore never navigate.
     // (The reload above replaced the document: mark the new one.)
     await markDocument(page);
     await row(page, b.id).click({ button: "right" });
     await menu.getByRole("menuitem", { name: /^Pin/ }).click();
-    await link(page, b.id, "pinned").waitFor();
-    assert.equal(await link(page, b.id, "pinned").getAttribute("href"), `?session=${b.id}`);
+    await control(page, b.id, "pinned").waitFor();
+    assert.equal(await control(page, b.id, "pinned").getAttribute("href"), null);
     await expectShows(page, a.id);
-    tab = await newTab(() => link(page, b.id, "pinned").click({ modifiers: ["ControlOrMeta"] }));
+    tab = await newTab(() => control(page, b.id, "pinned").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id);
     await tab.close();
     await row(page, b.id, "pinned").click({ button: "right" });
     await menu.getByRole("menuitem", { name: /^Unpin/ }).click();
-    await link(page, b.id).waitFor();
+    await control(page, b.id).waitFor();
 
     await row(page, b.id).hover();
     await row(page, b.id).getByRole("button", { name: "Archive", exact: true }).click();
     await row(page, b.id).waitFor({ state: "detached" });
     await expectShows(page, a.id);
     await panel(page).locator('[data-row-key="footer-archived"] button').click();
-    await link(page, b.id, "archive").waitFor();
-    assert.equal(await link(page, b.id, "archive").getAttribute("href"), `?session=${b.id}`);
-    tab = await newTab(() => link(page, b.id, "archive").click({ modifiers: ["ControlOrMeta"] }));
+    await control(page, b.id, "archive").waitFor();
+    assert.equal(await control(page, b.id, "archive").getAttribute("href"), null);
+    tab = await newTab(() => control(page, b.id, "archive").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id, { archived: true });
     await tab.close();
     await row(page, b.id, "archive").hover();
     await row(page, b.id, "archive").getByRole("button", { name: "Restore", exact: true }).click();
     await page.locator(".sidebar-archive-back").click();
-    await link(page, b.id).waitFor();
+    await control(page, b.id).waitFor();
     await expectShows(page, a.id);
     assert.ok(await documentKept(page), "pin, archive and restore must not reload the page");
-    console.log("PASS: pinned and archived rows link and open in new tabs; pin, archive and restore do not navigate");
+    console.log("PASS: pinned and archived rows behave and open in new tabs; pin, archive and restore do not navigate");
 
     assert.deepEqual(forbidden, [], "opening sessions in tabs must not create, copy or prompt any");
     assert.deepEqual(await sessionIds(), initialIds, "no session was created");
@@ -250,7 +250,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     }
     console.log("PASS: a link to a missing session selects and shows no other session (fresh profile)");
 
-    // Keyboard Fork: the copy's row takes focus on its link (the row's first
+    // Keyboard Fork: the copy's row takes focus on its button (the row's first
     // control), not on its archive button. The copy is deleted afterwards.
     // The menu from ⋯, as above: Shift+F10 opens no context menu in Chrome on
     // macOS. F is still the key that forks.
@@ -261,9 +261,9 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await page.keyboard.press("f");
     const copyId = (await (await forked).json()).session.id;
     try {
-      await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] a.session-tree-main`) === true, `session:recent:${copyId}`);
-      assert.equal(await link(page, copyId).getAttribute("href"), `?session=${copyId}`);
-      console.log("PASS: after a keyboard Fork, focus lands on the copy row's link");
+      await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] button.session-tree-main`) === true, `session:recent:${copyId}`);
+      assert.equal(await control(page, copyId).getAttribute("href"), null);
+      console.log("PASS: after a keyboard Fork, focus lands on the copy row's button");
     } finally {
       // Closing the tab, not navigating it somewhere first: the copy's page holds
       // its stream open, and a page that is gone asks the server for nothing, so

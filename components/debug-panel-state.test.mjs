@@ -553,7 +553,7 @@ function grouped(catalog, ids, currentId) {
   }));
 }
 
-test("sessions are grouped like the sidebar: the chat's project and family first, a family's subagents counted", () => {
+test("sessions are grouped like the sidebar: selection marks a row without promoting it, a family's subagents counted", () => {
   const catalog = [
     info("a", { modified: "2026-10-05T00:00:00Z" }),
     info("a1", { ...sub("a"), modified: "2026-10-05T01:00:00Z" }),
@@ -569,33 +569,49 @@ test("sessions are grouped like the sidebar: the chat's project and family first
   // A subagent gets no row of its own: it is listed once, in the rail's Agents section. The
   // family's root says how many it holds, placeholder or not.
   assert.deepEqual(grouped(catalog, ids, "b"), [
-    { name: "p1", rows: ["b *", "a +3"] },
+    { name: "p1", rows: ["a +3", "b *"] },
     { name: "p2", rows: ["c"] },
     { name: "p3", rows: ["d (placeholder) +1"] },
     { name: "p4", rows: ["e"] },
     { name: null, rows: ["x-unlisted"] },
   ]);
-  // The chat is a subagent: its family leads, and the root carries the count of the subagents the
+  // The chat is a subagent: its family stays in place, and the root carries the count of the subagents the
   // server holds something for — here only the chat itself.
   assert.deepEqual(grouped(catalog, ["c", "a1", "b"], "a1"), [
     { name: "p1", rows: ["a (placeholder) +1", "b"] },
     { name: "p2", rows: ["c"] },
   ]);
-  // The chat unlisted (a fresh composer's session): that group first.
+  // The chat unlisted (a fresh composer's session): that group stays last.
   assert.deepEqual(grouped(catalog, ["c", "x-other", "x-new"], "x-new"), [
-    { name: null, rows: ["x-new *", "x-other"] },
     { name: "p2", rows: ["c"] },
+    { name: null, rows: ["x-new *", "x-other"] },
   ]);
   // Unlisted rows by short id, then the full id, whatever order the server's registry gives.
   for (const ids of [["x-zz", "x-aa"], ["x-aa", "x-zz"]]) {
     assert.deepEqual(grouped(catalog, ["c", ...ids], "b"), [{ name: "p2", rows: ["c"] }, { name: null, rows: ["x-aa", "x-zz"] }], ids.join(", "));
   }
   for (const ids of [["0123456789-b", "0123456789-a", "x-new"], ["x-new", "0123456789-a", "0123456789-b"]]) {
-    assert.deepEqual(grouped(catalog, ids, "x-new"), [{ name: null, rows: ["x-new *", "0123456789-a", "0123456789-b"] }], "the current one first; one short id, the full one decides");
+    assert.deepEqual(grouped(catalog, ids, "x-new"), [{ name: null, rows: ["0123456789-a", "0123456789-b", "x-new *"] }], "selection stays last; one short id, the full one decides");
   }
   // Nothing held for the chat's family: no row for it.
   assert.deepEqual(grouped(catalog, ["c"], "b"), [{ name: "p2", rows: ["c"] }]);
   assert.deepEqual(grouped(catalog, [], "b"), []);
+});
+
+test("resident slots survive switches, output and reconnection; arrivals append within a project", () => {
+  const catalog = new Map([info("a"), info("b"), info("c"), info("d", { projectKey: "/work/p2" })].map(item => [item.id, item]));
+  let slots = [];
+  const order = (ids, current) => {
+    const grouped = state.groupDebugSessions(ids.map(id => summary(id)), catalog, current);
+    const result = state.stableResidentGroups(grouped, slots);
+    slots = result.order;
+    return result.groups.flatMap(group => group.rows.map(row => row.id));
+  };
+  assert.deepEqual(order(["c", "b", "d"], "b"), ["b", "c", "d"]);
+  catalog.get("c").modified = "2030-10-01T00:00:00Z";
+  assert.deepEqual(order(["d", "b", "c"], "d"), ["b", "c", "d"]);
+  assert.deepEqual(order(["d", "a", "b", "c"], "a"), ["b", "c", "a", "d"]);
+  assert.deepEqual(order(["d", "a", "c"], "c"), ["c", "a", "d"]);
 });
 
 test("parents that point at each other end the walk, and each session keeps one row", () => {

@@ -923,24 +923,7 @@ export interface DebugSessionGroup {
 const MAX_FAMILY_DEPTH = 32;
 const UNLISTED_GROUP_KEY = "\u0000unlisted";
 
-/** Last activity; an unparsable time sorts as the oldest. */
-function modifiedAt(info: SessionInfo): number {
-  const at = Date.parse(info.modified);
-  return Number.isFinite(at) ? at : Number.NEGATIVE_INFINITY;
-}
-
-/** Newest first, without subtracting infinities (NaN). */
-function newestFirst(a: number, b: number): number {
-  return a === b ? 0 : b > a ? 1 : -1;
-}
-
-/**
- * The sessions the server holds something for, grouped like the sidebar: by project, each family
- * under its root (subagents one level in, newest first), the chat's family and its project first,
- * then by the roots' last activity. Sessions the list does not have go last, by short id, unless
- * the chat's own session is one of them. The chat's session gets a row only when the server holds
- * something for it or its family.
- */
+/** Group resident families without using mutable activity times, selection or registry order. */
 export function groupDebugSessions(
   summaries: readonly DebugSessionSummary[],
   byId: ReadonlyMap<string, SessionInfo>,
@@ -986,13 +969,10 @@ export function groupDebugSessions(
     else family.subagents.push({ info, summary });
   }
 
-  const currentInfo = currentId === null ? undefined : byId.get(currentId);
-  const currentRootId = currentInfo ? rootOf(currentInfo).id : null;
-  const byNewest = (a: Family, b: Family) => newestFirst(modifiedAt(a.root), modifiedAt(b.root));
-  const currentFirst = (a: Family, b: Family) => Number(b.root.id === currentRootId) - Number(a.root.id === currentRootId);
-
+  const orderedFamilies = [...families.values()].sort((a, b) =>
+    a.root.created.localeCompare(b.root.created) || a.root.id.localeCompare(b.root.id));
   const projects = new Map<string, { key: string; name: string; families: Family[] }>();
-  for (const family of families.values()) {
+  for (const family of orderedFamilies) {
     const key = isManagedWorkspace(family.root.cwd) ? UNASSIGNED : workspaceKeyOf(family.root);
     let project = projects.get(key);
     if (!project) {
@@ -1001,13 +981,9 @@ export function groupDebugSessions(
     }
     project.families.push(family);
   }
-  const newestIn = (project: { families: Family[] }) => Math.max(...project.families.map((family) => modifiedAt(family.root)));
-  const holdsCurrent = (project: { families: Family[] }) => project.families.some((family) => family.root.id === currentRootId);
-  const ordered = [...projects.values()].sort((a, b) => Number(holdsCurrent(b)) - Number(holdsCurrent(a)) || newestFirst(newestIn(a), newestIn(b)));
-
-  const groups: DebugSessionGroup[] = ordered.map((project) => {
+  const groups: DebugSessionGroup[] = [...projects.values()].map((project) => {
     const rows: DebugSessionRow[] = [];
-    for (const family of [...project.families].sort(byNewest).sort(currentFirst)) {
+    for (const family of project.families) {
       rows.push({
         id: family.root.id,
         info: family.root,
@@ -1021,13 +997,11 @@ export function groupDebugSessions(
   });
 
   if (unlisted.length > 0) {
-    const currentUnlisted = currentId !== null && !currentInfo && unlisted.some((summary) => summary.sessionId === currentId);
     // By short id, then the full id: never the server's registry order, which moves a session to
     // the end each time its stream reconnects.
     const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     const rows = [...unlisted]
-      .sort((a, b) => Number(b.sessionId === currentId) - Number(a.sessionId === currentId)
-        || compareIds(shortDebugId(a.sessionId), shortDebugId(b.sessionId))
+      .sort((a, b) => compareIds(shortDebugId(a.sessionId), shortDebugId(b.sessionId))
         || compareIds(a.sessionId, b.sessionId))
       .map((summary): DebugSessionRow => ({
         id: summary.sessionId,
@@ -1038,10 +1012,23 @@ export function groupDebugSessions(
         subagents: 0,
       }));
     const group = { key: UNLISTED_GROUP_KEY, name: null, rows };
-    if (currentUnlisted) groups.unshift(group);
-    else groups.push(group);
+    groups.push(group);
   }
   return groups;
+}
+
+/** Keep surviving project and family slots, appending new members within their group. */
+export function stableResidentGroups(groups: DebugSessionGroup[], previous: readonly string[]) {
+  const slots = new Map(previous.map((id, index) => [id, index]));
+  const rank = (key: string) => slots.get(key) ?? previous.length;
+  const ordered = groups.map((group) => ({
+    ...group,
+    rows: [...group.rows].sort((a, b) => rank(a.id) - rank(b.id)),
+  })).sort((a, b) => Number(a.key === UNLISTED_GROUP_KEY) - Number(b.key === UNLISTED_GROUP_KEY)
+    || rank("project:" + a.key) - rank("project:" + b.key));
+  const keys = ordered.flatMap((group) => ["project:" + group.key, ...group.rows.map((row) => row.id)]);
+  const unchanged = keys.length === previous.length && keys.every((key, i) => previous[i] === key);
+  return { groups: ordered, order: unchanged ? previous : keys };
 }
 
 /** A session row's tooltip: "a1b2c3d4 · alive · running · 2 event streams · idle check in 8m · started 2×". */

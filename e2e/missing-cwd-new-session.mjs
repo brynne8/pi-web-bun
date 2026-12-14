@@ -94,8 +94,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await chooser.getByRole("button", { name: "Select directory…", exact: true }).click();
       await picker.waitFor();
     };
-    const selectedHref = () => page.evaluate(() =>
-      document.querySelector("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']")?.getAttribute("href") ?? null);
+    const selectedId = () => page.evaluate(() =>
+      document.querySelector("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']")?.getAttribute("data-session-id") ?? null);
     const showSessions = async () => {
       const show = page.getByRole("button", { name: "Show sidebar", exact: true });
       if (await show.isVisible()) await show.click();
@@ -142,7 +142,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await picker.waitFor({ state: "detached" });
       assert.equal(page.url(), url, "Cancel leaves the open session alone");
       await page.getByText(session.answer, { exact: true }).waitFor();
-      assert.equal(await selectedHref(), `?session=${session.id}`);
+      assert.equal(await selectedId(), session.id);
       if (!mobile && opener) {
         await page.waitForFunction(() => document.activeElement !== document.body);
         assert.ok(await focused(opener), "focus goes back to the control that opened the picker");
@@ -160,7 +160,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
 
       // A removed plain project folder: New asks for a folder instead.
       await open(fixture.plain);
-      assert.equal(await selectedHref(), `?session=${fixture.plain.id}`);
+      assert.equal(await selectedId(), fixture.plain.id);
       await openWorkplace();
       await browseFromWorkplace();
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });

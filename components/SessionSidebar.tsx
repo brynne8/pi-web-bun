@@ -3411,6 +3411,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     confirmDeleteRootId,
     activeMenuRowKey,
     onSelectFamily: handleSelectFamily,
+    onOpenFamilyInNewTab: openFamilyInNewTab,
     onPrefetchFamily: handlePrefetchFamily,
     onPrefetchCancel: cancelHoverPrefetch,
     onToggleGroup: handleToggleGroup,

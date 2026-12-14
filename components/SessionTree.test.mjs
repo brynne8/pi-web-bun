@@ -196,9 +196,8 @@ test("an idle session row shows its short time, branch and both actions", () => 
   const html = rowMarkup(render({ rows: [sessionRow(root)] }), "session:group:idle");
   assert.match(html, /^<div class="session-tree-row session-tree-session" style="top:0;height:28px" data-row-key="session:group:idle" draggable="true">/);
   // Nothing before the title: it gets the room; the time sits at the right.
-  // A saved session's title is a real link to it (middle-click, Ctrl/Cmd-click).
   // The branch keeps the upstream icon and type; the tooltip keeps the ⑂ glyph.
-  assert.match(html, /<a class="session-tree-main" href="\?session=idle" title="[^"]*"><span class="session-tree-title">first idle<\/span><span class="session-tree-branch"><svg width="10" height="10"[^>]*class="session-tree-branch-icon" aria-hidden="true">[\s\S]*?<\/svg>feat\/rows<\/span><span class="session-tree-meta">5m<\/span><\/a>/);
+  assert.match(html, /<button type="button" class="session-tree-main" data-session-id="idle" title="[^"]*"><span class="session-tree-title">first idle<\/span><span class="session-tree-branch"><svg width="10" height="10"[^>]*class="session-tree-branch-icon" aria-hidden="true">[\s\S]*?<\/svg>feat\/rows<\/span><span class="session-tree-meta">5m<\/span><\/button>/);
   assert.match(html, /title="first idle\n3 msgs · 5 minutes ago · ⑂ feat\/rows"/);
   assert.match(html, /class="session-tree-action session-tree-quick-action" aria-label="Archive" title="Archive"/);
   assert.match(html, /class="session-tree-action session-tree-more-action" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false"/);
@@ -262,7 +261,7 @@ test("the selected row is marked and its menu button reports an open menu", () =
   const row = sessionRow(session("sel"), { status: { selected: true } });
   const html = rowMarkup(render({ rows: [row], activeMenuRowKey: row.key }), row.key);
   assert.match(html, /class="session-tree-row session-tree-session is-selected is-menu-open"/);
-  assert.match(html, /<a class="session-tree-main" href="\?session=sel" title="[^"]*" aria-current="true">/);
+  assert.match(html, /<button type="button" class="session-tree-main" data-session-id="sel" title="[^"]*" aria-current="true">/);
   assert.match(html, /class="session-tree-action session-tree-more-action is-active"[^>]*aria-expanded="true"/);
 });
 
@@ -273,39 +272,20 @@ test("a transient row offers no actions at all", () => {
   assert.doesNotMatch(html, /aria-label="Archive"/);
   assert.match(html, /session-tree-title">first tmp</);
   // No file yet, so no link another tab could not load: still a button.
-  assert.match(html, /<button type="button" class="session-tree-main" title="[^"]*"><span class="session-tree-title">first tmp<\/span>/);
+  assert.match(html, /<button type="button" class="session-tree-main" data-session-id="tmp" title="[^"]*"><span class="session-tree-title">first tmp<\/span>/);
   assert.doesNotMatch(html, /<a |href=/);
   const selected = rowMarkup(render({ rows: [sessionRow(session("tmp"), { status: { transient: true, selected: true } })] }), "session:group:tmp");
-  assert.match(selected, /<button type="button" class="session-tree-main" title="[^"]*" aria-current="true">/);
+  assert.match(selected, /<button type="button" class="session-tree-main" data-session-id="tmp" title="[^"]*" aria-current="true">/);
 });
 
-test("every saved row's title links to its session, encoded, in every context and state", () => {
-  const cases = [
-    [sessionRow(session("a/b?c&d #%")), "?session=a%2Fb%3Fc%26d%20%23%25"],
-    [sessionRow(session("pin"), { context: "pinned" }), "?session=pin"],
-    [sessionRow(session("old"), { context: "archive" }), "?session=old"],
-    [sessionRow(session("run"), { status: { running: true } }), "?session=run"],
-    [sessionRow(session("ask"), { status: { running: true, awaiting: true } }), "?session=ask"],
-    [sessionRow(session("new"), { status: { unread: true } }), "?session=new"],
-  ];
-  for (const [row, href] of cases) {
+test("session navigation is a button without a browser hover URL in every section", () => {
+  for (const context of ["group", "pinned", "recent", "archive"]) {
+    const row = sessionRow(session("saved"), { context });
     const html = rowMarkup(render({ rows: [row] }), row.key);
-    const link = html.match(/<a [^>]*>/)?.[0] ?? "";
-    assert.equal(link.match(/href="([^"]*)"/)?.[1], href, row.key);
-    assert.match(link, /^<a class="session-tree-main" href=/, row.key);
-    // Never target: a plain click would leave this tab too.
-    assert.doesNotMatch(link, /target=|rel=/, row.key);
-    // The link holds the title, branch and meta only; the row's buttons stay outside it.
-    const inside = html.slice(html.indexOf(link), html.indexOf("</a>"));
-    assert.doesNotMatch(inside, /<button|<a [\s\S]*<a /, `${row.key}: no control nested in the link`);
-    assert.match(html, /<\/a>(<span class="session-tree-actions">|<\/div>)/, row.key);
+    assert.match(html, /<button type="button" class="session-tree-main" data-session-id="saved"/);
+    assert.doesNotMatch(html, /<a |href=/);
+    assert.match(html, /<\/button><span class="session-tree-actions">/);
   }
-  // A fork's two-span title sits inside the link the same way.
-  const fork = rowMarkup(render({ rows: [sessionRow(session("copy", { name: "Plan · 3f9a", relation: { kind: "fork", originSessionId: "src" } }))] }), "session:group:copy");
-  assert.match(fork, /<a class="session-tree-main" href="\?session=copy" title="[^"]*"><span class="session-tree-title has-fork-suffix">/);
-  // Rename and delete-confirm rows have no link.
-  assert.doesNotMatch(rowMarkup(render({ rows: [sessionRow(session("r"))], renamingRootId: "r" }), "session:group:r"), /<a /);
-  assert.doesNotMatch(rowMarkup(render({ rows: [sessionRow(session("d"))], confirmDeleteRootId: "d" }), "session:group:d"), /<a /);
 });
 
 test("pinned rows name their project and archived rows offer restore with the family's time", () => {

@@ -79,7 +79,7 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0, "the copy's folder exists");
       // Another project's session, selected in the sidebar as a pick from the list would be.
       const selected = page.locator('.session-tree-main[aria-current="true"]');
-      await page.waitForFunction((id) => document.querySelector('.session-tree-main[aria-current="true"]')?.getAttribute("href") === `?session=${id}`, forkedId);
+      await page.waitForFunction((id) => document.querySelector('.session-tree-main[aria-current="true"]')?.getAttribute("data-session-id") === id, forkedId);
       assert.equal(await selected.count(), 1);
 
       const sessions = (await api("/api/sessions")).sessions;

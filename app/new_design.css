@@ -1009,6 +1009,9 @@ html.dark .markdown-body strong {
 }
 @media (max-width: 640px) {
   .chat-heading > div:first-child { padding-inline: 0; }
+  .chat-heading > div:first-child > button, .chat-heading [data-mobile-toolbar] > button {
+    width: 44px; height: 44px !important;
+  }
   .chat-heading:has(.chat-subject) [data-mobile-toolbar] { flex: 0 0 auto !important; }
   .chat-heading [data-mobile-toolbar-actions] .chat-session-info { flex: none; width: 44px; height: 44px !important; }
   .chat-heading-actions > button, .chat-extra > button { width: 40px; height: 40px !important; }

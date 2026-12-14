@@ -486,7 +486,8 @@ test("a chat that moved on waits for its own answer; a hidden page reads nothing
   // The chat moved to s2: the answer about s1 still on screen is not s2's.
   const moved = render({ page: page({ client: client({ sessionId: "s2" }) }), selectedSessionId: "s2" });
   const list = sessionList(moved);
-  assert.ok(list.startsWith(`<div class="debug-list"><div class="debug-empty">${t("debug.poll.waiting")}</div>`));
+  const pending = list.indexOf(t("debug.poll.waiting"));
+  assert.ok(list.includes("Weekly plan") && pending > list.indexOf("Weekly plan"), "poll status does not push resident rows down");
   assert.doesNotMatch(list, /debug-detail/);
 
   // A hidden page is not judged: it shows nothing, and the poll pauses to match (components/

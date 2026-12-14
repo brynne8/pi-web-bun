@@ -42,7 +42,7 @@ When the strip itself is 380px or narrower, same-name files put their distinguis
 
 The rail's tabs are dragged into order (`TabBar`'s `onReorderTab`, `movePanelTab()` and `orderPanelTabs()` in `lib/panel-tab-order.ts`, upstream's [#1511](https://github.com/agegr/pi-web/pull/1511)): a drop lands on whichever half of the tab under the pointer it fell on, and the order is page state (`panelTabOrder` in `AppShell`), kept while the tabs are open — a closed tab leaves the list, so reopening one appends it like any new tab. This includes read snapshots and task logs. Activity is outside the order.
 
-The activity view starts at 320 px. It shows faults, results, commands and agents for the current chat first. Resident sessions below are server-wide: title, project and state are visible; holders, event streams, and the next idle check unfold in the same row. A forced shutdown deadline remains visible. Diagnostic measurements start collapsed behind the connection summary; the faults remain visible, and the existing slow poll keeps resident summaries up to date.
+The activity view starts at 320 px. It shows faults, results, commands and agents for the current chat first. Resident sessions keep their project and family slots across selection, output and reconnects. New projects append; new families append within a project. Unlisted sessions stay last. Resident sessions below are server-wide: title, project and state are visible; holders, event streams, and the next idle check unfold in the same row. A forced shutdown deadline remains visible. Diagnostic measurements start collapsed behind the connection summary; the faults remain visible, and the existing slow poll keeps resident summaries up to date.
 
 ## Notifications
 

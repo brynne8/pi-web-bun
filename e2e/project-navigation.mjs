@@ -154,7 +154,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           await tab.close();
           await page.bringToFront();
           assert.equal(page.url(), sourceUrl);
-          assert.equal(await selected(page).getAttribute("href"), `?session=${fixture.id}`);
+          assert.equal(await selected(page).getAttribute("data-session-id"), fixture.id);
           assert.equal(await input.inputValue(), "Keep this source-tab draft");
           assert.equal(await page.locator(".sidebar-new-button").getAttribute("title"), sourceCwd);
           assert.equal(await group(key).locator(".session-tree-group-toggle").getAttribute("aria-expanded"), expanded);

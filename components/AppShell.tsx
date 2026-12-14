@@ -2704,7 +2704,7 @@ export function AppShell() {
               style={{
                 position: "relative",
                 display: "flex",
-                alignItems: "stretch",
+                alignItems: "center",
                 flex: 1,
                 minWidth: 0,
                 height: "100%",

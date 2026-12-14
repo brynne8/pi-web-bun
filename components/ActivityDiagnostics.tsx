@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, useMemo, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugSessionDetail, DebugSessionSummary, DebugSnapshotResponse } from "@/lib/debug-types";
 import type { SessionInfo } from "@/lib/types";
 import { UNASSIGNED } from "@/lib/project-groups";
@@ -35,6 +35,7 @@ import {
   formatSecondsCountdown,
   freshnessTone,
   groupDebugSessions,
+  stableResidentGroups,
   holderGroupLabel,
   joinParts as join,
   mcpServerTone,
@@ -130,9 +131,8 @@ function useDiagnosticsView({ page, server, samples = EMPTY_DEBUG_SAMPLES, selec
   const myHolder = client?.pageId ?? null;
   const byId = useMemo(() => new Map(sessions.map((session) => [session.id, session])), [sessions]);
   const titleOf = useMemo(() => debugTitleOf(byId), [byId]);
-  const groups = useMemo(() => (reply ? groupDebugSessions(reply.sessions, byId, targetSessionId) : null), [reply, byId, targetSessionId]);
   const ctx: Ctx = { t, now, clock, myHolder, titleOf };
-  return { ctx, page, reply, clock, detail, groups, samples, targetSessionId };
+  return { ctx, page, reply, clock, detail, byId, samples, targetSessionId };
 }
 
 /**
@@ -141,7 +141,12 @@ function useDiagnosticsView({ page, server, samples = EMPTY_DEBUG_SAMPLES, selec
  * keeps its running things rather than behind its fold.
  */
 export function DiagnosticsSessions(props: Props) {
-  const { ctx, page, reply, detail, groups, targetSessionId } = useDiagnosticsView(props);
+  const { ctx, page, reply, detail, byId, targetSessionId } = useDiagnosticsView(props);
+  const [slots, setSlots] = useState<readonly string[]>([]);
+  const { groups, order } = useMemo(() => reply
+    ? stableResidentGroups(groupDebugSessions(reply.sessions, byId, targetSessionId), slots)
+    : { groups: null, order: slots }, [reply, byId, targetSessionId, slots]);
+  useEffect(() => { setSlots(order); }, [order]);
   return (
     <div className="debug-panel debug-sessions">
       <SessionList
@@ -894,7 +899,7 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx, onO
   const { t, clock } = ctx;
   if (!reply || !clock || !groups) return <div className="debug-empty">{t("debug.poll.waiting")}</div>;
   const listed = detail !== null && groups.some((group) => group.rows.some((row) => row.current && row.id === detail.sessionId));
-  // Above the groups: no chat, an answer still about another one, or a chat the server holds
+  // After the groups: no chat, an answer still about another one, or a chat the server holds
   // nothing for, which has no row to sit under.
   let lead: ReactNode = null;
   if (!targetSessionId) lead = <div className="debug-empty">{t("debug.server.noSession")}</div>;
@@ -902,7 +907,6 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx, onO
   else if (!listed) lead = <UnlistedCurrent detail={detail} clock={clock} ctx={ctx} />;
   return (
     <div className="debug-list">
-      {lead}
       {groups.length === 0 && !(detail && !listed) && <div className="debug-empty">{t("debug.none")}</div>}
 
       {groups.map((group) => (
@@ -928,6 +932,7 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx, onO
           })}
         </div>
       ))}
+      {lead}
     </div>
   );
 }

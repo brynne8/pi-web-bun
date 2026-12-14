@@ -33,7 +33,6 @@ import {
   type SidebarRow,
 } from "@/lib/session-tree";
 import type { SessionInfo } from "@/lib/types";
-import { isPlainActivation, sessionDeepLink } from "@/lib/session-links";
 import { SESSION_DRAG_MIME, sessionDragData } from "@/lib/session-drag";
 import { formatRecentTime, formatRelativeTime, formatShortRelativeTime } from "@/lib/i18n/format";
 import { skillExpansionToCommand } from "@/lib/slash-display";
@@ -116,6 +115,7 @@ export interface SessionTreeProps {
   /** Row whose menu is open: kept mounted, its ⋯ shown pressed. A group row's key works too. */
   activeMenuRowKey: string | null;
   onSelectFamily(family: SessionFamily): void;
+  onOpenFamilyInNewTab(family: SessionFamily): void;
   /** The pointer rests on (`immediate` false) or presses a row: read its session ahead. */
   onPrefetchFamily(family: SessionFamily, immediate: boolean): void;
   onPrefetchCancel(): void;
@@ -398,10 +398,9 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     const root = scrollRef.current;
     const rowElement = (key: string) => root?.querySelector(`[data-row-key="${CSS.escape(key)}"]`) ?? null;
     const row = rowElement(target.rowKey);
-    // A saved session row's first control is its link, the others' a button.
     const button = row?.querySelector<HTMLElement>("[data-more-action=\"more\"]")
-      ?? row?.querySelector<HTMLElement>("a[href], button")
-      ?? rowElement(target.fallbackKey)?.querySelector<HTMLElement>("a[href], button");
+      ?? row?.querySelector<HTMLElement>("button")
+      ?? rowElement(target.fallbackKey)?.querySelector<HTMLElement>("button");
     if (button) {
       button.focus({ preventScroll: true });
       pendingFocusRef.current = null;
@@ -721,7 +720,13 @@ const SessionRowView = memo(function SessionRowView({
       data-row-key={row.key}
       draggable={!status.transient}
       onDragStart={(event) => startSessionDrag(event, root)}
-      onClick={() => handlers.current.onSelectFamily(family)}
+      onClick={(event) => {
+        if (!status.transient && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+          handlers.current.onOpenFamilyInNewTab(family);
+        } else {
+          handlers.current.onSelectFamily(family);
+        }
+      }}
       onContextMenu={(event) => handlers.current.onRowContextMenu(row, event)}
       // Read ahead for a mouse or pen only: a finger lands on a row at the
       // start of every scroll, and its tap still reads before switching.
@@ -729,32 +734,21 @@ const SessionRowView = memo(function SessionRowView({
       onPointerLeave={status.transient ? undefined : () => handlers.current.onPrefetchCancel()}
       onPointerDown={status.transient ? undefined : (event) => { if (event.pointerType !== "touch") handlers.current.onPrefetchFamily(family, true); }}
     >
-      {status.transient ? (
-        // No file yet: a link would open a session no other tab can load.
-        <button type="button" className="session-tree-main" title={tooltip} aria-current={status.selected ? "true" : undefined}>
-          {mainContent}
-        </button>
-      ) : (
-        // A real link, so middle-click, Ctrl/Cmd-click and the browser's own
-        // gestures open the session in another tab. A plain click (or Enter)
-        // stays here and selects it as before; never `target`, which would
-        // send plain clicks away too.
-        <a
-          className="session-tree-main"
-          href={sessionDeepLink(root.id)}
-          title={tooltip}
-          aria-current={status.selected ? "true" : undefined}
-          onClick={(event) => {
-            // The row's handler must not select it again, nor on a modified click.
-            event.stopPropagation();
-            if (!isPlainActivation(event)) return;
+      <button
+        type="button"
+        className="session-tree-main"
+        data-session-id={root.id}
+        title={tooltip}
+        aria-current={status.selected ? "true" : undefined}
+        onAuxClick={(event) => {
+          if (!status.transient && event.button === 1) {
             event.preventDefault();
-            handlers.current.onSelectFamily(family);
-          }}
-        >
-          {mainContent}
-        </a>
-      )}
+            handlers.current.onOpenFamilyInNewTab(family);
+          }
+        }}
+      >
+        {mainContent}
+      </button>
       {!status.transient && (
         <span className="session-tree-actions">
           {quickAction && (context === "archive" ? (
