@@ -29,6 +29,8 @@ const SLOW_POLL_MS = 5000;
 
 interface Props {
   tasks: BgTaskSummary[];
+  taskStatus: "loading" | "ready" | "error";
+  notificationStatus: "loading" | "ready" | "error";
   /** Session titles by id, for a card's tooltip. */
   sessionTitles: ReadonlyMap<string, string>;
   /** Opens a task's log as its own right-rail tab. */
@@ -71,6 +73,8 @@ function KindGlyph({ kind, size = 12 }: { kind: "terminal" | "ok" | "error" | "s
  */
 export function ActivityPanel({
   tasks,
+  taskStatus,
+  notificationStatus,
   sessionTitles,
   onOpenTask,
   onRefresh,
@@ -170,19 +174,27 @@ export function ActivityPanel({
         )}
 
         {selectedSessionId !== null && (
-          <ActivityNotifications notifications={notifications} now={now} onOpenNotification={onOpenNotification} />
+          <>
+            {(taskStatus !== "ready" || notificationStatus !== "ready") && (
+              <div className="bg-tasks-empty" role="status">
+                {t(taskStatus === "error" || notificationStatus === "error" ? "activity.loadFailed" : "i18n.loading")}
+              </div>
+            )}
+            <ActivityNotifications
+              notifications={notifications} now={now} onOpenNotification={onOpenNotification}
+              showIdle={taskStatus === "ready" && notificationStatus === "ready" && tasks.length === 0}
+            />
+          </>
         )}
 
-        <section className="activity-section">
-          <div className="activity-section-head">
-            <span className="activity-section-title">{t("bgTasks.title")}</span>
-            <span className={`activity-section-count${runningCount > 0 ? " is-running" : ""}`}>
-              {t("bgTasks.runningCount", { count: runningCount })}
-            </span>
-          </div>
-          {tasks.length === 0 ? (
-            <div className="bg-tasks-empty">{t("bgTasks.empty")}</div>
-          ) : (
+        {tasks.length > 0 && (
+          <section className="activity-section">
+            <div className="activity-section-head">
+              <span className="activity-section-title">{t("bgTasks.title")}</span>
+              <span className={`activity-section-count${runningCount > 0 ? " is-running" : ""}`}>
+                {t("bgTasks.runningCount", { count: runningCount })}
+              </span>
+            </div>
             <div className="bg-task-grid">
               {tasks.map((task) => {
                 const state = bgTaskState(task);
@@ -259,8 +271,8 @@ export function ActivityPanel({
                 );
               })}
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
         {error && <div className="bg-task-error" role="status">{error}</div>}
 
@@ -500,12 +512,10 @@ const ACTIVITY_PANEL_CSS = `
   .bg-task-grid { display: flex; flex-direction: column; gap: 2px; }
   .bg-tasks-empty {
     display: flex;
-    min-height: 32px;
+    padding: 4px 12px 8px;
     align-items: center;
-    justify-content: center;
-    color: var(--text-dim);
-    font-size: 11px;
-    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
   }
   .bg-task-card {
     display: flex;

@@ -447,6 +447,8 @@ export const koLocale: LocalePlugin = {
     "sidebar.browseOrCreate": "폴더 찾아보기 또는 만들기…",
     "files.rootLabel": "루트 폴더",
     "chat.configureModel": "모델 설정",
+    "activity.idle": "현재 대화에 백그라운드 명령이나 결과 알림이 없습니다.",
+    "activity.loadFailed": "백그라운드 활동을 업데이트하지 못했습니다.",
     "sidebar.chooseNewProject": "프로젝트 선택 또는 만들기",
     "sidebar.chooseWorkplace": "어디에서 작업할까요?",
     "sidebar.recentAttention": "응답 필요",

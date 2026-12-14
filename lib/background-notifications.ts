@@ -43,6 +43,12 @@ export interface RailNotificationEvent {
   report: RailEventReport;
 }
 
+export interface RailNotificationSnapshot {
+  sessionId: string;
+  status: "loading" | "ready" | "error";
+  notifications: RailNotification[];
+}
+
 /** One finished background result, as a row. */
 export interface RailNotification {
   kind: "bash" | "subagent";

@@ -43,7 +43,7 @@ import { useI18n } from "@/hooks/useI18n";
 import type { Locale } from "@/lib/i18n/types";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices, type NoticeItem } from "@/hooks/useAgentSession";
-import { fetchedNotifications, mergeRailNotifications, settledNotificationsFromMessages, type RailNotification } from "@/lib/background-notifications";
+import { fetchedNotifications, mergeRailNotifications, settledNotificationsFromMessages, type RailNotificationSnapshot } from "@/lib/background-notifications";
 import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
 import type { StreamingStore } from "@/lib/streaming-message";
 import { streamRateKey } from "@/lib/stream-token-rate";
@@ -109,7 +109,7 @@ interface Props {
    */
   onToolbarFeed?: (feed: ChatToolbarFeed | null) => void;
   /** The background results this transcript holds, for the rail's Notifications section. */
-  onNotificationsChange?: (notifications: RailNotification[]) => void;
+  onNotificationsChange?: (snapshot: RailNotificationSnapshot | null) => void;
   /**
    * The main chat's long-lived custom UIs (a game a command opened), for the right panel's tabs;
    * null once this chat unmounts. A panel chat keeps its own in the floating extension panel.
@@ -1012,10 +1012,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     .join("|");
   const notificationsRef = useRef(notifications);
   notificationsRef.current = notifications;
+  const notificationStatus = error ? "error" : loading ? "loading" : "ready";
   useEffect(() => {
-    onNotificationsChange?.(notificationsRef.current);
-  }, [notificationsKey, onNotificationsChange]);
-  useEffect(() => () => { onNotificationsChange?.([]); }, [onNotificationsChange]);
+    onNotificationsChange?.(session?.id ? {
+      sessionId: session.id, status: notificationStatus, notifications: notificationsRef.current,
+    } : null);
+  }, [session?.id, notificationStatus, notificationsKey, onNotificationsChange]);
+  useEffect(() => () => { onNotificationsChange?.(null); }, [onNotificationsChange]);
 
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`

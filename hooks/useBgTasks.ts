@@ -12,6 +12,7 @@ const POLL_MS = 2500;
  */
 export function useBgTasks() {
   const [tasks, setTasks] = useState<BgTaskSummary[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [runningCount, setRunningCount] = useState(0);
   const hidden = usePageHiddenFor(30_000);
   const inFlight = useRef(false);
@@ -21,12 +22,14 @@ export function useBgTasks() {
     inFlight.current = true;
     try {
       const response = await fetch("/api/bg-tasks", { cache: "no-store" });
-      if (!response.ok) return;
+      if (!response.ok) return setStatus("error");
       const body = await response.json() as BgTaskListResponse;
-      setTasks(Array.isArray(body.tasks) ? body.tasks : []);
+      if (!Array.isArray(body.tasks)) return setStatus("error");
+      setTasks(body.tasks);
+      setStatus("ready");
       setRunningCount(typeof body.runningCount === "number" ? body.runningCount : 0);
     } catch {
-      // The next poll retries; a failed list read is not a page failure.
+      setStatus("error");
     } finally {
       inFlight.current = false;
     }
@@ -39,5 +42,5 @@ export function useBgTasks() {
     return () => clearInterval(timer);
   }, [hidden, refresh]);
 
-  return { tasks, runningCount, refresh };
+  return { tasks, status, runningCount, refresh };
 }

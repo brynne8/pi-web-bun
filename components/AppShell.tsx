@@ -115,7 +115,7 @@ import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
-import type { RailNotification } from "@/lib/background-notifications";
+import type { RailNotificationSnapshot } from "@/lib/background-notifications";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
@@ -335,7 +335,7 @@ export function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
-  const { tasks: allBgTasks, refresh: refreshBgTasks } = useBgTasks();
+  const { tasks: allBgTasks, status: taskStatus, refresh: refreshBgTasks } = useBgTasks();
   // The activity view is this page's: only the session on screen shows its background commands.
   const bgTasks = useMemo(
     () => filterBgTasksBySession(allBgTasks, selectedSession?.id),
@@ -478,10 +478,8 @@ export function AppShell() {
   activeSessionIdRef.current = selectedSession?.id ?? null;
   // The rail's Notifications section: what this chat's transcript already holds, pushed up by
   // ChatWindow. The ones still on their way come with the read-out's own poll.
-  const [notifications, setNotifications] = useState<RailNotification[]>([]);
-  const handleNotificationsChange = useCallback((next: RailNotification[]) => {
-    setNotifications(next);
-  }, []);
+  const [snapshot, setNotificationSnapshot] = useState<RailNotificationSnapshot | null>(null);
+  const results = snapshot?.sessionId === selectedSession?.id ? snapshot : null;
   const handleOpenNotification = useCallback((entryId: string) => {
     const sessionId = activeSessionIdRef.current;
     if (sessionId) setSearchTarget({ sessionId, entryId });
@@ -3137,7 +3135,7 @@ export function AppShell() {
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onToolbarFeed={handleToolbarFeed}
-              onNotificationsChange={handleNotificationsChange}
+              onNotificationsChange={setNotificationSnapshot}
               onLongLivedUiFeed={setLongLivedUiFeed}
               onSessionStatsPanelOpen={openSessionStatsPanel}
               onOpenSettings={openSettingsSection}
@@ -3366,7 +3364,9 @@ export function AppShell() {
                 readerRef={debugSnapshotReaderRef}
                 selectedSessionId={selectedSession?.id ?? null}
                 sessions={sessionsWithSelection}
-                notifications={notifications}
+                notifications={results?.notifications ?? []}
+                taskStatus={taskStatus}
+                notificationStatus={results?.status ?? "loading"}
                 onOpenNotification={handleOpenNotification}
                 agents={activeSessionFamily && activeSessionFamily.subagents.length > 0 && selectedSession ? {
                   rootSession: activeSessionFamily.root,

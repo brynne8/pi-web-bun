@@ -33,14 +33,14 @@ function row(overrides = {}) {
   };
 }
 
-function render(notifications, now = NOW) {
+function render(notifications, now = NOW, showIdle = true) {
   return renderToStaticMarkup(h(I18nProvider, null,
-    h(ActivityNotifications, { notifications, now, onOpenNotification: () => {} })));
+    h(ActivityNotifications, { notifications, now, showIdle, onOpenNotification: () => {} })));
 }
 
-test("an empty section says nothing has finished", () => {
-  const html = render([]);
-  assert.match(visibleText(html), /^Notifications Nothing has finished in the background yet\.$/);
+test("only a ready rail with no commands shows the joint idle message", () => {
+  assert.equal(visibleText(render([])), "No background commands or result notifications for this chat.");
+  assert.equal(visibleText(render([], NOW, false)), "");
 });
 
 test("three results show at a glance, the rest behind one fold", () => {
@@ -91,10 +91,10 @@ test("a result the model took says it was taken, though it has no card to open",
 test("a result leaves a buffer after it reached the model, delivered or taken", () => {
   const delivered = [row({ deliveredAtMs: NOW - 1_000 })];
   assert.match(visibleText(render(delivered, NOW)), /bash-3f2a9b1c/, "still there just after it landed");
-  assert.match(visibleText(render(delivered, NOW + LINGER_MS)), /Nothing has finished in the background yet\./, "gone once the buffer is up");
+  assert.match(visibleText(render(delivered, NOW + LINGER_MS)), /No background commands/, "gone once the buffer is up");
   const taken = [row({ consumed: true, consumedAtMs: NOW - 1_000, deliveredAtMs: NOW - 60_000 })];
   assert.match(visibleText(render(taken, NOW)), /taken/, "a taken row counts from the take, not the delivery");
-  assert.match(visibleText(render(taken, NOW + LINGER_MS)), /Nothing has finished in the background yet\./);
+  assert.match(visibleText(render(taken, NOW + LINGER_MS)), /No background commands/);
   // A result still on its way has no clock at all.
   const arriving = [row({ entryId: undefined, deliveredAtMs: undefined })];
   assert.match(visibleText(render(arriving, NOW + 60 * 60_000)), /arriving/);

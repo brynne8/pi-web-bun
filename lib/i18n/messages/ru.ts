@@ -455,6 +455,8 @@ export const ruLocale: LocalePlugin = {
     "sidebar.browseOrCreate": "Выбрать или создать папку…",
     "files.rootLabel": "Корневая папка",
     "chat.configureModel": "Настроить модель",
+    "activity.idle": "В этом чате нет фоновых команд или уведомлений о результатах.",
+    "activity.loadFailed": "Не удалось обновить фоновую активность.",
     "sidebar.chooseNewProject": "Выбрать или создать проект",
     "sidebar.chooseWorkplace": "Где будем работать?",
     "sidebar.recentAttention": "Ждут ответа",

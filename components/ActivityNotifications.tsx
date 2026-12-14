@@ -17,6 +17,7 @@ import type { ReportStatus } from "@/lib/settled-report";
 
 interface Props {
   notifications: readonly RailNotification[];
+  showIdle: boolean;
   /** The rail's clock, ticking once a second: a read result lingers, then leaves. */
   now: number;
   /** Scrolls the chat to the report's card. Never called for a report still on its way there. */
@@ -34,7 +35,7 @@ function KindGlyph({ kind }: { kind: RailNotification["kind"] }) {
   );
 }
 
-export function ActivityNotifications({ notifications, now, onOpenNotification }: Props) {
+export function ActivityNotifications({ notifications, showIdle, now, onOpenNotification }: Props) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
   // A result still on its way has no clock; one that has reached the model — delivered or taken —
@@ -47,30 +48,27 @@ export function ActivityNotifications({ notifications, now, onOpenNotification }
     [notifications, now],
   );
   const { shown, hidden } = useMemo(() => railNotificationWindow(live), [live]);
+  if (!live.length) return showIdle ? <div className="bg-tasks-empty">{t("activity.idle")}</div> : null;
   return (
     <section className="activity-section" aria-label={t("activity.notifications")}>
       <div className="activity-section-head">
         <span className="activity-section-title">{t("activity.notifications")}</span>
-        {live.length > 0 && <span className="activity-section-count">{live.length}</span>}
+        <span className="activity-section-count">{live.length}</span>
       </div>
-      {live.length === 0
-        ? <div className="bg-tasks-empty">{t("activity.notificationsEmpty")}</div>
-        : (
-          <div className="agent-rows">
-            {(showAll ? live : shown).map((entry) => (
-              <NotificationRow
-                key={`${entry.kind}:${entry.id}`}
-                entry={entry}
-                onOpen={() => entry.entryId && onOpenNotification(entry.entryId)}
-              />
-            ))}
-            {hidden > 0 && (
-              <button type="button" className="agent-fold" onClick={() => setShowAll((open) => !open)} aria-expanded={showAll}>
-                {showAll ? t("agentSwitcher.showLess") : t("activity.notificationsMore", { count: hidden })}
-              </button>
-            )}
-          </div>
+      <div className="agent-rows">
+        {(showAll ? live : shown).map((entry) => (
+          <NotificationRow
+            key={`${entry.kind}:${entry.id}`}
+            entry={entry}
+            onOpen={() => entry.entryId && onOpenNotification(entry.entryId)}
+          />
+        ))}
+        {hidden > 0 && (
+          <button type="button" className="agent-fold" onClick={() => setShowAll((open) => !open)} aria-expanded={showAll}>
+            {showAll ? t("agentSwitcher.showLess") : t("activity.notificationsMore", { count: hidden })}
+          </button>
         )}
+      </div>
     </section>
   );
 }
