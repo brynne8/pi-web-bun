@@ -220,6 +220,33 @@ export function mergeProjectChoices(
   return merged;
 }
 
+/** Stable ties retain the catalog's modification order for unvisited projects. */
+export function orderProjects(choices: readonly ProjectChoice[], recent: readonly string[]): ProjectChoice[] {
+  const rank = new Map(recent.map((id, i) => [id, i]));
+  return [...choices].sort((a, b) => (rank.get(a.key) ?? recent.length) - (rank.get(b.key) ?? recent.length));
+}
+
+export function searchProjects(choices: readonly ProjectChoice[], query: string): ProjectChoice[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [...choices];
+  const score = (choice: ProjectChoice) => {
+    const name = (choice.alias ?? projectNameOf(choice.root)).toLocaleLowerCase();
+    if (name === needle) return 4;
+    if (name.startsWith(needle)) return 3;
+    if (name.includes(needle)) return 2;
+    const candidate = name + " " + choice.root.toLocaleLowerCase();
+    let cursor = 0;
+    for (const char of needle) {
+      const at = candidate.indexOf(char, cursor);
+      if (at < 0) return 0;
+      cursor = at + char.length;
+    }
+    return 1;
+  };
+  return choices.map(choice => ({ choice, score: score(choice) })).filter(item => item.score)
+    .sort((a, b) => b.score - a.score).map(item => item.choice);
+}
+
 function parentFolderName(root: string): string | null {
   const trimmed = root.replace(/[\\/]+$/, "");
   const separator = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));

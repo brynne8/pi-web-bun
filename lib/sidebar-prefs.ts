@@ -13,6 +13,25 @@ import { RECENT_SECTIONS, type RecentSection, type SidebarListMode } from "./ses
  * quota errors fall back to defaults.
  */
 
+const VISITS_KEY = "pi-web:sidebar-visits";
+export interface SidebarVisits { projects: string[]; sessions: string[] }
+
+export function loadSidebarVisits(storage: StorageLike | null = getBrowserStorage()): SidebarVisits {
+  const ids = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
+  try {
+    const saved = JSON.parse(storage?.getItem(VISITS_KEY) ?? "{}");
+    return { projects: ids(saved.projects), sessions: ids(saved.sessions) };
+  } catch { return { projects: [], sessions: [] }; }
+}
+
+export function saveSidebarVisits(visits: SidebarVisits, storage: StorageLike | null = getBrowserStorage()): void {
+  try { storage?.setItem(VISITS_KEY, JSON.stringify(visits)); } catch { /* private browsing */ }
+}
+
+export function recordVisit(ids: string[], id?: string | null): string[] {
+  return !id || ids[0] === id ? ids : [id, ...ids.filter(key => key !== id)].slice(0, 200);
+}
+
 const SIDEBAR_TAB_STORAGE_KEY = "pi-web:sidebar-tab";
 const GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups-v2";
 /**

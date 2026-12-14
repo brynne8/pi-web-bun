@@ -559,6 +559,11 @@ export async function destroyRpcSessionsForCwd(cwd: string): Promise<number> {
   return sessions.length;
 }
 
+/** Same registry as diagnostics, without collecting per-wrapper details or renewing timers. */
+export function getResidentRpcSessionIds(): string[] {
+  return [...new Set(Array.from(getRegistry(), ([key, session]) => session.sessionId || key))];
+}
+
 export function getRunningRpcSessionIds(): string[] {
   const ids = new Set<string>();
   for (const [sessionId, session] of getRegistry()) {

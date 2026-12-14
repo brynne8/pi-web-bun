@@ -31,8 +31,8 @@ export type SidebarLayout = "desktop" | "mobile";
 /** One list across projects, newest first, or families grouped by project. */
 export type SidebarListMode = "projects" | "recent";
 /** The recent list's date sections, top to bottom. */
-export type RecentSection = "attention" | "today" | "yesterday" | "week" | "earlier";
-export const RECENT_SECTIONS: readonly RecentSection[] = ["attention", "today", "yesterday", "week", "earlier"];
+export type RecentSection = "work" | "today" | "yesterday" | "week" | "earlier";
+export const RECENT_SECTIONS: readonly RecentSection[] = ["work", "today", "yesterday", "week", "earlier"];
 export type SidebarRowKind =
   | "pinned-header" | "session" | "pinned-more" | "group" | "group-more" | "group-empty"
   | "recent-header" | "spacer" | "footer-open" | "footer-archived" | "archive-group";
@@ -125,6 +125,8 @@ export interface SessionTreeInput {
  */
 export interface RecentListInput {
   today: number;
+  residentIds?: ReadonlySet<string>;
+  visits?: ReadonlyMap<string, number>;
   /** Sections folded to their header. */
   collapsed: ReadonlySet<RecentSection>;
 }
@@ -472,9 +474,12 @@ function localDaysBefore(dayStart: number, days: number): number {
  * 7 days before today (yesterday apart), or earlier. An unparsable time is
  * earlier.
  */
-export function recentSectionOf(family: SessionFamily, runningIds: ReadonlySet<string>, today: number, awaitingIds?: ReadonlySet<string>): RecentSection {
-  if (awaitingIds && anyMemberIn(family, awaitingIds)) return "attention";
-  if (anyMemberIn(family, runningIds)) return "today";
+export function recentSectionOf(
+  family: SessionFamily, runningIds: ReadonlySet<string>, today: number, awaitingIds?: ReadonlySet<string>,
+  residentIds?: ReadonlySet<string>, selectedId?: string | null,
+): RecentSection {
+  if ((awaitingIds && anyMemberIn(family, awaitingIds)) || anyMemberIn(family, runningIds)
+    || (residentIds && anyMemberIn(family, residentIds)) || isMember(family, selectedId ?? null)) return "work";
   const time = timeOf(family.latestModified);
   if (time >= today) return "today";
   if (time >= localDaysBefore(today, 1)) return "yesterday";
@@ -643,22 +648,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
 }
 
-/**
- * The recent list's rows: `families` (live, not pinned, newest first), the
- * running ones on top, under one header per date section that has any (all
- * of them Today's, recentSectionOf()), a spacer
- * between two sections. A folded section keeps its header, with the counts
- * its dots show. Every family shows: the rows are virtualized, and a date
- * section has no "show more". Returns whether any section was added.
- *
- * Running families go by creation time (newest first), never by activity:
- * their new messages never move them, and two runs never trade places under
- * the pointer. The others go by activity, then creation time. A family moves
- * to the top once when its run starts, and once when it ends, to the top of
- * the idle ones: its last message is then the newest. That needs the list
- * that has that message with the running set that has the run's end, which
- * the sidebar applies in one render (its running poll).
- */
+/** Work sorts by urgency and explicit visits, never by streaming output. */
 function pushRecentRows(
   rows: SidebarRow[],
   families: readonly SessionFamily[],
@@ -666,21 +656,9 @@ function pushRecentRows(
   recent: RecentListInput,
   projectOf: (family: SessionFamily) => SidebarProject,
 ): boolean {
-  const sorted = families
-    .map((family, index) => ({
-      family,
-      index,
-      running: anyMemberIn(family, input.runningIds),
-      activity: timeOf(family.latestModified),
-      created: timeOf(family.root.created),
-    }))
-    .sort((a, b) => Number(b.running) - Number(a.running)
-      || (a.running ? 0 : compareDesc(a.activity, b.activity))
-      || compareDesc(a.created, b.created)
-      || a.index - b.index);
   const bySection = new Map<RecentSection, SessionFamily[]>();
-  for (const { family } of sorted) {
-    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds);
+  for (const family of families) {
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.residentIds, input.selectedSessionId);
     const list = bySection.get(section);
     if (list) list.push(family);
     else bySection.set(section, [family]);
@@ -691,6 +669,16 @@ function pushRecentRows(
     if (!sectionFamilies) continue;
     if (shown) rows.push({ kind: "spacer", key: `recent-spacer:${section}` });
     shown = true;
+    if (section === "work") {
+      const rank = (family: SessionFamily) => input.awaitingIds && anyMemberIn(family, input.awaitingIds)
+        ? 0 : anyMemberIn(family, input.runningIds) ? 1 : 2;
+      const visit = (family: SessionFamily) => familyIds(family).reduce((latest, id) => Math.max(latest, recent.visits?.get(id) ?? 0), 0);
+      sectionFamilies.sort((a, b) => rank(a) - rank(b) || visit(b) - visit(a)
+        || compareDesc(timeOf(a.root.created), timeOf(b.root.created)) || a.root.id.localeCompare(b.root.id));
+    } else {
+      sectionFamilies.sort((a, b) => compareDesc(timeOf(a.latestModified), timeOf(b.latestModified))
+        || compareDesc(timeOf(a.root.created), timeOf(b.root.created)));
+    }
     const collapsed = recent.collapsed.has(section);
     rows.push({ kind: "recent-header", key: `recent:${section}`, section, count: sectionFamilies.length, collapsed, ...activityCounts(sectionFamilies, input) });
     if (collapsed) continue;
@@ -1115,7 +1103,7 @@ export interface SessionRowLocation {
  * no row for it: not in the list (a fresh session not saved yet) or archived.
  */
 export function locateSessionRow(
-  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent">,
+  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent"> & { selectedSessionId?: string | null },
   sessionId: string,
 ): SessionRowLocation | null {
   const family = getSessionFamily(input.sessions, sessionId);
@@ -1126,7 +1114,7 @@ export function locateSessionRow(
   }
   const recent = input.listMode === "recent" ? input.recent : undefined;
   if (recent) {
-    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds);
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.residentIds, input.selectedSessionId);
     return { rowKey: `session:recent:${family.root.id}`, projectKey, unfoldPinned: false, unfoldGroup: false, unfoldRecent: recent.collapsed.has(section) ? section : null };
   }
   const unfoldGroup = Object.hasOwn(input.groupExpansion, projectKey) && input.groupExpansion[projectKey] === false;

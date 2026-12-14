@@ -45,6 +45,7 @@ import {
   loadNonGitCwds,
   loadPinnedCollapsed,
   loadRecentCollapsed,
+  loadSidebarVisits, recordVisit, saveSidebarVisits,
   loadShowIgnoredFiles,
   loadSidebarTab,
   rememberCwdGitStatus,
@@ -71,7 +72,7 @@ import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
-  mergeProjectChoices,
+  mergeProjectChoices, orderProjects, searchProjects,
   newSessionContextKey,
   newSessionCwdIsGone,
   newSessionCwdOf,
@@ -640,6 +641,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [showIgnoredFiles, setShowIgnoredFiles] = useState(false);
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
   const [fileManager, setFileManager] = useState<FileManagerAvailability | null>(null);
+  const [residentIds, setResidentIds] = useState<Set<string>>(() => new Set());
+  const [visits, setVisits] = useState(() => loadSidebarVisits());
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
   // Sessions whose subagents can still report back with a run there: not done yet (#1434).
@@ -888,6 +891,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   const drawerToggleRef = useRef<HTMLButtonElement>(null);
   const workplaceDialogRef = useRef<HTMLDialogElement>(null);
+  const [workplaceSnapshot, setWorkplaceSnapshot] = useState<ProjectChoice[] | null>(null);
   const [workplaceQuery, setWorkplaceQuery] = useState<string | null>(null);
   const [workplaceError, setWorkplaceError] = useState<string | null>(null);
   const [workplaceBusy, setWorkplaceBusy] = useState(false);
@@ -928,6 +932,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         sessions: SessionInfo[];
         sessionListVersion: number;
         runningSessionIds?: string[];
+        residentSessionIds?: string[];
         awaitingInputSessionIds?: string[];
         completionNotificationSuppressedSessionIds?: string[];
       };
@@ -948,6 +953,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         );
         runningObservedAtRef.current = { latest: Date.now(), before: runningObservedAtRef.current.latest };
         setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
+        setResidentIds((previous) => sameIdsOr(previous, data.residentSessionIds ?? []));
         setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
       }
       // Drop markers for deleted sessions and for hidden family members
@@ -1179,6 +1185,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         const data = await res.json() as {
           sessionListVersion: number;
           runningSessionIds?: string[];
+          residentSessionIds?: string[];
           awaitingInputSessionIds?: string[];
           completionNotificationSuppressedSessionIds?: string[];
           subagentsActiveSessionIds?: string[];
@@ -1203,6 +1210,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           if (applied || stopped || controller !== current) return;
           applied = true;
           setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
+          setResidentIds((previous) => sameIdsOr(previous, data.residentSessionIds ?? []));
           setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
           setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
         };
@@ -1376,6 +1384,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The project of the sidebar's cwd: the files tab shows it, and its group in
   // the sessions tab exists even before it has a session.
   const selectedProject = useMemo(() => projectFor(selectedCwd), [projectFor, selectedCwd]);
+  const visitKey = isManagedWorkspace(selectedCwd) ? null : selectedProject?.key;
+  useEffect(() => {
+    setVisits(previous => {
+      const projects = recordVisit(previous.projects, visitKey);
+      const sessions = recordVisit(previous.sessions, selectedSessionId);
+      return projects === previous.projects && sessions === previous.sessions ? previous : { projects, sessions };
+    });
+  }, [visitKey, selectedSessionId]);
+  useEffect(() => { saveSidebarVisits(visits); }, [visits]);
 
   // A worktree/session refresh can hydrate the stable key without changing
   // cwd, so notify when either changes. The parent treats same-cwd key changes
@@ -1477,10 +1494,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         onInitialRestoreDone?.();
         if (initialSessionLinked) showToast(t("sidebar.sessionNotFound"));
       }
-      const projects = getRecentProjects(allSessions);
+      const projects = orderProjects(getRecentProjects(allSessions), visits.projects);
       if (projects.length > 0) setSelectedCwd(projects[0].root);
     }
-  }, [allSessions, selectedCwd, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
+  }, [allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
 
   // Prefer an exact UI selection while a refetch is in flight. Once the
   // response catches up, the server-resolved path handles Windows case and
@@ -1833,8 +1850,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The recent list: the viewer's day and the folded date sections.
   const today = useLocalDayStart();
   const recentList = useMemo<RecentListInput>(
-    () => ({ today, collapsed: new Set(recentCollapsed) }),
-    [today, recentCollapsed],
+    () => ({ today, collapsed: new Set(recentCollapsed), residentIds,
+      visits: new Map(visits.sessions.map((id, index) => [id, visits.sessions.length - index])),
+    }),
+    [today, recentCollapsed, residentIds, visits.sessions],
   );
   const model = useMemo(() => buildSessionTree({
     sessions: allSessions,
@@ -1905,8 +1924,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // with the names the user gave them.
   const projectNames = uiState.projectNames;
   const projectChoiceList = useMemo(
-    () => mergeProjectChoices(model.projects, recentProjects, projectNames),
-    [model.projects, recentProjects, projectNames],
+    () => orderProjects(mergeProjectChoices(recentProjects, model.projects, projectNames), visits.projects),
+    [model.projects, recentProjects, projectNames, visits.projects],
   );
 
   // What both pickers show for this cwd: the project, its worktrees where the
@@ -1914,19 +1933,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // tree is rebuilt on every refresh and running poll; the bar above a fresh
   // composer hears of it only when something it shows changed.
   const workplaceBasename = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
-  const workplaceProject = recentProjects[0];
+  const workplaceProject = projectChoiceList[0];
   const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isManagedWorkspace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
   const workplaceProjectName = workplaceCwd ? (workplaceCwd === newSessionCwd ? (projectNames?.[selectedProject?.key ?? ""] ?? workplaceBasename(selectedProject?.root ?? workplaceCwd)) : undefined) ?? workplaceBasename(workplaceCwd) : "";
-  const workplaceMatches = workplaceQuery === null ? [] : projectChoiceList.filter((item) => {
-    const candidate = `${item.alias ?? ""} ${item.root}`.toLocaleLowerCase();
-    let cursor = 0;
-    for (const char of workplaceQuery.trim().toLocaleLowerCase()) {
-      const at = candidate.indexOf(char, cursor);
-      if (at < 0) return false;
-      cursor = at + 1;
-    }
-    return true;
-  });
+  const workplaceMatches = workplaceQuery === null ? [] : searchProjects(workplaceSnapshot ?? projectChoiceList, workplaceQuery);
   const newSessionContext = useMemo<NewSessionContext | null>(() => {
     if (!selectedCwd || !selectedProject || isManagedWorkspace(selectedCwd)) return null;
     const listed = showWorktreeSwitcher && worktreeState !== null;
@@ -2378,6 +2388,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const focus = openRevealFocusRef.current;
     openRevealFocusRef.current = null;
     const location = locateSessionRow({
+      selectedSessionId,
       sessions: allSessions,
       uiState,
       runningIds: runningSessionIds,
@@ -3571,7 +3582,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => void createScratchWorkplace()}>
           <strong>{t("sidebar.outsideProject")}</strong>
         </button>
-        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} aria-expanded={workplaceQuery !== null} aria-controls="sidebar-workplace-projects" onClick={() => setWorkplaceQuery(workplaceQuery === null ? "" : null)}>
+        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} aria-expanded={workplaceQuery !== null} aria-controls="sidebar-workplace-projects" onClick={() => { setWorkplaceSnapshot(projectChoiceList); setWorkplaceQuery(workplaceQuery === null ? "" : null); }}>
           <strong>{t("sidebar.chooseNewProject")}</strong>
         </button>
         {workplaceQuery !== null && <form id="sidebar-workplace-projects" onSubmit={(event) => { event.preventDefault(); if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root); }}>

@@ -3,6 +3,7 @@ import { getSessionListVersion } from "@/lib/session-reader";
 import {
   getAwaitingInputRpcSessionIds,
   getCompletionNotificationSuppressedRpcSessionIds,
+  getResidentRpcSessionIds,
   getRunningRpcSessionIds,
 } from "@/lib/rpc-manager";
 import { getSessionUiStateRevision } from "@/lib/session-ui-state";
@@ -21,6 +22,7 @@ export async function GET() {
   return NextResponse.json(
     {
       sessionListVersion: getSessionListVersion(),
+      residentSessionIds: getResidentRpcSessionIds(),
       runningSessionIds: getRunningRpcSessionIds(),
       awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
       completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),

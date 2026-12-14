@@ -1059,7 +1059,7 @@ const GroupRowView = memo(function GroupRowView({
 });
 
 const RECENT_SECTION_LABELS = {
-  attention: "sidebar.recentAttention",
+  work: "sidebar.currentWork",
   today: "sidebar.recentToday",
   yesterday: "sidebar.recentYesterday",
   week: "sidebar.recentWeek",

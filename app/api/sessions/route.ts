@@ -12,6 +12,7 @@ import {
   getAwaitingInputRpcSessionIds,
   getCompletionNotificationSuppressedRpcSessionIds,
   getRpcSessionInfos,
+  getResidentRpcSessionIds,
   getRunningRpcSessionIds,
   withSubagentDisplayStatus,
 } from "@/lib/rpc-manager";
@@ -48,6 +49,7 @@ export async function GET(req: Request) {
       {
         sessions,
         sessionListVersion,
+        residentSessionIds: getResidentRpcSessionIds(),
         runningSessionIds: getRunningRpcSessionIds(),
         awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
         completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
@@ -58,6 +60,7 @@ export async function GET(req: Request) {
       {
         sessions,
         sessionListVersion,
+        residentSessionIds: getResidentRpcSessionIds(),
         runningSessionIds: getRunningRpcSessionIds(),
         awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
         completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
