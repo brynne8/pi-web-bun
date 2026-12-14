@@ -386,7 +386,7 @@ const ACTIVITY_PANEL_CSS = `
   .activity-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 6px; padding: 14px; border-bottom: 1px solid var(--border); }
   .activity-current-title, .activity-scope { color: var(--text-muted); overflow-wrap: anywhere; line-height: 1.65; }
   .activity-section-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .activity-section-title { color: var(--text); font-size: 13px; font-weight: 650; }
+  .activity-section-title { color: var(--text); font-size: 12px; font-weight: 600; }
   .activity-section-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .activity-section-count.is-running { color: var(--accent); }
   .activity-disclosure {
@@ -406,7 +406,7 @@ const ACTIVITY_PANEL_CSS = `
   }
   .activity-disclosure:hover { background: var(--bg-hover); }
   .activity-connection { font-size: 12px; color: var(--text-muted); }
-  .activity-connection[data-connected="true"] { color: var(--nd-positive); }
+  .activity-connection[data-connected="true"] { color: var(--text-muted); font: 400 11.5px var(--nd-sans); }
   .activity-disclosure .activity-section-title { color: var(--text); }
   .activity-disclosure:hover .activity-section-title { color: var(--text); }
   .activity-chevron { flex-shrink: 0; align-self: center; color: var(--text-dim); transition: transform 0.12s; }

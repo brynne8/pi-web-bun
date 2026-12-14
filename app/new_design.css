@@ -355,7 +355,7 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   background: var(--bg-hover) !important;
   color: var(--text) !important;
 }
-.chat-subject { flex: 1; min-width: 0; margin-inline: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13.5px; font-weight: 550; }
+.chat-subject { flex: 1; min-width: 0; margin-inline: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 550; }
 .chat-heading-actions { display: flex; }
 .chat-heading-popover {
   position: absolute;
@@ -491,7 +491,7 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 }
 .session-tree-pinned-toggle .session-tree-pinned-label {
   color: var(--nd-text);
-  font: 680 13px/1.35 var(--nd-sans);
+  font: 580 12px/1.35 var(--nd-sans);
   letter-spacing: normal;
   text-transform: none;
 }
@@ -518,8 +518,8 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   color: var(--nd-text);
 }
 .session-tree-session.is-selected {
-  background: color-mix(in srgb, var(--accent) 11%, var(--bg));
-  box-shadow: inset 3px 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
 }
 .session-tree-session.is-selected .session-tree-title {
   color: var(--nd-text);
@@ -663,7 +663,7 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 :is([data-theme="light"], [data-theme="dark"]) .chat-user-turn { --user-border: transparent; }
 .chat-user-turn img { border-radius: 8px; }
 .chat-content .transcript-rows .markdown-body:not(.markdown-tool-result, .markdown-thinking) {
-  font-size: calc(15px + var(--chat-font-size-offset, 0px));
+  font-size: calc(14px + var(--chat-font-size-offset, 0px));
   line-height: 1.75;
 }
 .markdown-body {
@@ -680,19 +680,19 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  margin: 22px 0 9px;
+  margin: 18px 0 7px;
   font-family: var(--nd-sans);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.28;
   color: var(--nd-ink-strong);
 }
-.markdown-body h1 { font-size: 21px; }
-.markdown-body h2 { font-size: 18px; }
-.markdown-body h3 { font-size: 15.5px; }
+.markdown-body h1 { font-size: 1.23em; }
+.markdown-body h2 { font-size: 1.12em; }
+.markdown-body h3 { font-size: 1.04em; }
 .markdown-body h4,
 .markdown-body h5,
-.markdown-body h6 { font-size: 14px; }
+.markdown-body h6 { font-size: 1em; }
 html.dark .markdown-body strong {
   color: var(--nd-ink-strong);
 }
@@ -714,15 +714,12 @@ html.dark .markdown-body strong {
 }
 .markdown-body blockquote {
   margin: 0 0 14px;
-  padding: 0;
-  border: 0;
-  color: var(--nd-muted);
-  font-family: var(--nd-display);
-  font-style: italic;
-  font-size: 1.16em;
-  line-height: 1.48;
-  letter-spacing: 0.002em;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+  font: inherit;
 }
+.markdown-body blockquote p { margin-bottom: 8px; }
 .markdown-body hr {
   height: 0;
   margin: 22px 0;
@@ -858,7 +855,7 @@ html.dark .markdown-body strong {
   margin-right: 7px;
   vertical-align: 0.5px;
   border-radius: 1px;
-  background: var(--nd-positive);
+  background: var(--nd-dim);
 }
 .chat-content [data-tool-state="pending"] span[style*="font-weight: 600"]::before {
   background: var(--nd-dim);
@@ -1273,7 +1270,7 @@ html.dark .markdown-body strong {
   color: var(--nd-text);
 }
 .terminal-status-dot.is-ready {
-  background: var(--nd-positive);
+  background: var(--nd-dim);
 }
 .terminal-status-dot.is-error {
   background: var(--nd-negative);

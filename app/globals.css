@@ -3470,7 +3470,7 @@ span.token.table {
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
-.workspace-rail-head strong { flex: 1; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.workspace-rail-head strong { flex: 1; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .workspace-rail-switch, .workspace-rail-head .right-panel-header-button {
   background: transparent;
   border: none;
@@ -3572,9 +3572,11 @@ span.token.table {
   }
   textarea,
   input,
-  select {
+  select:not(.sidebar-list-mode-select) {
     font-size: 16px !important;
   }
+  .session-sidebar .sidebar-sessions-panel .sidebar-list-mode-select, .sidebar-search-input::placeholder,
+  .sidebar-file-query::placeholder, .chat-input-textarea::placeholder { font-size: 13px; }
   .chat-input-textarea {
     font-size: max(16px, var(--chat-content-font-size, 14px)) !important;
   }

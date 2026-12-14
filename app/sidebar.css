@@ -1376,13 +1376,13 @@
 }
 .sidebar-workplace::backdrop { background: rgb(0 0 0 / .42); }
 .sidebar-workplace-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-.sidebar-workplace-head h2 { font-size: 17px; font-weight: 650; }
-.sidebar-workplace-head button { min-width: 36px; min-height: 36px; font-size: 20px; }
+.sidebar-workplace-head h2 { font-size: 15px; font-weight: 650; }
+.sidebar-workplace-head button { min-width: 36px; min-height: 36px; font-size: 17px; }
 .sidebar-workplace-door { display: flex; flex-direction: column; width: 100%; gap: 3px; align-items: flex-start; padding: 12px; min-height: 44px; text-align: start; border-top: 1px solid var(--border); border-radius: 6px; }
 .sidebar-workplace-door.is-primary { background: var(--bg-selected); }
 .sidebar-workplace-door:hover, .sidebar-workplace-browse:hover { background: var(--bg-hover); }
-.sidebar-workplace-door strong { font-size: 14px; }
-.sidebar-workplace-door small { color: var(--text-muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.sidebar-workplace-door strong { font-size: 13px; font-weight: 550; }
+.sidebar-workplace-door small { color: var(--text-muted); font: 12px/1.6 var(--nd-sans); overflow-wrap: anywhere; }
 .sidebar-workplace input { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel); color: var(--text); font-size: 16px; }
 .sidebar-workplace-projects { max-height: 27dvh; overflow: auto; }
 .sidebar-workplace-projects [role="status"] { padding: 10px 12px 0; overflow-wrap: anywhere; color: var(--text-muted); font-size: 13px; }
@@ -1859,18 +1859,20 @@ html.dark:not([data-theme="contrast-dark"]) .session-sidebar.is-files-below .sid
 .workspace-project-dock .project-picker-label { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .session-sidebar.is-files-below .sidebar-files-head:has(.project-picker:empty) { display:none; }
 .session-sidebar.is-files-below .project-picker.is-row .project-picker-button:only-child { flex:1; max-width:100%; }
-.session-tree [data-row-key="recent:work"] .session-tree-pinned-label { color:var(--success); }
-.session-tree .session-tree-session.is-recent .session-tree-title { font-size:13px; font-weight:450; line-height:20px; }
-.session-tree .session-tree-session.is-recent.is-selected .session-tree-title { font-weight:650; }
+.session-tree [data-row-key="recent:work"] .session-tree-pinned-label { color:var(--accent); font-weight:620; }
+.session-tree [data-row-key="recent:work"] .session-tree-pinned-count { color:var(--accent); font:550 12px var(--nd-sans); }
+.session-tree [data-row-key="recent:work"] .session-tree-pinned-toggle::after { background:transparent; }
+.session-tree .session-tree-session.is-recent .session-tree-title { font-size:13px; font-weight:460; line-height:20px; }
+.session-tree .session-tree-session.is-recent.is-selected .session-tree-title { font-weight:600; }
 .session-tree .session-tree-session.is-recent .session-tree-meta { display:flex; font-size:11px; color:var(--text-muted); }
 .session-tree .session-tree-session.is-recent .session-tree-actions { position:absolute; right:5px; bottom:0; }
 .session-tree-session.is-recent .workspace-row-info {
   display:flex; align-items:center; grid-area:2 / 1 / 3 / -1; min-width:0; gap:8px;
   padding-right:52px; font-size:11.5px; line-height:16px;
 }
-.session-tree .session-tree-session.is-recent .session-tree-recent-project { font:11.5px/16px var(--font-mono); color:var(--text-muted); }
-.workspace-wait, .workspace-running { flex:none; font-weight:550; color:var(--warning); }
-.workspace-running { color:var(--success); }
+.session-tree .session-tree-session.is-recent .session-tree-recent-project { font:11.5px/16px var(--nd-sans); color:var(--text-muted); }
+.workspace-wait, .workspace-running { flex:none; font-weight:550; color:var(--text-muted); }
+.workspace-wait { color:var(--accent); font-weight:600; }
 .workspace-project-results { flex:none; max-height:28%; overflow:auto; padding:3px 10px; border-bottom:1px solid var(--border); }
 .workspace-project-results button { display:flex; align-items:center; gap:7px; width:100%; padding:6px 9px; font-size:13px; background:none; border:none; color:var(--text); cursor:pointer; }
 .workspace-project-results button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

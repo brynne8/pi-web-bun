@@ -1845,19 +1845,18 @@ export const DIAGNOSTICS_CSS = `
     font-variant-numeric: tabular-nums;
   }
   .debug-resident { position: relative; border-radius: 6px; }
-  .debug-resident.is-current { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); }
+  .debug-resident.is-current { background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .debug-resident-link { display: grid; text-align: start; width: calc(100% - 36px); padding: 7px 6px; gap: 4px; font: inherit; color: var(--text); background: none; border: none; border-radius: 6px; }
   .debug-resident-summary { position: absolute; right: 0; top: 6px; display: grid; place-items: center; width: 36px; height: 40px; border-radius: 6px; list-style: none; color: var(--text-muted); }
   .debug-resident-summary::-webkit-details-marker { display: none; }
   .debug-resident-summary, button.debug-resident-link { cursor: pointer; }
   .debug-resident-summary:hover, button.debug-resident-link:hover { background: var(--bg-hover); }
-  .debug-resident-name { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .debug-resident-name { font-size: 13px; font-weight: 450; line-height: 1.5; overflow-wrap: anywhere; }
   .debug-resident.is-current .debug-resident-name { font-weight: 600; }
-  .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; color: var(--text-muted); }
+  .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 11.5px; color: var(--text-muted); }
   .debug-resident-project { overflow-wrap: anywhere; }
   .debug-resident-project + span::before { content: "·"; margin-right: 6px; }
-  .debug-resident-meta:is([data-state="running"], [data-state="alive"]) { color: var(--nd-positive); }
-  .debug-resident-meta[data-state="awaiting"] { color: var(--accent); font-weight: 600; }
+  .debug-resident-meta[data-state="awaiting"] > span:last-child { color: var(--accent); font-weight: 600; }
   .debug-resident details[open] .debug-resident-chevron { transform: rotate(180deg); }
   .debug-resident-body { padding: 6px 8px 8px; border-top: 1px solid var(--border); }
   .debug-resident-readings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
