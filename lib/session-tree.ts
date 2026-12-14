@@ -127,13 +127,15 @@ export interface SessionTreeInput {
 export interface RecentListInput {
   today: number;
   residentIds?: ReadonlySet<string>;
-  visits?: ReadonlyMap<string, number>;
+  workOrder?: ReadonlyMap<string, number>;
   /** Sections folded to their header. */
   collapsed: ReadonlySet<RecentSection>;
 }
 
 export interface SessionTreeModel {
   rows: SidebarRow[];
+  /** Stable family slots before applying status priority, including folded rows. */
+  workOrder?: ReadonlyMap<string, number>;
   /** Projects in group order. */
   projects: SidebarProject[];
   /** Archived families across all projects. */
@@ -606,11 +608,11 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     .map((project) => project.key);
 
   if (input.listMode === "recent" && input.recent) {
-    const shown = pushRecentRows(rows, otherFamilies, input, input.recent, (family) => resolver.get(familyProjectKey(family)));
+    const { shown, workOrder } = pushRecentRows(rows, otherFamilies, input, input.recent, (family) => resolver.get(familyProjectKey(family)));
     if (shown) rows.push({ kind: "spacer", key: "footer-spacer" });
     if (!input.projectDock) rows.push({ kind: "footer-open", key: "footer-open" });
     if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
-    return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
+    return { rows, workOrder, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
   }
 
   for (const [index, project] of orderedProjects.entries()) {
@@ -643,20 +645,30 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
 }
 
-/** Work sorts by urgency and explicit visits, never by streaming output. */
+/** Status changes can promote a family without changing its underlying slot. */
 function pushRecentRows(
   rows: SidebarRow[],
   families: readonly SessionFamily[],
   input: SessionTreeInput,
   recent: RecentListInput,
   projectOf: (family: SessionFamily) => SidebarProject,
-): boolean {
+): { shown: boolean; workOrder: ReadonlyMap<string, number> } {
   const bySection = new Map<RecentSection, SessionFamily[]>();
   for (const family of families) {
     const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.residentIds, input.selectedSessionId);
     const list = bySection.get(section);
     if (list) list.push(family);
     else bySection.set(section, [family]);
+  }
+  const previous = recent.workOrder ?? new Map<string, number>();
+  const work = bySection.get("work") ?? [];
+  // Only membership changes allocate new slots. Newcomers follow existing families.
+  let workOrder = previous;
+  if (previous.size !== work.length || work.some(family => !previous.has(family.root.id))) {
+    const slot = (family: SessionFamily) => previous.get(family.root.id) ?? previous.size;
+    work.sort((a, b) => slot(a) - slot(b)
+      || compareDesc(timeOf(a.root.created), timeOf(b.root.created)) || a.root.id.localeCompare(b.root.id));
+    workOrder = new Map(work.map((family, index) => [family.root.id, index]));
   }
   let shown = false;
   for (const section of RECENT_SECTIONS) {
@@ -667,9 +679,8 @@ function pushRecentRows(
     if (section === "work") {
       const rank = (family: SessionFamily) => input.awaitingIds && anyMemberIn(family, input.awaitingIds)
         ? 0 : anyMemberIn(family, input.runningIds) ? 1 : 2;
-      const visit = (family: SessionFamily) => familyIds(family).reduce((latest, id) => Math.max(latest, recent.visits?.get(id) ?? 0), 0);
-      sectionFamilies.sort((a, b) => rank(a) - rank(b) || visit(b) - visit(a)
-        || compareDesc(timeOf(a.root.created), timeOf(b.root.created)) || a.root.id.localeCompare(b.root.id));
+      sectionFamilies.sort((a, b) => rank(a) - rank(b)
+        || workOrder.get(a.root.id)! - workOrder.get(b.root.id)!);
     } else {
       sectionFamilies.sort((a, b) => compareDesc(timeOf(a.latestModified), timeOf(b.latestModified))
         || compareDesc(timeOf(a.root.created), timeOf(b.root.created)));
@@ -679,7 +690,7 @@ function pushRecentRows(
     if (collapsed) continue;
     for (const family of sectionFamilies) rows.push(sessionRow(family, "recent", projectOf(family), input));
   }
-  return shown;
+  return { shown, workOrder };
 }
 
 /**

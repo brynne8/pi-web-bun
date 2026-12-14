@@ -1389,10 +1389,9 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   useEffect(() => {
     setVisits(previous => {
       const projects = recordVisit(previous.projects, visitKey);
-      const sessions = recordVisit(previous.sessions, selectedSessionId);
-      return projects === previous.projects && sessions === previous.sessions ? previous : { projects, sessions };
+      return projects === previous.projects ? previous : { projects };
     });
-  }, [visitKey, selectedSessionId]);
+  }, [visitKey]);
   useEffect(() => { saveSidebarVisits(visits); }, [visits]);
 
   // A worktree/session refresh can hydrate the stable key without changing
@@ -1856,11 +1855,12 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   );
   // The recent list: the viewer's day and the folded date sections.
   const today = useLocalDayStart();
+  const [workOrder, setWorkOrder] = useState<ReadonlyMap<string, number>>(() => new Map());
   const recentList = useMemo<RecentListInput>(
     () => ({ today, collapsed: new Set(recentCollapsed), residentIds,
-      visits: new Map(visits.sessions.map((id, index) => [id, visits.sessions.length - index])),
+      workOrder,
     }),
-    [today, recentCollapsed, residentIds, visits.sessions],
+    [today, recentCollapsed, residentIds, workOrder],
   );
   const model = useMemo(() => buildSessionTree({
     projectDock: stacked,
@@ -1877,6 +1877,9 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
     listMode,
     recent: recentList,
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked]);
+  useEffect(() => {
+    if (model.workOrder && model.workOrder !== workOrder) setWorkOrder(model.workOrder);
+  }, [model.workOrder, workOrder]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;

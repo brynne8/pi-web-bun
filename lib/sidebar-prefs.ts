@@ -14,14 +14,14 @@ import { RECENT_SECTIONS, type RecentSection, type SidebarListMode } from "./ses
  */
 
 const VISITS_KEY = "pi-web:sidebar-visits";
-export interface SidebarVisits { projects: string[]; sessions: string[] }
+export interface SidebarVisits { projects: string[] }
 
 export function loadSidebarVisits(storage: StorageLike | null = getBrowserStorage()): SidebarVisits {
   const ids = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
   try {
     const saved = JSON.parse(storage?.getItem(VISITS_KEY) ?? "{}");
-    return { projects: ids(saved.projects), sessions: ids(saved.sessions) };
-  } catch { return { projects: [], sessions: [] }; }
+    return { projects: ids(saved.projects) };
+  } catch { return { projects: [] }; }
 }
 
 export function saveSidebarVisits(visits: SidebarVisits, storage: StorageLike | null = getBrowserStorage()): void {
