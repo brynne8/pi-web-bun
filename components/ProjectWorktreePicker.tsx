@@ -46,6 +46,7 @@ interface MenuState {
    */
   id: number;
   kind: ProjectWorktreeControl;
+  projects: ProjectChoice[];
   anchor: SidebarMenuAnchor;
   opener: HTMLElement;
   width: number;
@@ -236,7 +237,6 @@ export function ProjectWorktreePicker({
   // The files' picker, either way its boxes are laid out.
   const stacked = layout !== "inline";
   const inline = !stacked || !!projectDock;
-  const openProjects = useRef<ProjectChoice[]>([]);
   // The menus on a desktop look as main's dropdowns did: whole paths,
   // "Custom path…", the "New worktree…" form under the list, a dirty
   // checkout's question in its row. A phone keeps the sheet.
@@ -264,7 +264,6 @@ export function ProjectWorktreePicker({
 
   const openMenu = (kind: ProjectWorktreeControl, opener: HTMLElement) => {
     const rect = opener.getBoundingClientRect();
-    if (kind === "project") openProjects.current = projectChoices(context);
     // At least as wide as its box, as main's dropdowns were.
     const width = Math.max(stacked ? STACKED_MENU_MIN_WIDTH : kind === "project" ? 260 : 240, Math.round(rect.width));
     // In the row the worktree box is the right one, narrower than its menu:
@@ -274,6 +273,7 @@ export function ProjectWorktreePicker({
     setMenu({
       id: nextId(),
       kind,
+      projects: kind === "project" ? projectChoices(context) : [],
       anchor: { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align },
       opener,
       width,
@@ -360,7 +360,7 @@ export function ProjectWorktreePicker({
   };
 
   const projectItems = (): SidebarMenuItem[] => {
-    const choices = describeProjectChoices(openProjects.current).filter(({ choice }) => !projectDock || choice.key !== project?.key).map(({ choice, name, note }): SidebarMenuItem => {
+    const choices = describeProjectChoices(menu?.projects ?? []).filter(({ choice }) => !projectDock || choice.key !== project?.key).map(({ choice, name, note }): SidebarMenuItem => {
       const activity = projectActivity?.get(choice.key);
       // A desktop shows the whole path, unless the user named the project:
       // then that name alone, in the same code type; the tooltip keeps the path.
@@ -512,7 +512,7 @@ export function ProjectWorktreePicker({
   }
   const matchProjects = (items: SidebarMenuItem[], query: string) => {
     const choices = new Map(items.map(item => [item.id, item]));
-    const matches = searchProjects(openProjects.current, query).flatMap(({ key }) => choices.get(`project:${key}`) ?? []);
+    const matches = searchProjects(menu?.projects ?? [], query).flatMap(({ key }) => choices.get(`project:${key}`) ?? []);
     return [...matches, ...items.filter(item => !item.id.startsWith("project:"))];
   };
   const filter = menu?.kind === "project"
@@ -525,39 +525,40 @@ export function ProjectWorktreePicker({
   );
 
   const projectButton = (
-      <button
-        ref={projectRef}
-        type="button"
-        className={project ? "project-picker-button is-project" : "project-picker-button is-project is-empty"}
-        title={project?.root ?? ""}
-        aria-haspopup="menu"
-        aria-expanded={menu?.kind === "project"}
-        onClick={(event) => openMenu("project", event.currentTarget)}
-      >
-        {/* Inline: a folder icon, the name (cut at its end) and a chevron;
-            the tooltip is the path. The files': the whole path, cut at its
-            left (the folder name at its end is what tells paths apart), no
-            icon and no chevron: the path is the box. A project the user
-            named shows that name; the tooltip keeps the path. */}
-        {inline && !projectDock && <FolderIcon size={12} className="project-picker-icon" />}
-        {/* A twin's parent folder is cut before its name, the "/" never. */}
-        {inline && project ? (
-          <span className="project-picker-name">
-            {project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
-            <span className="project-picker-leaf">{project.alias ?? projectName?.name ?? projectNameOf(project.root)}</span>
-          </span>
-        ) : project?.alias !== undefined ? (
-          <span className="project-picker-label is-alias">{project.alias}</span>
-        ) : project ? (
-          <span className="project-picker-path"><span>{displayPath(project.root, homeDir)}</span></span>
-        ) : (
-          <span className="project-picker-label">{placeholder}</span>
-        )}
-        {otherActivity && (
-          <span className="project-picker-activity" role="img" title={t("sidebar.newActivity")} aria-label={t("sidebar.newActivity")} />
-        )}
-        {inline && <ChevronIcon size={9} className="project-picker-chevron sidebar-icon-down" />}
-      </button>
+    <button
+      ref={projectRef}
+      type="button"
+      className={project ? "project-picker-button is-project" : "project-picker-button is-project is-empty"}
+      title={project?.root ?? ""}
+      aria-label={projectDock ? [t("sidebar.selectProject"), project?.alias ?? projectName?.name ?? placeholder].join(" ") : undefined}
+      aria-haspopup="menu"
+      aria-expanded={menu?.kind === "project"}
+      onClick={(event) => openMenu("project", event.currentTarget)}
+    >
+      {/* Inline: a folder icon, the name (cut at its end) and a chevron;
+          the tooltip is the path. The files': the whole path, cut at its
+          left (the folder name at its end is what tells paths apart), no
+          icon and no chevron: the path is the box. A project the user
+          named shows that name; the tooltip keeps the path. */}
+      {inline && !projectDock && <FolderIcon size={12} className="project-picker-icon" />}
+      {/* A twin's parent folder is cut before its name, the "/" never. */}
+      {inline && project ? (
+        <span className="project-picker-name">
+          {project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
+          <span className="project-picker-leaf">{project.alias ?? projectName?.name ?? projectNameOf(project.root)}</span>
+        </span>
+      ) : project?.alias !== undefined ? (
+        <span className="project-picker-label is-alias">{project.alias}</span>
+      ) : project ? (
+        <span className="project-picker-path"><span>{displayPath(project.root, homeDir)}</span></span>
+      ) : (
+        <span className="project-picker-label">{placeholder}</span>
+      )}
+      {otherActivity && (
+        <span className="project-picker-activity" role="img" title={t("sidebar.newActivity")} aria-label={t("sidebar.newActivity")} />
+      )}
+      {inline && <ChevronIcon size={9} className="project-picker-chevron sidebar-icon-down" />}
+    </button>
   );
   return (
     <div className={`project-picker is-${layout}`} role="group" aria-label={label}>

@@ -18,7 +18,7 @@
  *
  * The recent list (`listMode: "recent"`) shows the same pinned section, then
  * every project's other families in one list, newest first, under date
- * sections, the running families on top (recentSectionOf(), pushRecentRows()).
+ * sections, current work on top (recentSectionOf(), pushRecentRows()).
  */
 
 import { getSessionFamily, listSessionFamilies, type SessionFamily } from "./session-family.ts";
@@ -468,13 +468,7 @@ function localDaysBefore(dayStart: number, days: number): number {
   return date.getTime();
 }
 
-/**
- * A family's date section in the recent list: a running family is today's,
- * it is active now; an idle one goes by its activity (`latestModified`, the
- * time its row shows) against the viewer's local days: today, yesterday, the
- * 7 days before today (yesterday apart), or earlier. An unparsable time is
- * earlier.
- */
+/** Unpinned live families belong to current work or exactly one local calendar section. */
 export function recentSectionOf(
   family: SessionFamily, runningIds: ReadonlySet<string>, today: number, awaitingIds?: ReadonlySet<string>,
   residentIds?: ReadonlySet<string>, selectedId?: string | null,

@@ -528,7 +528,7 @@ test("the favicon counts sessions that finished while the tab was hidden (#1484)
 test("every way of opening a session reveals its row through one effect keyed on the selected id (#1595)", () => {
   const effect = between("const mainTreeShown = ", "\n  // Fork (the row menu's F)");
   // The tree is on the page: its tab (or no tabs), no archive view and no search results over it.
-  assert.match(effect, /\(stacked \|\| sidebarTab === "sessions"\)\s+&& !archiveView\s+&& !sessionSearchQuery\.trim\(\)/);
+  assert.match(effect, /\(stacked \? filesCollapsed : sidebarTab === "sessions"\)\s+&& !archiveView\s+&& !sessionSearchQuery\.trim\(\)/);
   // A new selection is noted once, and revealed once when the tree can show it.
   assert.match(effect, /if \(selectedSessionId !== openRevealSessionIdRef\.current\) \{/);
   assert.match(effect, /if \(!sessionId \|\| loading \|\| !uiStateLoaded \|\| !sidebarPrefsRestored \|\| !mainTreeShown\) return;\n    openRevealRef\.current = null;/);

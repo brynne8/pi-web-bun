@@ -1987,10 +1987,11 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   /**
    * The selected tab: focus has somewhere to go when the control it was on is
    * gone. With the files below the sessions there are no tabs (their refs are
-   * null): the toolbar row's search button, always there and enabled.
+   * null): use the session search field.
    */
   const selectedTabButton = useCallback(
-    () => (sessionsPanelRef.current?.hidden ? filesTabRef : sessionsTabRef).current ?? searchInputRef.current,
+    () => (sessionsPanelRef.current?.hidden ? filesTabRef : sessionsTabRef).current
+      ?? (sessionsPanelRef.current?.inert ? drawerToggleRef.current : searchInputRef.current),
     [],
   );
 
@@ -2373,7 +2374,7 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
   // Focus stays put, except where a fork says it may move. Nothing else
   // scrolls the tree: a run, the running poll, a list reload or another
   // tab's change reach the effect only while a selection still waits.
-  const mainTreeShown = (stacked || sidebarTab === "sessions")
+  const mainTreeShown = (stacked ? filesCollapsed : sidebarTab === "sessions")
     && !archiveView
     && !sessionSearchQuery.trim();
   // The selection still to reveal, and the last one seen.

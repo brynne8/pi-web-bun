@@ -1855,6 +1855,7 @@ a.session-tree-main {
 .workspace-project-dock .project-picker-label { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .session-sidebar.is-files-below .sidebar-files-head:has(.project-picker:empty) { display:none; }
 .session-sidebar.is-files-below .project-picker.is-row .project-picker-button:only-child { flex:1; max-width:100%; }
+.session-tree [data-row-key="recent:work"] .session-tree-pinned-label { color:var(--success); }
 .session-tree .session-tree-session.is-recent .session-tree-title { font-size:13px; font-weight:450; line-height:20px; }
 .session-tree .session-tree-session.is-recent.is-selected .session-tree-title { font-weight:650; }
 .session-tree .session-tree-session.is-recent .session-tree-meta { display:flex; font-size:11px; color:var(--text-muted); }
