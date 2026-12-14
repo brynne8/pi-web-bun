@@ -42,6 +42,16 @@ export function planMigration(home, agent) {
       if (dir.isDirectory() && /^scratch-[a-zA-Z0-9]{6}$/.test(dir.name)) candidates.add(join(parent, dir.name));
     }
   }
+  const workspaces = join(agent, "workspaces");
+  const preferred = new Map();
+  for (const dir of entries(workspaces)) {
+    const match = /^pi-web-([a-f0-9]{8})-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.exec(dir.name);
+    if (!dir.isDirectory() || !match) continue;
+    const cwd = join(workspaces, dir.name);
+    candidates.add(cwd);
+    preferred.set(cwd, join(workspaces, "pi-web-" + match[1]));
+  }
+  const reserved = new Set();
   const moves = new Map();
   const files = new Map();
   const headers = new Map();
@@ -58,7 +68,14 @@ export function planMigration(home, agent) {
       const cwd = header.cwd;
       if (!candidates.has(cwd)) continue;
       if (folder !== bucket(agent, cwd)) throw Error("Unexpected session bucket: " + folder);
-      if (!moves.has(cwd)) moves.set(cwd, workspacePath(agent));
+      if (!moves.has(cwd)) {
+        let target = preferred.get(cwd) ?? workspacePath(agent);
+        while (reserved.has(target) || existsSync(target) || existsSync(bucket(agent, target))) {
+          target = workspacePath(agent);
+        }
+        reserved.add(target);
+        moves.set(cwd, target);
+      }
       files.set(path, join(bucket(agent, moves.get(cwd)), basename(path)));
     }
   }

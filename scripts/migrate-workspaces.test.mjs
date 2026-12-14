@@ -7,12 +7,12 @@ import { applyMigration, planMigration } from "./migrate-workspaces.mjs";
 import { isManagedWorkspace } from "../lib/project-groups.ts";
 import { projectIdentityKey } from "../lib/project-identity.ts";
 
-function fixture(t) {
+function fixture(t, longName = false) {
   const home = mkdtempSync(join(tmpdir(), "pi-move-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const agent = join(home, "agent");
   const day = join(home, "pi-cwd", "20260101");
-  const cwd = join(day, "scratch-x1Y2z3");
+  const cwd = longName ? join(agent, "workspaces", "pi-web-fa7820e7-04b7-432a-ae90-a9d3240292b5") : join(day, "scratch-x1Y2z3");
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, "result.txt"), "result");
   const body = '\n{"type":"message","text":"' + JSON.stringify(cwd).slice(1, -1) + '"}\n';
@@ -52,6 +52,22 @@ test("migration moves artifacts, rewrites headers and fork paths and preserves t
   const ui = JSON.parse(readFileSync(state, "utf8"));
   assert.deepEqual(ui.projectOrder, [day]);
   assert.equal(ui.sessions.a.pinnedAt, 10);
+  assert.equal(planMigration(home, agent).moves.size, 0);
+});
+
+test("shorten the UUID without taking over an existing workspace", t => {
+  const { home, agent, cwd } = fixture(t, true);
+  const preferred = join(agent, "workspaces", "pi-web-fa7820e7");
+  assert.equal(planMigration(home, agent).moves.get(cwd), preferred);
+  mkdirSync(preferred);
+  writeFileSync(join(preferred, "result.txt"), "unrelated");
+  const plan = planMigration(home, agent);
+  const target = plan.moves.get(cwd);
+  assert.notEqual(target, preferred);
+  assert.ok(isManagedWorkspace(target));
+  applyMigration(plan);
+  assert.equal(readFileSync(join(preferred, "result.txt"), "utf8"), "unrelated");
+  assert.equal(readFileSync(join(target, "result.txt"), "utf8"), "result");
   assert.equal(planMigration(home, agent).moves.size, 0);
 });
 
