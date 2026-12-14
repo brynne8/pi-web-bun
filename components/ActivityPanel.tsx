@@ -41,6 +41,7 @@ interface Props {
   readerRef: RefObject<(() => DebugClientSession) | null>;
   selectedSessionId: string | null;
   sessions: readonly SessionInfo[];
+  onOpenSession: (id: string) => void;
   /** The session on screen and what it delegated; null while no chat is shown. */
   agents: ActivityAgentsProps | null;
   /** Background results this session finished, and the ones still on their way to it. */
@@ -82,6 +83,7 @@ export function ActivityPanel({
   readerRef,
   selectedSessionId,
   sessions,
+  onOpenSession,
   agents,
   notifications,
   onOpenNotification,
@@ -162,7 +164,10 @@ export function ActivityPanel({
           the browser hides and shows again, so the readings it names are held until it moves off. */}
       <section className="activity-scroll" ref={readout.panelRef}>
         {selectedSessionId && titleOf(selectedSessionId) && (
-          <div className="activity-current-title">{titleOf(selectedSessionId)}</div>
+          <section className="activity-section">
+            <span className="activity-section-title">{t("activity.currentChat")}</span>
+            <div className="activity-current-title">{titleOf(selectedSessionId)}</div>
+          </section>
         )}
         {issues.length > 0 && (
           <section className="activity-section">
@@ -297,8 +302,10 @@ export function ActivityPanel({
             <span className="activity-section-title">{t("activity.residentSessions")}</span>
             {sessionsShown !== null && <span className="activity-section-count">{sessionsShown}</span>}
           </div>
+          <span className="activity-scope">{t("activity.allProjects")}</span>
           <DiagnosticsBoundary fallback={t("debug.failed")}>
             <DiagnosticsSessions
+              onOpenSession={onOpenSession}
               page={shown.page}
               server={shown.server}
               samples={readout.samples}
@@ -373,15 +380,13 @@ const ACTIVITY_PANEL_CSS = `
     min-height: 0;
     flex: 1;
     flex-direction: column;
-    gap: 14px;
     overflow: auto;
-    padding: 12px 0;
   }
-  .activity-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 5px; margin: 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border); }
-  .activity-current-title { margin: 0 12px; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+  .activity-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 6px; padding: 14px; border-bottom: 1px solid var(--border); }
+  .activity-current-title, .activity-scope { color: var(--text-muted); overflow-wrap: anywhere; line-height: 1.65; }
   .activity-section-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .activity-section-title { color: var(--text); font-size: 13px; font-weight: 650; }
-  .activity-section-count { color: var(--text-dim); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .activity-section-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .activity-section-count.is-running { color: var(--accent); }
   .activity-disclosure {
     display: flex;
@@ -521,6 +526,7 @@ const ACTIVITY_PANEL_CSS = `
     font-size: 11px;
   }
   .bg-task-grid { display: flex; flex-direction: column; gap: 2px; }
+  .activity-section .bg-tasks-empty { padding: 0; }
   .bg-tasks-empty {
     display: flex;
     padding: 4px 12px 8px;

@@ -13,12 +13,10 @@ export interface Tab {
   id: string;
   label: string;
   filePath: string;
-  /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, one turn's changed files, the background-task list or one task's log. */
-  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-tasks" | "bg-output" | "extension";
+  /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, one turn's changed files, or one task's log. */
+  kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-output" | "extension";
   closing?: boolean;
   sourceSessionId?: string | null;
-  /** A tab the panel always carries (background tasks) has no close button. */
-  closable?: boolean;
   initialDisplayMode?: FileViewerDisplayMode;
   /** PDF page requested by the link that opened this tab (`#page=N`). */
   page?: number;
@@ -133,7 +131,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               if (e.button !== 1) return;
               e.preventDefault();
               e.stopPropagation();
-              if (!tab.closing && tab.closable !== false) onCloseTab(tab.id);
+              if (!tab.closing) onCloseTab(tab.id);
             }}
             style={{
               display: "flex",
@@ -157,10 +155,6 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               {tab.kind === "bg-output" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
-                </svg>
-              ) : tab.kind === "bg-tasks" ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" />
                 </svg>
               ) : tab.kind === "terminal" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -204,7 +198,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               onMouseEnter={() => setHoveredClose(tab.id)}
               onMouseLeave={() => setHoveredClose(null)}
               style={{
-                display: tab.closable === false ? "none" : "flex", alignItems: "center", justifyContent: "center",
+                display: "flex", alignItems: "center", justifyContent: "center",
                 width: 24, height: 24,
                 background: hoveredClose === tab.id ? "var(--bg-hover)" : "transparent",
                 border: "none",

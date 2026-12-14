@@ -1691,7 +1691,12 @@ export function SessionSidebar({ settingsButton, selectedSessionId, onSelectSess
     const session = allSessions.find((item) => item.id === sessionId);
     if (!session) return false;
     if (session.relation?.kind === "side" && session.id !== selectedSessionId) onSelectSideChat(session);
-    else handleSelectSessionFromList(session);
+    else {
+      if (stacked && !filesCollapsed) setFilesSectionCollapsed(true);
+      if (!stacked) switchTab("sessions");
+      setArchiveView(false);
+      handleSelectSessionFromList(session);
+    }
     return true;
   };
 

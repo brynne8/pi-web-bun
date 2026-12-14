@@ -39,7 +39,7 @@ function render(notifications, now = NOW, showIdle = true) {
 }
 
 test("only a ready rail with no commands shows the joint idle message", () => {
-  assert.equal(visibleText(render([])), "No background commands or result notifications for this chat.");
+  assert.equal(visibleText(render([])), "Commands and notifications No background commands or result notifications for this chat.");
   assert.equal(visibleText(render([], NOW, false)), "");
 });
 

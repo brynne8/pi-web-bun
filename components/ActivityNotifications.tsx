@@ -48,7 +48,12 @@ export function ActivityNotifications({ notifications, showIdle, now, onOpenNoti
     [notifications, now],
   );
   const { shown, hidden } = useMemo(() => railNotificationWindow(live), [live]);
-  if (!live.length) return showIdle ? <div className="bg-tasks-empty">{t("activity.idle")}</div> : null;
+  if (!live.length) return showIdle ? (
+    <section className="activity-section">
+      <span className="activity-section-title">{t("activity.commandsAndResults")}</span>
+      <div className="bg-tasks-empty">{t("activity.idle")}</div>
+    </section>
+  ) : null;
   return (
     <section className="activity-section" aria-label={t("activity.notifications")}>
       <div className="activity-section-head">

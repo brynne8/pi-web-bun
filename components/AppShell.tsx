@@ -720,16 +720,10 @@ export function AppShell() {
     noLongLivedUiTabs,
   );
   const lastLongLivedTabId = longLivedTabs.at(-1)?.id ?? null;
+  const activityLabel = activityRunningCount > 0
+    ? translate("activity.tabCount", { count: activityRunningCount })
+    : translate("activity.tab");
   const panelTabs: Tab[] = orderPanelTabs([
-    {
-      id: "bg-tasks",
-      label: activityRunningCount > 0
-        ? translate("activity.tabCount", { count: activityRunningCount })
-        : translate("activity.tab"),
-      filePath: translate("activity.tab"),
-      kind: "bg-tasks" as const,
-      closable: false,
-    },
     ...bgOutputTabs.map((tab) => ({
       id: `bg:${tab.taskId}`,
       label: tab.label,
@@ -1939,7 +1933,16 @@ export function AppShell() {
     for (const task of bgTasks) parkedBgOutputTasks.current.set(task.id, task);
   }, [bgTasks]);
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
-  const activeBgTasksTab = activeFileTabId === "bg-tasks";
+  // Activity owns the rail, never a position in the preview strip. Remember the
+  // last preview by id, not by position (tabs can be reordered or closed).
+  const preview = panelTabs.find((tab) => tab.id === activeFileTabId);
+  const activeBgTasksTab = !preview;
+  const [lastPreviewId, setLastPreviewId] = useState<string | null>(null);
+  useEffect(() => {
+    if (preview) setLastPreviewId(preview.id);
+  }, [preview?.id]);
+  const resumePreview = preview ?? panelTabs.find((tab) => tab.id === lastPreviewId) ?? panelTabs.at(-1);
+  const previewLabel = resumePreview?.kind ? translate("activity.openTabs") : translate("activity.preview");
   const activeBgOutputTab = bgOutputTabs.find((tab) => `bg:${tab.taskId}` === activeFileTabId) ?? null;
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
@@ -3217,25 +3220,15 @@ export function AppShell() {
           background: "var(--bg)",
         } as React.CSSProperties}
       >
-        {/* Right panel tab bar */}
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          flexShrink: 0,
-          height: "calc(var(--top-bar-height) + env(safe-area-inset-top))",
-          paddingTop: "env(safe-area-inset-top)",
-          background: "var(--bg-panel)",
-          borderBottom: "1px solid var(--border)",
-        }}>
-          <div style={{ flex: 1, overflow: "hidden" }}>
-            <TabBar
-              tabs={panelTabs}
-              activeTabId={activeFileTabId ?? ""}
-              onSelectTab={setActiveFileTabId}
-              onCloseTab={handleCloseFileTab}
-              onReorderTab={(source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after))}
-            />
-          </div>
+        {/* Activity and previews share the header, not the draggable tab strip. */}
+        <div className="workspace-rail-head">
+          <strong>{activeBgTasksTab ? activityLabel : previewLabel}</strong>
+          {resumePreview && (
+            <button type="button" className="workspace-rail-switch"
+              onClick={() => setActiveFileTabId(activeBgTasksTab ? resumePreview.id : "bg-tasks")}>
+              {activeBgTasksTab ? previewLabel : activityLabel}
+            </button>
+          )}
           <button
             type="button"
             className="right-panel-header-button file-panel-expand-button"
@@ -3259,14 +3252,6 @@ export function AppShell() {
             title={translate("files.hidePanel")}
             aria-label={translate("files.hidePanel")}
             className="right-panel-header-button"
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center",
-              width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
-              background: "var(--bg-selected)", border: "none", borderLeft: "1px solid var(--border)",
-              color: "var(--text)", cursor: "pointer", flexShrink: 0,
-            }}
-            onMouseEnter={(event) => { event.currentTarget.style.color = "var(--accent)"; }}
-            onMouseLeave={(event) => { event.currentTarget.style.color = "var(--text)"; }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
@@ -3274,6 +3259,15 @@ export function AppShell() {
           </button>
         </div>
 
+        {preview && (
+          <TabBar
+            tabs={panelTabs}
+            activeTabId={preview.id}
+            onSelectTab={setActiveFileTabId}
+            onCloseTab={handleCloseFileTab}
+            onReorderTab={(source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after))}
+          />
+        )}
         {/* Keep up to 3 recent file viewers mounted (hidden when inactive) so switching
             tabs is instant and preserves iframe state; inactive tabs disable file watches
             and global selection/keyboard listeners. */}
@@ -3317,11 +3311,6 @@ export function AppShell() {
               </div>
             );
           })}
-          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab && !activeLongLivedTab ? (
-            <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
-               {translate("files.noneOpen")}
-            </div>
-          ) : null}
           {activeBgTasksTab && (
             <Suspense fallback={null}>
               <ActivityPanel
@@ -3332,6 +3321,9 @@ export function AppShell() {
                 readerRef={debugSnapshotReaderRef}
                 selectedSessionId={selectedSession?.id ?? null}
                 sessions={sessionsWithSelection}
+                onOpenSession={(id) => {
+                  if (openSessionInPage(id)) setRightPanelExpanded(false);
+                }}
                 notifications={results?.notifications ?? []}
                 taskStatus={taskStatus}
                 notificationStatus={results?.status ?? "loading"}

@@ -95,6 +95,7 @@ interface Props {
   selectedSessionId: string | null;
   /** AppShell's session catalog: names and projects for the sessions the server lists. */
   sessions: readonly SessionInfo[];
+  onOpenSession?: (id: string) => void;
   t: Translate;
 }
 
@@ -146,6 +147,7 @@ export function DiagnosticsSessions(props: Props) {
         reply={reply}
         detail={detail}
         groups={groups}
+        onOpenSession={props.onOpenSession}
         targetSessionId={targetSessionId}
         sources={page?.sources ?? []}
         ctx={ctx}
@@ -878,7 +880,8 @@ function PageList({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: Ct
 
 // ── C3. Sessions on the server, the chat's details under its row ──
 
-function SessionList({ reply, detail, groups, targetSessionId, sources, ctx }: {
+function SessionList({ reply, detail, groups, targetSessionId, sources, ctx, onOpenSession }: {
+  onOpenSession: Props["onOpenSession"];
   reply: DebugSnapshotResponse | null;
   /** The chat's session in full: its row shows the holders the summaries lack, its details below. */
   detail: DebugSessionDetail | null;
@@ -911,6 +914,7 @@ function SessionList({ reply, detail, groups, targetSessionId, sources, ctx }: {
                 key={row.id}
                 row={row}
                 project={group.name}
+                onOpenSession={onOpenSession}
                 sources={sources}
                 idleTimeoutMs={reply.server.idleTimeoutMs}
                 clock={clock}
@@ -1196,7 +1200,8 @@ function CardMcp({ detail, clock, ctx }: { detail: DebugSessionDetail; clock: De
   );
 }
 
-function SessionRow({ row, project, sources, idleTimeoutMs, clock, ctx, current, children }: {
+function SessionRow({ row, project, sources, idleTimeoutMs, clock, ctx, current, children, onOpenSession }: {
+  onOpenSession: Props["onOpenSession"];
   row: DebugSessionRow;
   project: string | null;
   children?: ReactNode;
@@ -1212,32 +1217,42 @@ function SessionRow({ row, project, sources, idleTimeoutMs, clock, ctx, current,
   const name = row.info ? sessionRowTitle(row.info) : shortDebugId(row.id);
   const remaining = summary && summary.nextIdleCheckAt !== null ? clock.remaining(summary.nextIdleCheckAt) : null;
   const state = summary ? debugStatusState(summary) : null;
-  return (
-    <details className={`debug-resident${row.current ? " is-current" : ""}`}>
-      <summary className="debug-resident-summary">
-        <span className="debug-resident-name">{name}</span>
-        <span className="debug-resident-meta">
-          {project && <span className="debug-resident-project">{project}</span>}
-          {state && <span>{t(DEBUG_STATUS_KEYS[state])}</span>}
-          {summary?.forcedByStop && remaining !== null && (
-            <span className="is-warning">{t("debug.overlay.closesIn", { time: formatDebugSeconds(remaining, t) })}</span>
-          )}
-        </span>
-        <svg className="debug-resident-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-      </summary>
-      <div className="debug-resident-body">
-        {summary && (
-          <div className="debug-resident-readings">
-            <span>{t("debug.overlay.streams", { count: summary.eventStreams })}</span>
-            <SessionRowCells summary={summary} mine={pageAgentStreamCount(sources, row.id)} remaining={remaining}
-              idleTimeoutMs={idleTimeoutMs} t={t} badges={current?.badges} idleTitle={current?.idleTitle} />
-            {row.subagents > 0 && <span>{t("debug.server.subagentsTitle", { count: row.subagents })}</span>}
-            {summary.starts > 1 && <span title={current?.startsTitle}>{t("debug.overlay.starts", { count: summary.starts })}</span>}
-          </div>
+  const identity = (
+    <>
+      <span className="debug-resident-name">{name}</span>
+      <span className="debug-resident-meta">
+        {project && <span className="debug-resident-project">{project}</span>}
+        {state && <span>{t(DEBUG_STATUS_KEYS[state])}</span>}
+        {summary?.forcedByStop && remaining !== null && (
+          <span className="is-warning">{t("debug.overlay.closesIn", { time: formatDebugSeconds(remaining, t) })}</span>
         )}
-        {children}
-      </div>
-    </details>
+      </span>
+    </>
+  );
+  return (
+    <div className={`debug-resident${row.current ? " is-current" : ""}`}>
+      {row.info && onOpenSession ? (
+        <button type="button" className="debug-resident-link" aria-current={row.current || undefined}
+          onClick={() => onOpenSession(row.id)}>{identity}</button>
+      ) : <div className="debug-resident-link">{identity}</div>}
+      <details>
+        <summary className="debug-resident-summary" aria-label={`${t("i18n.showDetails")} · ${name}`}>
+          <svg className="debug-resident-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </summary>
+        <div className="debug-resident-body">
+          {summary && (
+            <div className="debug-resident-readings">
+              <span>{t("debug.overlay.streams", { count: summary.eventStreams })}</span>
+              <SessionRowCells summary={summary} mine={pageAgentStreamCount(sources, row.id)} remaining={remaining}
+                idleTimeoutMs={idleTimeoutMs} t={t} badges={current?.badges} idleTitle={current?.idleTitle} />
+              {row.subagents > 0 && <span>{t("debug.server.subagentsTitle", { count: row.subagents })}</span>}
+              {summary.starts > 1 && <span title={current?.startsTitle}>{t("debug.overlay.starts", { count: summary.starts })}</span>}
+            </div>
+          )}
+          {children}
+        </div>
+      </details>
+    </div>
   );
 }
 
@@ -1823,20 +1838,18 @@ export const DIAGNOSTICS_CSS = `
     font-size: 10px;
     font-variant-numeric: tabular-nums;
   }
-  .debug-resident { border-radius: 5px; }
-  .debug-resident.is-current { background: var(--bg-selected); }
-  .debug-resident-summary {
-    display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 3px 8px;
-    align-items: center; padding: 7px 8px; border-radius: 5px; cursor: pointer; list-style: none;
-  }
+  .debug-resident { position: relative; border-radius: 6px; }
+  .debug-resident.is-current { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); }
+  .debug-resident-link { display: grid; text-align: start; width: calc(100% - 36px); padding: 7px 6px; gap: 4px; font: inherit; color: var(--text); background: none; border: none; border-radius: 6px; }
+  .debug-resident-summary { position: absolute; right: 0; top: 6px; display: grid; place-items: center; width: 36px; height: 40px; border-radius: 6px; list-style: none; color: var(--text-muted); }
   .debug-resident-summary::-webkit-details-marker { display: none; }
-  .debug-resident-summary:hover { background: var(--bg-hover); }
-  .debug-resident-name { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+  .debug-resident-summary, button.debug-resident-link { cursor: pointer; }
+  .debug-resident-summary:hover, button.debug-resident-link:hover { background: var(--bg-hover); }
+  .debug-resident-name { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
   .debug-resident.is-current .debug-resident-name { font-weight: 600; }
-  .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--text-muted); }
-  .debug-resident-project { font-family: var(--font-mono); overflow-wrap: anywhere; }
-  .debug-resident-chevron { grid-area: 1 / 2 / 3 / 3; color: var(--text-muted); }
-  .debug-resident[open] .debug-resident-chevron { transform: rotate(180deg); }
+  .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; color: var(--text-muted); }
+  .debug-resident-project { overflow-wrap: anywhere; }
+  .debug-resident details[open] .debug-resident-chevron { transform: rotate(180deg); }
   .debug-resident-body { padding: 6px 8px 8px; border-top: 1px solid var(--border); }
   .debug-resident-readings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .debug-resident-readings .debug-row-idle { margin-inline-start: auto; }

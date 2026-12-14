@@ -166,7 +166,7 @@ test("the viewer holds the snapshot: it fetches nothing and never opens the live
 });
 
 test("the tab reaches the panel through the same machinery as file, terminal and sub-agent tabs", () => {
-  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "turn-changes" \| "bg-tasks" \| "bg-output" \| "extension"/);
+  assert.match(tabBar, /kind\?: "terminal" \| "agent" \| "side" \| "read-snapshot" \| "turn-changes" \| "bg-output" \| "extension"/);
   assert.match(tabBar, /tab\.kind === "read-snapshot" \? t\("readPanel\.tabLabel", \{ name: tab\.label \}\)/);
 
   assert.match(appShell, /const \[readTabs, setReadTabs\] = useState<\{ toolCallId: string; snapshot: ReadSnapshot \}\[\]\>\(\[\]\)/);
@@ -182,7 +182,7 @@ test("the tab reaches the panel through the same machinery as file, terminal and
   assert.match(appShell, /if \(tabId\.startsWith\("read:"\)\) \{/);
   assert.match(appShell, /lastAgentTabId\(agentTabs\) \?\? lastReadTabId\(readTabs\)/);
   // The "no file open" placeholder must not show behind an active snapshot tab.
-  assert.match(appShell, /&& !activeAgentTab && !activeReadTab && !activeBgTasksTab && !activeBgOutputTab && !activeTurnFileTab && !activeLongLivedTab \? \(/);
+  assert.doesNotMatch(appShell, /files\.noneOpen/);
   // A snapshot came from this project's chat: a project switch drops them, unparked.
   // The agent tabs in the same path keep only the side tabs, which belong to their
   // main session rather than to the project (upstream #1512).
@@ -217,10 +217,7 @@ test("a turn's changed files join the panel's kinds the same way", () => {
 });
 
 test("closing tabs never folds the rail: it always holds the activity view", () => {
-  // The rail's first tab is the activity view and it is not closable, so closing the
-  // last file, terminal, sub-agent or snapshot tab leaves something shown. Folding
-  // then hid a panel that had a tab in it, and the hide control became the only way
-  // to see what the rail was opened for. So the close paths only pick the next tab.
+  // Activity is independent of the preview strip. Closing the last preview returns to it.
   const terminalCloser = appShell.slice(
     appShell.indexOf("const handleTerminalClosed"),
     appShell.indexOf("  // A long-lived UI opening"),

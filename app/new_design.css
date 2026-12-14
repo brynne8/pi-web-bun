@@ -1166,15 +1166,14 @@ html.dark .markdown-body strong {
   color: var(--nd-text) !important;
 }
 .tabbar-scroll [role="tab"][aria-selected="true"] {
-  border-top-color: var(--accent);
-  background: color-mix(in srgb, var(--nd-raised) 60%, transparent) !important;
+  border-bottom: 2px solid var(--accent);
+  background: transparent !important;
   color: var(--nd-text) !important;
 }
 
 .panel-tab-icon { display: flex; align-items: center; }
 .panel-tab-compact { display: none; }
 @container panel-tabs (max-width: 380px) {
-  .tabbar-scroll [data-kind="bg-tasks"],
   .tabbar-scroll [data-kind="file"] {
     --tab-gap: 2px;
     --tab-padding: 8px 2px;
@@ -1184,13 +1183,6 @@ html.dark .markdown-body strong {
     flex-basis: 0;
     flex-grow: 1;
   }
-  .tabbar-scroll [data-kind="bg-tasks"] {
-    --tab-min: 46px;
-    --tab-padding: 8px;
-    flex: 0 0 auto;
-    text-align: center;
-  }
-  [data-kind="bg-tasks"] .panel-tab-icon,
   [data-kind="file"] .panel-tab-icon,
   .panel-tab-wide { display: none; }
   .panel-tab-compact, .panel-tab-compact small {

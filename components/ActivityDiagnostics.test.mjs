@@ -108,7 +108,7 @@ function resident(html, name) {
   const list = sessionList(html);
   const mark = list.indexOf(`<span class="debug-resident-name">${name}</span>`);
   assert.ok(mark >= 0, name);
-  return list.slice(list.lastIndexOf('<details class="debug-resident', mark), list.indexOf('</details>', mark) + 10);
+  return list.slice(list.lastIndexOf('<div class="debug-resident', mark), list.indexOf('</details>', mark) + 10);
 }
 
 // The browser's clock is far from the server's: only the time since the answer counts.
@@ -258,6 +258,7 @@ function render(props = {}) {
     server: server(),
     selectedSessionId: "s1",
     sessions: catalog,
+    onOpenSession() {},
     t,
     ...props,
   };
@@ -460,7 +461,9 @@ test("the meter's slots say what holds them: SSE, File, Term; a connecting one d
 test("resident sessions put identity and state before inline readings", () => {
   const html = render();
   const current = resident(html, "Current chat");
-  assert.match(current, /^<details class="debug-resident is-current"><summary/);
+  assert.match(current, /^<div class="debug-resident is-current"><button[^>]+aria-current="true"/);
+  assert.match(resident(html, "Weekly plan"), /<button[^>]+>.*Weekly plan.*<\/button><details><summary/);
+  assert.doesNotMatch(resident(html, "other-se"), /<button/);
   const [overview, readings] = current.split("</summary>");
   assert.match(overview, /Current chat.*debug-resident-project">app<\/span><span>alive<\/span>/);
   assert.match(readings, /SSE: 2 \(this page 1, other page 1\)/);
@@ -715,12 +718,15 @@ test("a tooltip holds the view still: the mouse on a titled element freezes what
 });
 
 test("the activity view is one panel: faults, results, commands, agents, sessions, and diagnostics", () => {
-  // One tab the rail always carries, without a close button, first in the default order.
-  assert.match(shellSource, /const panelTabs: Tab\[\] = orderPanelTabs\(\[\s*\{\s*id: "bg-tasks",[^]*?kind: "bg-tasks" as const,\s*closable: false,\s*\},/);
+  const tabs = between(shellSource, "const panelTabs: Tab[]", "], panelTabOrder)");
+  assert.doesNotMatch(tabs, /bg-tasks/);
+  assert.match(shellSource, /activeBgTasksTab \? resumePreview.id : "bg-tasks"/);
+  assert.match(shellSource, /\{preview && \(\s*<TabBar/);
+  assert.match(shellSource, /openSessionInPage\(id\)/);
   // Its count, and the button's badge, say what runs inside: the session's commands and its subagents.
   assert.match(shellSource, /const runningSubagents = activeSessionFamily\n\s*\? countRunningSubagents\(activeSessionFamily\.subagents, runningSessionIds\)/);
   assert.match(shellSource, /const activityRunningCount = bgTaskRunningCount \+ runningSubagents;/);
-  assert.match(shellSource, /label: activityRunningCount > 0\n\s*\? translate\("activity\.tabCount", \{ count: activityRunningCount \}\)\n\s*: translate\("activity\.tab"\),/);
+  assert.match(shellSource, /const activityLabel = activityRunningCount > 0\s*\? translate\("activity.tabCount", \{ count: activityRunningCount \}\)\s*: translate\("activity.tab"\)/);
   // The section order is the order of what a reader can do about each of them.
   const body = between(activitySource, "return (\n    <div className=\"activity-panel\">", "const ACTIVITY_PANEL_CSS");
   for (const [before, after] of [
