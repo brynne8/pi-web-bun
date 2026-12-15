@@ -821,19 +821,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useLayoutEffect(() => {
     const position = pendingScrollRestore;
     const rows = transcriptRowsRef.current;
-    if (!position || !rows || searchTarget) return;
+    // A cached anchor may already be mounted before its extra page above is revealed.
+    // Measuring it in that smaller window loses the offset when the window grows.
+    if (!position || !rows || searchTarget || !restoreAnchorReady) return;
     const element = Array.from(rows.children).find((candidate) => (
       candidate instanceof HTMLElement && candidate.dataset.entryId === position.anchorEntryId
     ));
     if (element instanceof HTMLElement) {
       scrollToMessage(element, position.anchorOffset);
-      setPendingScrollRestore(null);
-      return;
-    }
-    if (restoreAnchorReady) {
+    } else {
       scrollToBottom("instant");
-      setPendingScrollRestore(null);
     }
+    setPendingScrollRestore(null);
   }, [entryIds, pendingScrollRestore, restoreAnchorReady, scrollToBottom, scrollToMessage, searchTarget, visibleCount]);
 
   useEffect(() => {
