@@ -654,7 +654,7 @@ test("group headers draw nothing for a drag while idle", () => {
   // Three groups (the spacers between them render nothing), then the footer.
   const rows = [
     groupRow({}, { key: "/work/a", name: "a", pinned: true }),
-    groupRow({}, { key: "/work/b", name: "b" }),
+    groupRow({}, { key: "/work/b", name: "b", pinned: true }),
     groupRow({}, { key: "/work/c", name: "c", current: false }),
     { kind: "spacer", key: "footer-spacer" },
     ...footer,

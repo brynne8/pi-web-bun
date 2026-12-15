@@ -86,15 +86,18 @@ function session(id, project, modified) {
   return { path: `${project}/${id}.jsonl`, id, cwd: project, projectRoot: project, projectKey: project, created: time, modified: time, messageCount: 1, firstMessage: id };
 }
 
-function model(projects) {
+function model(projects, pinned = projects) {
   return buildSessionTree({
     sessions: projects.map((project, index) => session(`s${index}`, project, BASE - index)),
-    uiState: { version: 1, revision: 0, sessions: {}, projects: {}, projectOrder: projects },
+    uiState: {
+      version: 1, revision: 0, sessions: {}, projectOrder: pinned,
+      projects: Object.fromEntries(pinned.map((root) => [root, { root, pinnedAt: BASE }])),
+    },
     runningIds: new Set(),
     unreadIds: new Set(),
     selectedSessionId: null,
     currentProject: null,
-    groupExpansion: {},
+    groupExpansion: Object.fromEntries(projects.map((key) => [key, false])),
     moreShown: {},
     pinnedCollapsed: false,
   });
@@ -108,8 +111,8 @@ const TREE_TOP = 60;
  * an 8px spacer between two, then the footer's spacer and its row: /a 8..36,
  * /b 44..72, /c 80..108) in a list box 100px from the top of the page.
  */
-function setup({ projects = ["/a", "/b", "/c"], clientHeight = 400, enabled = true } = {}) {
-  const { rows } = model(projects);
+function setup({ projects = ["/a", "/b", "/c"], pinned = projects, clientHeight = 400, enabled = true } = {}) {
+  const { rows } = model(projects, pinned);
   const offsets = getRowOffsets(rows, "desktop");
   const scroll = emitter({
     scrollTop: 0,
@@ -218,7 +221,7 @@ test("a mouse drag starts after a few pixels, follows the pointer and drops next
   const view = tree.hook.result.view;
   assert.equal(view.phase, "dragging");
   assert.equal(view.projectKey, "/a");
-  assert.deepEqual(view.source, { key: "/a", pinned: false, top: 8, bottom: 36, gapAbove: 8, gapBelow: 8 });
+  assert.deepEqual(view.source, { key: "/a", pinned: true, top: 8, bottom: 36, gapAbove: 8, gapBelow: 8 });
   assert.equal(view.drop, null, "still over itself");
   assert.ok(element.captured.has(1), "the header holds the pointer");
   // The ghost is a copy of the header (left 6, 228 wide, 28 high), held
@@ -415,6 +418,27 @@ test("the context menu ends a press not picked up yet and is held back after", (
   tree.hook.flush();
   assert.equal(menu(), true, "Android's long-press menu does not open over the drag");
   assert.equal(tree.hook.result.view.phase, "armed");
+  tree.hook.unmount();
+});
+
+test("only pinned pairs can drag, and unpinning the source cancels an active drag", () => {
+  const tree = setup({ projects: ["/a", "/b", "/c", "/d"], pinned: ["/a", "/b"] });
+  assert.deepEqual([...tree.hook.result.draggableKeys], ["/a", "/b"]);
+  tree.press("/c");
+  tree.move(tree.at(150));
+  assert.equal(tree.hook.result.view, null);
+  tree.release(tree.at(150));
+  assert.equal(tree.click(), false);
+  tree.press("/a");
+  tree.move(tree.at(150));
+  assert.equal(tree.hook.result.view.drop.anchorKey, "/b");
+  const { rows } = model(["/a", "/b", "/c", "/d"], ["/b"]);
+  tree.hook.rerender({ ...tree.props, rows, offsets: getRowOffsets(rows, "desktop") });
+  assert.equal(tree.hook.result.draggableKeys.size, 0);
+  assert.equal(tree.hook.result.view, null);
+  tree.release(tree.at(150));
+  assert.deepEqual(tree.moves, []);
+  assert.equal(tree.click(), true);
   tree.hook.unmount();
 });
 

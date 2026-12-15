@@ -8,7 +8,7 @@ import { clearDraft } from "@/lib/draft-store";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
 import { cancelHoverPrefetch, prefetchSessionView, prefetchSessionViewOnHover, selectWhenSessionViewReady } from "@/lib/session-view-prefetch";
-import { getProjectActivity, getRecentProjects, isManagedWorkspace } from "@/lib/project-groups";
+import { getProjectActivity, getRecentProjects, isManagedWorkspace, UNASSIGNED } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import {
   adjacentProjectMove,
@@ -583,6 +583,35 @@ function useLocalDayStart(): number {
     };
   }, []);
   return day;
+}
+
+export function projectMoveMenuItems(
+  projects: readonly SidebarProject[],
+  project: SidebarProject,
+  t: ReturnType<typeof useI18n>["t"],
+  moveProject: (projectKey: string, anchorKey: string, position: ProjectMovePosition) => void,
+): SidebarMenuItem[] {
+  if (!project.pinned || project.key === UNASSIGNED) return [];
+  const up = adjacentProjectMove(projects, project.key, "up");
+  const down = adjacentProjectMove(projects, project.key, "down");
+  return [
+    {
+      type: "item",
+      id: "move-up",
+      label: t("sidebar.moveProjectUp"),
+      icon: <ChevronIcon className="sidebar-icon-up" />,
+      disabled: up === null,
+      onSelect: () => { if (up) moveProject(project.key, up.anchorKey, up.position); },
+    },
+    {
+      type: "item",
+      id: "move-down",
+      label: t("sidebar.moveProjectDown"),
+      icon: <ChevronIcon className="sidebar-icon-down" />,
+      disabled: down === null,
+      onSelect: () => { if (down) moveProject(project.key, down.anchorKey, down.position); },
+    },
+  ];
 }
 
 /** A menu placed below (or above) a button, lined up with one of its edges. */
@@ -2106,8 +2135,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     showToast(t("sidebar.uiStateFailed", { error: uiStateError ?? "" }));
   }, [uiWriteFailures, uiStateError, showToast, t]);
 
-  // A drop, or Move up/down: the project goes next to another of its band.
-  // Its band's projects without a place are saved first, top to bottom, so
+  // A drop, or Move up/down: only pinned projects can move.
+  // Pinned projects without a place are saved first, top to bottom, so
   // it lands where the user saw it; past one request's worth (a full list, a
   // move before the first save), the bottom ones, which land where they
   // show. The moved group is then scrolled into view (a drop past a tall
@@ -2116,13 +2145,12 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const moveProject = useCallback((projectKey: string, anchorKey: string, position: ProjectMovePosition) => {
     const project = projectByKey.get(projectKey);
     const anchor = projectByKey.get(anchorKey);
-    // Pinned or unpinned in another window meanwhile: a move never crosses bands.
-    if (!project || !anchor || project === anchor || project.pinned !== anchor.pinned) return;
-    const add = model.unorderedKeysByBand[project.pinned ? "pinned" : "other"].slice(-MAX_SESSION_UI_IDS_PER_REQUEST);
+    if (!project?.pinned || !anchor?.pinned || project === anchor || projectKey === UNASSIGNED || anchorKey === UNASSIGNED) return;
+    const add = model.projectKeysToRecord.slice(-MAX_SESSION_UI_IDS_PER_REQUEST);
     void applyUiState({ action: "move-project", projectKey, anchorKey, position, add });
     treeRevealIdRef.current += 1;
     setTreeReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
-  }, [applyUiState, model.unorderedKeysByBand, projectByKey]);
+  }, [applyUiState, model.projectKeysToRecord, projectByKey]);
 
   // With the files below the sessions there are no tabs: whatever would pick
   // one (the archive view, the search's fallback) leaves the saved tab as it
@@ -2973,9 +3001,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const groupMenuItems = (project: SidebarProject, olderCount: number, allCount: number): SidebarMenuItem[] => {
     const archivedCount = archiveIndex.countByProject.get(project.key) ?? 0;
     const deletable = familiesToDelete(treeSelectionInput, project.key);
-    // Within the project's band; disabled at its edges.
-    const up = adjacentProjectMove(model.projects, project.key, "up");
-    const down = adjacentProjectMove(model.projects, project.key, "down");
     const nameItems = projectNameMenuEntries(project).map((id): SidebarMenuItem => (id === "rename-project" ? {
       type: "item",
       id,
@@ -3027,22 +3052,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         },
       }]),
       { type: "separator", id: "separator-layout" },
-      {
-        type: "item",
-        id: "move-up",
-        label: t("sidebar.moveProjectUp"),
-        icon: <ChevronIcon className="sidebar-icon-up" />,
-        disabled: up === null,
-        onSelect: () => { if (up) moveProject(project.key, up.anchorKey, up.position); },
-      },
-      {
-        type: "item",
-        id: "move-down",
-        label: t("sidebar.moveProjectDown"),
-        icon: <ChevronIcon className="sidebar-icon-down" />,
-        disabled: down === null,
-        onSelect: () => { if (down) moveProject(project.key, down.anchorKey, down.position); },
-      },
+      ...projectMoveMenuItems(model.projects, project, t, moveProject),
       {
         // This project open, every other one closed.
         type: "item",

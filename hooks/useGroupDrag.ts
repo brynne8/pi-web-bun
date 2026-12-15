@@ -21,6 +21,7 @@ import {
   type SidebarLayout,
   type SidebarRow,
 } from "@/lib/session-tree";
+import { UNASSIGNED } from "@/lib/project-groups";
 import type { ProjectMovePosition } from "@/lib/session-ui-state-shared";
 
 /**
@@ -108,6 +109,7 @@ export interface GroupDragOptions {
 }
 
 export interface GroupDragApi {
+  draggableKeys: ReadonlySet<string>;
   view: GroupDragView | null;
   handlers: GroupDragHandlers;
   /** On the scroll box: eats the click a drag's (or a long-press's) release produces. */
@@ -133,7 +135,12 @@ export function useGroupDrag(options: GroupDragOptions): GroupDragApi {
   const { rows, offsets, enabled } = options;
   const optionsRef = useRef(options);
   optionsRef.current = options;
-  const blocks = useMemo(() => groupBlocks(rows, offsets), [rows, offsets]);
+  const blocks = useMemo(() => {
+    if (!enabled) return [];
+    const pinned = groupBlocks(rows, offsets).filter((block) => block.pinned && block.key !== UNASSIGNED);
+    return pinned.length > 1 ? pinned : [];
+  }, [rows, offsets, enabled]);
+  const draggableKeys = useMemo(() => new Set(blocks.map((block) => block.key)), [blocks]);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const dragRef = useRef<DragState | null>(null);
@@ -433,7 +440,7 @@ export function useGroupDrag(options: GroupDragOptions): GroupDragApi {
     const handlers: GroupDragHandlers = {
       // Never preventDefault here: a plain click or tap must still toggle the group.
       onPointerDown(event, projectKey) {
-        if (!optionsRef.current.enabled || dragRef.current) return;
+        if (dragRef.current || !blocksRef.current.some((block) => block.key === projectKey)) return;
         if (!event.isPrimary || event.button !== 0 || event.ctrlKey) return;
         // "+" and ⋯ keep their own clicks.
         if (event.target instanceof Element && event.target.closest(".session-tree-group-actions")) return;
@@ -483,14 +490,10 @@ export function useGroupDrag(options: GroupDragOptions): GroupDragApi {
   // be gone (archived or deleted in another window), else the target moved.
   useLayoutEffect(() => {
     const drag = dragRef.current;
-    if (!drag || (drag.phase !== "armed" && drag.phase !== "dragging")) return;
-    if (!rows.some((row) => row.kind === "group" && row.project.key === drag.projectKey)) machine.cancel();
+    if (!drag) return;
+    if (!draggableKeys.has(drag.projectKey)) machine.cancel();
     else machine.updateDrag();
-  }, [rows, offsets, machine]);
-
-  useEffect(() => {
-    if (!enabled) machine.cancel();
-  }, [enabled, machine]);
+  }, [draggableKeys, machine]);
 
   const dragging = state?.phase === "dragging";
   // The ghost mounts with the drag; it gets its place before it is painted.
@@ -518,5 +521,5 @@ export function useGroupDrag(options: GroupDragOptions): GroupDragApi {
     return { ...state, source };
   }, [state, blocks]);
 
-  return { view, handlers: machine.handlers, onClickCapture, onPointerDownCapture };
+  return { view, draggableKeys, handlers: machine.handlers, onClickCapture, onPointerDownCapture };
 }

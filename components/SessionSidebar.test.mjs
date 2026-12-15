@@ -9,8 +9,10 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { SessionSidebar, nearestEnabledKey, handOffDisabledKeyFocus, sameIdsOr } = await jiti.import("./SessionSidebar.tsx");
+const { SessionSidebar, projectMoveMenuItems, nearestEnabledKey, handOffDisabledKeyFocus, sameIdsOr } = await jiti.import("./SessionSidebar.tsx");
 const { buildSessionTree, getRowOffsets, getVisibleRowIndices } = await jiti.import("@/lib/session-tree.ts");
+
+const { UNASSIGNED } = await jiti.import("@/lib/project-groups.ts");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 const globalStyles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
@@ -33,6 +35,22 @@ function between(startAnchor, endAnchor) {
 function callbackBody(name) {
   return between(`const ${name} = `, "\n  const ");
 }
+
+test("project menus offer moves only for pins, disabling the outer directions", () => {
+  const projects = [
+    { key: "/a", pinned: true }, { key: "/b", pinned: true },
+    { key: "/c", pinned: false }, { key: "/d", pinned: false }, { key: UNASSIGNED, pinned: false },
+  ];
+  const moves = [];
+  const menus = projects.map((project) => projectMoveMenuItems(projects, project, (key) => key, (...move) => moves.push(move)));
+  assert.deepEqual(menus.map((items) => items.map(({ id, disabled }) => [id, disabled])), [
+    [["move-up", true], ["move-down", false]],
+    [["move-up", false], ["move-down", true]],
+    [], [], [],
+  ]);
+  for (const item of menus.flat()) item.onSelect();
+  assert.deepEqual(moves, [["/a", "/b", "after"], ["/b", "/a", "before"]]);
+});
 
 function session(id, { project = "/work/alpha", modified = BASE, ...rest } = {}) {
   const time = new Date(modified).toISOString();

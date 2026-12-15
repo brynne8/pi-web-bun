@@ -156,7 +156,7 @@ export interface SessionTreeProps {
   reveal?: SessionTreeReveal | null;
   /** The reveal request with this id was scrolled to or dropped: the parent lets go of it. */
   onRevealHandled?(id: number): void;
-  /** A group dropped next to another of its band. Without it no group can be dragged. */
+  /** A pinned project dropped next to another pinned project. Without it no group can be dragged. */
   onMoveGroup?(projectKey: string, anchorKey: string, position: ProjectMovePosition): void;
 }
 
@@ -277,21 +277,12 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
   }, []);
 
   const offsets = useMemo(() => getRowOffsets(rows, layout), [rows, layout]);
-  // A group header can be dragged to another place in its band (pinned
-  // projects, or the others) when the band has another group.
-  const canMoveGroups = Boolean(props.onMoveGroup);
-  const groupsPerBand = useMemo(() => {
-    const count = { pinned: 0, other: 0 };
-    for (const row of rows) {
-      if (row.kind === "group" && row.project.key !== UNASSIGNED) count[row.project.pinned ? "pinned" : "other"]++;
-    }
-    return count;
-  }, [rows]);
+
   const groupDrag = useGroupDrag({
     rows,
     offsets,
     layout,
-    enabled: canMoveGroups && !loading,
+    enabled: Boolean(props.onMoveGroup) && !loading,
     scrollRef,
     innerRef,
     treeRef,
@@ -485,7 +476,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
                     menuOpen={menuOpen}
                     renaming={renaming}
                     // A header that is a name field is no handle to drag.
-                    canDrag={row.project.key !== UNASSIGNED && canMoveGroups && !renaming && groupsPerBand[row.project.pinned ? "pinned" : "other"] > 1}
+                    canDrag={!renaming && groupDrag.draggableKeys.has(row.project.key)}
                     dragPhase={dragView?.projectKey === row.project.key ? dragView.phase : null}
                     drag={groupDrag.handlers}
                     handlers={handlersRef}
