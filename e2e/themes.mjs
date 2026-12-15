@@ -130,6 +130,7 @@ try {
         }) && box.right <= document.documentElement.clientWidth;
       }), true, `Theme names must fit their swatches at ${width}px`);
       await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByText("No sessions found", { exact: true }).waitFor({ state: "attached" });
       await expectTheme(theme);
       await openSettings();
       await expectTheme(theme); // Opening the panel must not switch themes.
