@@ -1159,8 +1159,8 @@ html.dark .markdown-body strong {
 .chat-extra-actions > div > button > span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 .chat-extra-actions > div > button > svg, .chat-extra-actions > button > svg { width: 15px; height: 15px; flex: none; }
 @container write (max-width: 560px) {
-  .chat-input-controls:has(.chat-extra > button[aria-expanded=true]) .chat-write-primary { display: none; }
-  .chat-extra:has(> button[aria-expanded=true]) { flex: 1; }
+  .chat-input-controls:has(.chat-extra:not([data-phone]) > button[aria-expanded=true]) .chat-write-primary { display: none; }
+  .chat-extra:not([data-phone]):has(> button[aria-expanded=true]) { flex: 1; }
   .chat-extra-actions { border-left: 0; padding: 0; flex: 1; justify-content: space-evenly; }
   .chat-extra-actions > div { position: static !important; }
   .chat-extra-actions .motion-open-up { right: 0 !important; left: auto !important; max-width: 100% !important; }
@@ -1196,8 +1196,23 @@ html.dark .markdown-body strong {
     width: 44px; height: 44px !important;
   }
   .chat-heading .chat-subject { margin-inline: 0; }
-  .chat-heading-actions > button, .chat-extra > button { width: 40px; height: 40px !important; }
+  .chat-heading-actions > button { width: 40px; height: 40px !important; }
+  .chat-extra > button { width: 44px; height: 44px !important; }
+  .chat-write-footer:has(.mobile-composer-settings) { position: static; }
+  .chat-input-controls .composer-skills { min-width: 44px; min-height: 44px; }
+  html[data-keyboard-open] .chat-input-shell { padding-block: 4px 6px !important; }
   .chat-write { padding: 7px; }
+  .chat-write:has(.mobile-skill-picker, .mobile-composer-settings) .chat-input-textarea,
+  html[data-keyboard-open] .chat-input-textarea {
+    max-height: clamp(30px, calc(var(--app-viewport-height, 100dvh) - 264px), 200px) !important;
+    overflow-y: auto !important;
+  }
+}
+@media (max-width: 360px) {
+  .chat-input-shell { padding-left: 9px !important; }
+  .chat-write-footer, .chat-input-controls, .chat-write-primary { gap: 1px; }
+  .chat-input-controls .composer-skills { padding-inline: 4px; gap: 3px; }
+  .chat-input-controls .model-selector > button { font-size: 12px !important; }
 }
 .chat-input-textarea {
   font-size: calc(14px + var(--chat-font-size-offset, 0px));
@@ -1951,6 +1966,9 @@ html.dark :is(button, summary, [role="button"], [role="tab"], [role="menuitem"],
   }
   .chat-input-shell {
     padding-right: 16px !important;
+  }
+  @media (max-width: 360px) {
+    .chat-input-shell { padding-right: 9px !important; }
   }
   .new-session-brand-name {
     font-size: 26px;

@@ -73,10 +73,8 @@ export function replaceLinksWithMarkdown(
 /**
  * The composer's height cap, as CSS. pi's TUI editor grows to 30% of the
  * terminal's rows (5 lines at least); the composer grows to 30% of the
- * viewport, never under 200 px. `--app-viewport-height` is the visual
- * viewport's height while a phone keyboard is open, so there the cap stays
- * 200 px. Auto-grow reads the box's resolved `max-height`, so this is the one
- * place the cap is set.
+ * viewport with a 200 px floor. On phones, CSS can lower the cap while a
+ * picker or keyboard is open. Auto-grow reads the resolved max-height.
  */
 export const COMPOSER_MAX_HEIGHT = "max(200px, calc(var(--app-viewport-height, 100dvh) * 0.3))";
 

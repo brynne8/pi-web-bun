@@ -294,6 +294,7 @@ components/ChatWindow.tsx              chat composition + completion sound
 components/SessionStatsContent.tsx      current context, cumulative totals and expandable session details
 components/panel-reading.ts             per-chat scroll positions and tool selection in the header panels
 components/ChatInput.tsx               input bar + model/thinking/tools/compact controls
+components/MobileSkillPicker.tsx       searchable skill list above the phone draft
 components/MessageView.tsx             one message (user/assistant/toolCall/toolResult)
 components/PluginToolCard.tsx          an extension tool's sandboxed web card and its fallback
 components/web-card-context.ts         client-safe web card context

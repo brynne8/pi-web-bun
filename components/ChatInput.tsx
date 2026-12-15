@@ -62,7 +62,7 @@ import { useEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
-import type { ToolPreset } from "@/lib/tool-presets";
+import { getToolNamesForPreset, type ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
 import { SidebarMenu } from "./SidebarMenu";
 import { MobileSkillPicker } from "./MobileSkillPicker";
@@ -411,6 +411,12 @@ function subscribeUpwardMenuMaxHeight(
     window.removeEventListener("scroll", scheduleUpdate, true);
     if (frameId !== null) cancelAnimationFrame(frameId);
   };
+}
+
+function ConfigChevron({ back = false }: { back?: boolean }) {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={back ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+  </svg>;
 }
 
 const THINKING_LEVELS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -1410,15 +1416,24 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, []);
 
   useLayoutEffect(resizeTextarea, [value, fontSize, uiFontFamily, uiWeight, resizeTextarea]);
+  useEffect(() => {
+    if (!isMobile) return;
+    const observer = new MutationObserver(resizeTextarea);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-keyboard-open", "style"] });
+    return () => observer.disconnect();
+  }, [isMobile, resizeTextarea]);
 
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     let previousWidth = -1;
+    let previousCap = "";
     const observer = new ResizeObserver(([entry]) => {
-      // Height updates also notify the observer; only remeasure on width changes.
-      if (entry.contentRect.width === previousWidth) return;
+      // Ignore our own height writes, but refit a long draft when the keyboard leaves.
+      const cap = getComputedStyle(ta).maxHeight;
+      if (entry.contentRect.width === previousWidth && cap === previousCap) return;
       previousWidth = entry.contentRect.width;
+      previousCap = cap;
       resizeTextarea();
     });
     observer.observe(ta);
@@ -2224,7 +2239,142 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     setToolDropdownOpen(false);
   }, [controlsMenuOpen]);
 
+  const mobileControls = isMobile && controlsMenuOpen;
+  const configPanel = useRef<HTMLDivElement>(null);
+  const subpage = thinkingDropdownOpen ? "level" : toolDropdownOpen ? "tools" : null;
+  const previousPage = useRef<typeof subpage>(null);
+  const configTitle = t(subpage === "level" ? "chat.reasoningLevel" : subpage === "tools" ? "chat.toolPreset" : "chat.sessionControls");
+  const backToControls = () => {
+    setToolDropdownOpen(false);
+    setThinkingDropdownOpen(false);
+  };
+  const dismissControls = () => {
+    setControlsMenuOpen(false);
+    controlsMenuRef.current?.querySelector("button")?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!mobileControls || !configPanel.current) return;
+    const panel = configPanel.current;
+    const outside = (event: Event) => {
+      if (!controlsMenuRef.current?.contains(event.target as Node)) setControlsMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    const unsubscribe = subscribeUpwardMenuMaxHeight(panel, height => {
+      panel.style.setProperty("--config-space", height + "px");
+    });
+    return () => {
+      unsubscribe();
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [mobileControls]);
+  useLayoutEffect(() => {
+    const panel = configPanel.current;
+    const previous = previousPage.current;
+    previousPage.current = mobileControls ? subpage : null;
+    if (!mobileControls || !panel) return;
+    const target = subpage ? panel.querySelector<HTMLElement>('[aria-selected="true"]')
+      : previous && panel.querySelector<HTMLElement>(`[data-setting="${previous}"]`);
+    (target || panel).focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }, [mobileControls, subpage]);
 
+  const phoneToolName = (preset: ToolPresetLabel) => {
+    if (preset === "read-only") return t("chat.readOnlyPreset");
+    if (preset === "default") return t("chat.readWritePreset");
+    return toolPresetName(preset);
+  };
+  const phoneLevel = thinkingDisplayLabel === (resolvedThinkingLevel ?? "auto")
+    ? t(`chat.level.${thinkingDisplayLabel}`) : thinkingDisplayLabel;
+  const reasoningOptions = onThinkingLevelChange && thinkingDropdownOpen && (THINKING_LEVELS.filter((lvl) => {
+    if (!availableThinkingLevels) return true;
+    if (lvl === "auto") return true;
+    return availableThinkingLevels.includes(lvl);
+  }).map((lvl) => {
+    const isActive = lvl === "auto"
+      ? isAutoThinkingSelection
+      : !isAutoThinkingSelection && resolvedThinkingLevel === lvl;
+    const desc = t(THINKING_LEVEL_DESC_KEYS[lvl]);
+    const mappedVal = (lvl !== "auto" && thinkingLevelMap) ? thinkingLevelMap[lvl] : undefined;
+    const displayLabel = (mappedVal != null && mappedVal !== lvl) ? mappedVal : lvl;
+    const showOriginal = mappedVal != null && mappedVal !== lvl;
+    return (
+      <SelectorRow
+        key={lvl}
+        active={isActive}
+        onSelect={() => {
+          setThinkingDropdownOpen(false);
+          if (lvl === "auto") {
+            if (!isAutoThinkingSelection) onThinkingLevelChange("auto");
+            return;
+          }
+          if (!isActive || isAutoThinkingSelection) onThinkingLevelChange(lvl);
+        }}
+        gutter={Boolean(onSetDefaultThinkingLevel)}
+        star={onSetDefaultThinkingLevel && lvl !== "auto"
+          ? {
+              isDefault: savedDefaultThinkingLevel === lvl,
+              saveLabel: t("chat.saveDefaultThinking"),
+              defaultLabel: t("chat.defaultThinking"),
+              onSave: () => {
+                setThinkingDropdownOpen(false);
+                onSetDefaultThinkingLevel(lvl);
+              },
+            }
+          : undefined}
+      >
+        <span style={{ flex: 1 }}>
+          {isMobile && !showOriginal ? t(`chat.level.${lvl}`) : displayLabel}
+          {showOriginal && <span style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)", marginLeft: 5 }}>({lvl})</span>}
+        </span>
+        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 8 }}>{isMobile && !showOriginal ? lvl : desc}</span>
+      </SelectorRow>
+    );
+  }));
+  const toolOptions = onToolPresetChange && toolDropdownOpen && (TOOL_PRESETS.map((lvl) => {
+    const preset = TOOL_PRESET_MAP[lvl];
+    const isActive = (toolPreset ?? "configured") === preset;
+    const label = isMobile ? phoneToolName(lvl) : toolPresetName(lvl);
+    return (
+      <button
+        key={lvl}
+        type="button" role={isMobile ? "option" : undefined} aria-selected={isMobile ? isActive : undefined}
+        onClick={() => { setToolDropdownOpen(false); if (!isActive) onToolPresetChange(preset); }}
+        style={{
+          display: "flex", alignItems: "center", gap: 8,
+          width: "100%", padding: "7px 12px",
+          background: isActive ? "var(--bg-selected)" : "none",
+          border: "none",
+          color: isActive ? "var(--text)" : "var(--text-muted)",
+          cursor: "pointer", fontSize: 12, textAlign: "left",
+          fontWeight: isActive ? 600 : 400,
+          whiteSpace: "nowrap",
+        }}
+        onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
+        onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "none"; }}
+      >
+        {isActive
+          ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>
+          : <span style={{ width: 10, flexShrink: 0 }} />}
+        <span style={{ flex: 1 }}>{label}</span>
+        <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 8 }}>{isMobile ? getToolNamesForPreset(preset)?.join(", ") || lvl : lvl}</span>
+      </button>
+    );
+  }));
+  const soundIcon = onSoundToggle && (soundEnabled ? (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+  ) : (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <line x1="23" y1="9" x2="17" y2="15" />
+      <line x1="17" y1="9" x2="23" y2="15" />
+    </svg>
+  ));
 
   return (
     <fieldset
@@ -3260,289 +3410,250 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             )}
           </div>
 
-          <div ref={controlsMenuRef} className="chat-extra" onKeyDown={(event) => {
-            if (event.key !== "Escape" || !controlsMenuOpen) return;
+          <div ref={controlsMenuRef} className="chat-extra" data-phone={isMobile || undefined} onKeyDown={(event) => {
+            if (event.key !== "Escape" || !controlsMenuOpen || event.nativeEvent.isComposing) return;
+            event.preventDefault();
             event.stopPropagation();
-            setToolDropdownOpen(false);
-            setThinkingDropdownOpen(false);
-            setControlsMenuOpen(false);
-            controlsMenuRef.current?.querySelector("button")?.focus();
+            if (mobileControls && subpage) backToControls();
+            else dismissControls();
           }}>
             <button type="button" title={t("chat.moreControls")} aria-label={t("chat.moreControls")}
+              aria-haspopup={isMobile ? "dialog" : undefined}
               aria-expanded={controlsMenuOpen} onClick={() => setControlsMenuOpen((open) => !open)}>
               <ActionIcon name="controls" />
             </button>
-            <div className="chat-extra-actions" hidden={!controlsMenuOpen}>
-            {onThinkingLevelChange && (
-              <div ref={thinkingDropdownRef} className="composer-choice">
-                <button
-                  onClick={() => setThinkingDropdownOpen((v) => !v)}
-                  title={isStreaming
-                    ? t("chat.currentReasoning", { level: thinkingDisplayLabel })
-                    : t("chat.changeReasoning", { level: thinkingDisplayLabel })}
-                  aria-label={t("chat.changeReasoningLabel")}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                    padding: isMobile ? "0 10px" : "8px 12px",
-                    width: isMobile ? "auto" : undefined,
-                    height: controlSize,
-                    background: thinkingDropdownOpen ? "var(--bg-hover)" : "none",
-                    border: "none",
-                    borderRadius: 9,
-                    color: "var(--text-muted)",
-                    cursor: "pointer",
-                    fontSize: 12,
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "var(--bg-hover)";
-                    e.currentTarget.style.color = "var(--text)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = thinkingDropdownOpen ? "var(--bg-hover)" : "none";
-                    e.currentTarget.style.color = "var(--text-muted)";
-                  }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9.5 2A5.5 5.5 0 0 0 4 7.5c0 1.7.78 3.21 2 4.21V14a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-2.29c1.22-1 2-2.51 2-4.21A5.5 5.5 0 0 0 9.5 2z" />
-                    <line x1="7" y1="18" x2="12" y2="18" />
-                    <line x1="8" y1="21" x2="11" y2="21" />
-                  </svg>
-                  {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{thinkingDisplayLabel}</span>}
-                </button>
-                {thinkingDropdownOpen && (
-                  <div className="motion-open-up" style={{
-                    position: "absolute", bottom: "calc(100% + 6px)",
-                    left: 0,
-                    zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
-                    borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
-                    overflow: "hidden", minWidth: 180,
-                  }}>
-                    {THINKING_LEVELS.filter((lvl) => {
-                      if (!availableThinkingLevels) return true;
-                      if (lvl === "auto") return true;
-                      return availableThinkingLevels.includes(lvl);
-                    }).map((lvl) => {
-                      const isActive = lvl === "auto"
-                        ? isAutoThinkingSelection
-                        : !isAutoThinkingSelection && resolvedThinkingLevel === lvl;
-                      const desc = t(THINKING_LEVEL_DESC_KEYS[lvl]);
-                      const mappedVal = (lvl !== "auto" && thinkingLevelMap) ? thinkingLevelMap[lvl] : undefined;
-                      const displayLabel = (mappedVal != null && mappedVal !== lvl) ? mappedVal : lvl;
-                      const showOriginal = mappedVal != null && mappedVal !== lvl;
-                      return (
-                        <SelectorRow
-                          key={lvl}
-                          active={isActive}
-                          onSelect={() => {
-                            setThinkingDropdownOpen(false);
-                            if (lvl === "auto") {
-                              if (!isAutoThinkingSelection) onThinkingLevelChange("auto");
-                              return;
-                            }
-                            if (!isActive || isAutoThinkingSelection) onThinkingLevelChange(lvl);
-                          }}
-                          gutter={Boolean(onSetDefaultThinkingLevel)}
-                          star={onSetDefaultThinkingLevel && lvl !== "auto"
-                            ? {
-                                isDefault: savedDefaultThinkingLevel === lvl,
-                                saveLabel: t("chat.saveDefaultThinking"),
-                                defaultLabel: t("chat.defaultThinking"),
-                                onSave: () => {
-                                  setThinkingDropdownOpen(false);
-                                  onSetDefaultThinkingLevel(lvl);
-                                },
-                              }
-                            : undefined}
-                        >
-                          <span style={{ flex: 1 }}>
-                            {displayLabel}
-                            {showOriginal && <span style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)", marginLeft: 5 }}>({lvl})</span>}
-                          </span>
-                          <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 8 }}>{desc}</span>
-                        </SelectorRow>
-                      );
-                    })}
+            {mobileControls && (
+              <div ref={configPanel} className="mobile-composer-settings" role="dialog" aria-label={configTitle} tabIndex={-1}>
+                <div className="composer-settings-head">
+                  {subpage && <button type="button" aria-label={t("skills.documentBack")} onClick={backToControls}>
+                    <ConfigChevron back />
+                  </button>}
+                  <strong>{configTitle}</strong>
+                  <button type="button" aria-label={t("chat.close")} onClick={dismissControls}><ActionIcon name="close" /></button>
+                </div>
+                {subpage ? (
+                  <div className="composer-settings-options" role="listbox" aria-label={configTitle}>
+                    {subpage === "level" ? reasoningOptions : toolOptions}
+                  </div>
+                ) : (
+                  <div className="composer-settings-rows">
+                    {onThinkingLevelChange && (
+                      <button type="button" data-setting="level" onClick={() => setThinkingDropdownOpen(true)}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                          <path d="M9 15c0-3-3-3.5-3-7a6 6 0 1 1 12 0c0 3.5-3 4-3 7H9Zm0 3h6m-5 3h4" />
+                        </svg>
+                        <span>{t("chat.reasoningLevel")}</span><span>{phoneLevel}</span><ConfigChevron />
+                      </button>
+                    )}
+                    {onToolPresetChange && (
+                      <button type="button" data-setting="tools" disabled={isStreaming}
+                        onClick={event => { if (!isStrayClick(event)) setToolDropdownOpen(true); }}>
+                        <ActionIcon name="tools" /><span>{t("chat.toolPreset")}</span>
+                        <span>{phoneToolName(rawToolPresetLabel as ToolPresetLabel)}</span><ConfigChevron />
+                      </button>
+                    )}
+                    {onSoundToggle && (
+                      <button type="button" role="switch" aria-checked={!!soundEnabled} onClick={onSoundToggle}>
+                        {soundIcon}<span>{t("chat.completionSound")}</span><i aria-hidden="true" />
+                      </button>
+                    )}
+                    {onCompact && (
+                      <button type="button" data-setting="compact" data-stopping={isCompacting || undefined}
+                        disabled={isCompacting ? !onAbortCompaction : isStreaming}
+                        onClick={event => {
+                          if (isCompacting) onAbortCompaction?.();
+                          else if (!isStrayClick(event)) onCompact();
+                        }}>
+                        {isCompacting ? <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="4" y="4" width="10" height="10" rx="1" fill="currentColor" /></svg>
+                          : <ActionIcon name="compact" />}
+                        <span>{t(isCompacting ? "chat.stopCompaction" : "chat.compactContext")}</span>
+                      </button>
+                    )}
+                    {isStreaming && (onToolPresetChange || (onCompact && !isCompacting)) && <p>{t("chat.busyWhileRunning")}</p>}
                   </div>
                 )}
               </div>
             )}
-            {onToolPresetChange && (
-              <div ref={toolDropdownRef} className="composer-choice" style={{
-                // On a phone the menu opens from the strip's right edge, not
-                // the button's: its preset descriptions are wider than the room
-                // right of the button, so it ran off the screen.
-                position: "static",
-              }} title={isStreaming ? t("chat.busyWhileRunning") : undefined}>
-                <button
-                  onClick={(e) => { if (!isStreaming && !isStrayClick(e)) setToolDropdownOpen((v) => !v); }}
-                  disabled={isStreaming}
-                  title={isStreaming ? undefined : t("chat.changeToolPreset") + `: ${toolPresetLabel}`}
-                  aria-label={t("chat.changeToolPreset")}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                    padding: isMobile ? "0 10px" : "8px 12px",
-                    width: isMobile ? "auto" : undefined,
-                    height: controlSize,
-                    background: toolDropdownOpen ? "var(--bg-hover)" : "none",
-                    border: "none",
-                    borderRadius: 9,
-                    color: "var(--text-muted)",
-                    cursor: isStreaming ? "not-allowed" : "pointer",
-                    fontSize: 12,
-                    opacity: isStreaming ? 0.5 : 1,
-                  }}
-                  onMouseEnter={(e) => {
-                    if (isStreaming) return;
-                    e.currentTarget.style.background = "var(--bg-hover)";
-                    e.currentTarget.style.color = "var(--text)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = toolDropdownOpen ? "var(--bg-hover)" : "none";
-                    e.currentTarget.style.color = "var(--text-muted)";
-                  }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-                  </svg>
-                  {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{toolPresetLabel}</span>}
-                </button>
-                {toolDropdownOpen && (
-                  <div className="motion-open-up" style={{
-                    position: "absolute",
-                    bottom: "calc(100% + 6px)",
-                    right: 0,
-                    maxWidth: isMobile ? "calc(100vw - 16px)" : undefined,
-                    zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
-                    borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
-                    overflow: "hidden", minWidth: 120,
-                  }}>
-                    {TOOL_PRESETS.map((lvl) => {
-                      const preset = TOOL_PRESET_MAP[lvl];
-                      const isActive = (toolPreset ?? "configured") === preset;
-                      const label = toolPresetName(lvl);
-                      return (
-                        <button
-                          key={lvl}
-                          onClick={() => { setToolDropdownOpen(false); if (!isActive) onToolPresetChange(preset); }}
-                          style={{
-                            display: "flex", alignItems: "center", gap: 8,
-                            width: "100%", padding: "7px 12px",
-                            background: isActive ? "var(--bg-selected)" : "none",
-                            border: "none",
-                            color: isActive ? "var(--text)" : "var(--text-muted)",
-                            cursor: "pointer", fontSize: 12, textAlign: "left",
-                            fontWeight: isActive ? 600 : 400,
-                            whiteSpace: "nowrap",
-                          }}
-                          onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
-                          onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "none"; }}
-                        >
-                          {isActive
-                            ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>
-                            : <span style={{ width: 10, flexShrink: 0 }} />}
-                          <span style={{ flex: 1 }}>{label}</span>
-                          <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 8 }}>{lvl}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {onCompact && (() => {
-              // The run owns this slot's space while it streams: keeping the button
-              // here and inert is what stops a Stop click from reaching compaction.
-              // `isStrayClick` stays as the second line of defence for the phone's
-              // More controls popup, which re-enables this button in place.
-              const compactBlocked = isStreaming && !isCompacting;
-              return (
-                <div className="composer-compact" title={compactBlocked ? t("chat.busyWhileRunning") : undefined}>
+            {!isMobile && (
+              <div className="chat-extra-actions" hidden={!controlsMenuOpen}>
+              {onThinkingLevelChange && (
+                <div ref={thinkingDropdownRef} className="composer-choice">
                   <button
-                    onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStrayClick(e)) onCompact(); }}
-                    disabled={compactBlocked}
+                    onClick={() => setThinkingDropdownOpen((v) => !v)}
+                    title={isStreaming
+                      ? t("chat.currentReasoning", { level: thinkingDisplayLabel })
+                      : t("chat.changeReasoning", { level: thinkingDisplayLabel })}
+                    aria-label={t("chat.changeReasoningLabel")}
                     style={{
                       display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                      padding: isMobile ? "0 6px" : "8px 12px",
-                      width: isMobile ? "auto" : undefined,
+                      padding: "8px 12px",
                       height: controlSize,
-                      background: isCompacting ? "rgba(239,68,68,0.08)" : "none",
+                      background: thinkingDropdownOpen ? "var(--bg-hover)" : "none",
                       border: "none",
                       borderRadius: 9,
-                      color: isCompacting ? "var(--danger)" : "var(--text-muted)",
-                      cursor: compactBlocked ? "not-allowed" : "pointer",
+                      color: "var(--text-muted)",
+                      cursor: "pointer",
                       fontSize: 12,
-                      opacity: compactBlocked ? 0.45 : 1,
-                      transition: "background 0.12s, color 0.12s",
                     }}
                     onMouseEnter={(e) => {
-                      if (compactBlocked) return;
-                      e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
-                      e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text)";
+                      e.currentTarget.style.background = "var(--bg-hover)";
+                      e.currentTarget.style.color = "var(--text)";
                     }}
                     onMouseLeave={(e) => {
-                      // Always reset: the run can start under a hovered button, and a
-                      // disabled one never fires another mouseenter to clear it.
-                      e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.08)" : "none";
-                      e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text-muted)";
+                      e.currentTarget.style.background = thinkingDropdownOpen ? "var(--bg-hover)" : "none";
+                      e.currentTarget.style.color = "var(--text-muted)";
                     }}
-                    title={isCompacting ? t("chat.stopCompaction") : compactBlocked ? undefined : t("chat.compactContext")}
-                    aria-label={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
                   >
-                    {isCompacting ? (
-                      <><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compacting")}</span>}</>
-                    ) : (
-                      <><ActionIcon name="compact" />{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}</>
-                    )}
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9.5 2A5.5 5.5 0 0 0 4 7.5c0 1.7.78 3.21 2 4.21V14a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-2.29c1.22-1 2-2.51 2-4.21A5.5 5.5 0 0 0 9.5 2z" />
+                      <line x1="7" y1="18" x2="12" y2="18" />
+                      <line x1="8" y1="21" x2="11" y2="21" />
+                    </svg>
+                    <span style={{ whiteSpace: "nowrap" }}>{thinkingDisplayLabel}</span>
                   </button>
+                  {thinkingDropdownOpen && (
+                    <div className="motion-open-up" style={{
+                      position: "absolute", bottom: "calc(100% + 6px)",
+                      left: 0,
+                      zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
+                      borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
+                      overflow: "hidden", minWidth: 180,
+                    }}>
+                      {reasoningOptions}
+                    </div>
+                  )}
                 </div>
-              );
-            })()}
+              )}
+              {onToolPresetChange && (
+                <div ref={toolDropdownRef} className="composer-choice" style={{ position: "static" }} title={isStreaming ? t("chat.busyWhileRunning") : undefined}>
+                  <button
+                    onClick={(e) => { if (!isStreaming && !isStrayClick(e)) setToolDropdownOpen((v) => !v); }}
+                    disabled={isStreaming}
+                    title={isStreaming ? undefined : t("chat.changeToolPreset") + `: ${toolPresetLabel}`}
+                    aria-label={t("chat.changeToolPreset")}
+                    style={{
+                      display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                      padding: "8px 12px",
+                      height: controlSize,
+                      background: toolDropdownOpen ? "var(--bg-hover)" : "none",
+                      border: "none",
+                      borderRadius: 9,
+                      color: "var(--text-muted)",
+                      cursor: isStreaming ? "not-allowed" : "pointer",
+                      fontSize: 12,
+                      opacity: isStreaming ? 0.5 : 1,
+                    }}
+                    onMouseEnter={(e) => {
+                      if (isStreaming) return;
+                      e.currentTarget.style.background = "var(--bg-hover)";
+                      e.currentTarget.style.color = "var(--text)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = toolDropdownOpen ? "var(--bg-hover)" : "none";
+                      e.currentTarget.style.color = "var(--text-muted)";
+                    }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                    </svg>
+                    <span style={{ whiteSpace: "nowrap" }}>{toolPresetLabel}</span>
+                  </button>
+                  {toolDropdownOpen && (
+                    <div className="motion-open-up" style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 6px)",
+                      right: 0,
+                      zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
+                      borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
+                      overflow: "hidden", minWidth: 120,
+                    }}>
+                      {toolOptions}
+                    </div>
+                  )}
+                </div>
+              )}
 
-            {onSoundToggle !== undefined && (
-              <button
-                onClick={onSoundToggle}
-                 title={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
-                 aria-label={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                  width: controlSize,
-                  height: controlSize,
-                  padding: 0,
-                  background: "none",
-                  border: "none",
-                  borderRadius: 9,
-                  color: soundEnabled ? "var(--text-muted)" : "var(--text-dim)",
-                  cursor: "pointer",
-                  opacity: soundEnabled ? 1 : 0.55,
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text)";
-                  e.currentTarget.style.opacity = "1";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "none";
-                  e.currentTarget.style.color = soundEnabled ? "var(--text-muted)" : "var(--text-dim)";
-                  e.currentTarget.style.opacity = soundEnabled ? "1" : "0.55";
-                }}
-              >
-                {soundEnabled ? (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                  </svg>
-                ) : (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <line x1="23" y1="9" x2="17" y2="15" />
-                    <line x1="17" y1="9" x2="23" y2="15" />
-                  </svg>
-                )}
-              </button>
+              {onCompact && (() => {
+                // The run owns this slot's space while it streams: keeping the button
+                // here and inert is what stops a Stop click from reaching compaction.
+                // `isStrayClick` stays as the second line of defence for the phone's
+                // More controls popup, which re-enables this button in place.
+                const compactBlocked = isStreaming && !isCompacting;
+                return (
+                  <div className="composer-compact" title={compactBlocked ? t("chat.busyWhileRunning") : undefined}>
+                    <button
+                      onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStrayClick(e)) onCompact(); }}
+                      disabled={compactBlocked}
+                      style={{
+                        display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                        padding: "8px 12px",
+                        height: controlSize,
+                        background: isCompacting ? "rgba(239,68,68,0.08)" : "none",
+                        border: "none",
+                        borderRadius: 9,
+                        color: isCompacting ? "var(--danger)" : "var(--text-muted)",
+                        cursor: compactBlocked ? "not-allowed" : "pointer",
+                        fontSize: 12,
+                        opacity: compactBlocked ? 0.45 : 1,
+                        transition: "background 0.12s, color 0.12s",
+                      }}
+                      onMouseEnter={(e) => {
+                        if (compactBlocked) return;
+                        e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
+                        e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text)";
+                      }}
+                      onMouseLeave={(e) => {
+                        // Always reset: the run can start under a hovered button, and a
+                        // disabled one never fires another mouseenter to clear it.
+                        e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.08)" : "none";
+                        e.currentTarget.style.color = isCompacting ? "var(--danger)" : "var(--text-muted)";
+                      }}
+                      title={isCompacting ? t("chat.stopCompaction") : compactBlocked ? undefined : t("chat.compactContext")}
+                      aria-label={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
+                    >
+                      {isCompacting ? (
+                        <><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg><span style={{ whiteSpace: "nowrap" }}>{t("chat.compacting")}</span></>
+                      ) : (
+                        <><ActionIcon name="compact" /><span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span></>
+                      )}
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {onSoundToggle !== undefined && (
+                <button
+                  onClick={onSoundToggle}
+                   title={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
+                   aria-label={soundEnabled ? t("chat.disableSound") : t("chat.enableSound")}
+                  style={{
+                    display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                    width: controlSize,
+                    height: controlSize,
+                    padding: 0,
+                    background: "none",
+                    border: "none",
+                    borderRadius: 9,
+                    color: soundEnabled ? "var(--text-muted)" : "var(--text-dim)",
+                    cursor: "pointer",
+                    opacity: soundEnabled ? 1 : 0.55,
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = "var(--bg-hover)";
+                    e.currentTarget.style.color = "var(--text)";
+                    e.currentTarget.style.opacity = "1";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "none";
+                    e.currentTarget.style.color = soundEnabled ? "var(--text-muted)" : "var(--text-dim)";
+                    e.currentTarget.style.opacity = soundEnabled ? "1" : "0.55";
+                  }}
+                >
+                  {soundIcon}
+                </button>
+              )}
+              </div>
             )}
-            </div>
           </div>
         </div>
         {!(isStreaming && !bashMode) && (

@@ -3746,8 +3746,8 @@ span.token.table {
 }
 
 /* While the software keyboard is up (set by useViewportHeight), only a few
-   hundred pixels remain above it. Hand them to the conversation: collapse the
-   model/controls row, the extension status shelf and a fresh composer's
+   hundred pixels remain above it. Keep the composer actions available, but
+   collapse the extension status shelf and a fresh composer's
    project bar, and drop the home indicator inset the keyboard already
    covers. They come back when the keyboard closes. Phone landscape is wider
    than the mobile breakpoint but leaves the least room of all, so short
@@ -3755,12 +3755,6 @@ span.token.table {
    leaves them enough height. */
 @media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
   html[data-keyboard-open] .extension-status-shelf {
-    display: none !important;
-  }
-  /* Except while its model picker is open: the picker's filter is the field
-     the keyboard is for, and hiding its row would hide the picker (#1271).
-     Its own rule, so a browser without :has() drops only this one. */
-  html[data-keyboard-open] .chat-input-controls:not(:has(.model-selector [role="listbox"])) {
     display: none !important;
   }
   html[data-keyboard-open] .chat-content {

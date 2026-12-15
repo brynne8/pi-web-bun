@@ -39,6 +39,18 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   try {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     await trigger.filter({ hasText: "Model 0" }).waitFor();
+    if (mobile) {
+      const more = page.locator(".chat-extra > button");
+      await more.click();
+      const panel = page.locator(".mobile-composer-settings");
+      const tools = panel.locator('[data-setting="tools"]');
+      await tools.click();
+      await panel.getByRole("listbox").waitFor();
+      await page.keyboard.press("Escape");
+      assert.ok(await tools.evaluate(button => button === document.activeElement));
+      await page.keyboard.press("Escape");
+      assert.ok(await more.evaluate(button => button === document.activeElement));
+    }
     await trigger.click();
     await filter.click();
     await filter.evaluate((input) => { window.__modelFilter = input; });
@@ -47,7 +59,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.getByRole("option", { name: "Model 0", exact: true }).waitFor({ state: "detached" });
     await assertVisibleAndFocused();
     if (mobile) {
-      // The keyboard hides the controls row, but not while its picker is open (#1271).
+      // The controls and focused filter must both survive the keyboard opening (#1271).
       await setViewport({ height: 450 });
       await page.waitForFunction(() => document.documentElement.dataset.keyboardOpen === "true");
       await assertVisibleAndFocused();
