@@ -79,6 +79,10 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       page.on(event, (request) => { if (isBrowse(request)) browsing -= 1; });
     }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // With full keyboard access off, macOS WebKit uses Option+Tab to include buttons.
+    await page.setContent("<input><button>Next</button><input>");
+    await page.locator("input").first().press("Tab");
+    const tabToButton = await page.locator("button:focus").count() ? "Tab" : "Alt+Tab";
     const newButton = page.locator(".sidebar-new-button");
     const chooser = page.locator(".sidebar-workplace");
     const picker = page.getByRole("dialog", { name: "Select directory" });
@@ -134,7 +138,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       }
       await nextFrames();
     };
-    const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
+    const expectFocus = locator => locator.and(page.locator(":focus")).waitFor();
     // Cancel (its button, or Escape): the dialog goes, the session stays
     // selected, and focus goes back to `opener` (on a desktop: a phone's
     // sidebar may close over it).
@@ -156,23 +160,23 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A removed worktree whose repository is known: Continue offers the root.
       await open(fixture.worktree);
       await openWorkplace(fixture.worktree.root);
-      assert.ok(await focused(chooser.getByRole("button", { name: /^Continue in / })));
+      await expectFocus(chooser.getByRole("button", { name: /^Continue in / }));
       await page.keyboard.press("ArrowDown");
-      assert.ok(await focused(choose));
+      await expectFocus(choose);
       await page.keyboard.press("Enter");
       await search.waitFor();
-      assert.ok(await focused(search));
+      await expectFocus(search);
       const repo = chooser.getByText(fixture.worktree.root, { exact: true });
       assert.equal(await repo.count(), 0, "the primary project is omitted from recents");
       await search.fill(fixture.worktree.root);
       await repo.waitFor();
       await page.keyboard.press("ArrowDown");
-      assert.ok(await focused(repo.locator("..")));
+      await expectFocus(repo.locator(".."));
       await page.keyboard.press("Escape");
-      assert.equal(await search.inputValue(), "");
-      assert.ok(await focused(search));
+      await search.and(page.locator(":placeholder-shown")).waitFor();
+      await expectFocus(search);
       await page.keyboard.press("Escape");
-      assert.ok(await focused(choose));
+      await expectFocus(choose);
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
@@ -184,8 +188,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await openWorkplace();
       await choose.click();
       await search.fill("no matching project here");
-      await page.keyboard.press("Tab");
-      assert.ok(await focused(browse));
+      await search.press(tabToButton);
+      await expectFocus(browse);
       await page.keyboard.press("Enter");
       await pickerSettled();
       await picker.getByRole("button", { name: "New directory", exact: true }).click();
@@ -196,9 +200,9 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await cancelKeeps(fixture.plain, browse);
       assert.equal(await search.inputValue(), "no matching project here");
       await page.keyboard.press("Escape");
-      assert.equal(await search.inputValue(), "");
+      await search.and(page.locator(":placeholder-shown")).waitFor();
       await page.keyboard.press("Escape");
-      assert.ok(await focused(choose));
+      await expectFocus(choose);
       await page.keyboard.press("Escape");
       await chooser.waitFor({ state: "hidden" });
 
@@ -217,7 +221,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
         await chooser.waitFor();
         await page.keyboard.press("Escape");
         await chooser.waitFor({ state: "hidden" });
-        assert.ok(await focused(input));
+        await expectFocus(input);
       }
 
       // Another project's "+" starts in that project's root at once.

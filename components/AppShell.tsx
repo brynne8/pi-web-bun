@@ -69,6 +69,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
+import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import { useFileHints } from "@/hooks/useFileHints";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
@@ -619,16 +620,7 @@ export function AppShell() {
         panel.focus();
       }
     }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setSidebarOpen(false);
-    };
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown, true);
-    };
+    return listenForPanelEscape(document, () => setSidebarOpen(false));
   }, [isMobile, sidebarOpen, sidebarResizer.panelRef]);
 
   useEffect(() => {
