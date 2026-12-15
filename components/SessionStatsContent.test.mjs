@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nProvider } from "../hooks/useI18n.tsx";
-import { getLocalePlugin } from "../lib/i18n/registry.ts";
-import { SessionStatsContent } from "./SessionStatsContent.tsx";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true, tryNative: false });
+const { createElement: h } = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { getLocalePlugin } = await jiti.import("@/lib/i18n/registry.ts");
+const { SessionStatsContent } = await jiti.import("./SessionStatsContent.tsx");
 
 const stats = {
   sessionId: "review-0", sessionFile: "/tmp/a long path/session.jsonl", totalActiveMs: 226000,

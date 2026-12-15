@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agentStatusUrl } from "../lib/agent-client.ts";
+import { createJiti } from "jiti";
 
 // Stored on the assistant message: exercise the session file's cumulative totals,
 // not the much smaller live context reading returned by the agent.
@@ -58,6 +58,8 @@ async function checkNumbers(root, expected) {
 }
 
 export async function checkToolbar(page, base, sessionId) {
+  const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false });
+  const { agentStatusUrl } = await jiti.import("../lib/agent-client.ts");
   const contextUsage = { tokens: 1073052, contextWindow: 1200000, percent: 89.421 };
   const systemPrompt = "Toolbar prompt line\n".repeat(180) + "Last prompt line";
   const tools = [{ name: "read", active: true, description: "Toolbar tool description. ".repeat(500) }];
