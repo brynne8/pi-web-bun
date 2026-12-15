@@ -68,6 +68,7 @@ export async function checkCoreProjectNavigation(page, fixture) {
   // From another project, + targets the main checkout, not the seeded worktree.
   await clickProjectNew(page, fixture.root);
   await expectNewComposer(page, fixture.root);
+  await page.waitForFunction((key) => document.querySelector('[data-row-key^="group:"]')?.dataset.rowKey === "group:" + key, fixture.root);
 }
 
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {
@@ -149,6 +150,13 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         await input.fill("Keep this source-tab draft");
         await showSessions();
+        const expectOrder = async (...keys) => {
+          await page.waitForFunction(expected => {
+            const visible = Array.from(document.querySelectorAll('[data-row-key^="group:"]'), row => row.dataset.rowKey.slice(6));
+            return expected.every((key, i) => visible[i] === key);
+          }, keys);
+        };
+        await expectOrder(empty.projectKey, current.projectKey, other.projectKey);
         const sourceUrl = page.url();
         // New opens the workplace chooser. The Files switcher names the actual checkout,
         // and stays mounted even when the drawer or the mobile Files tab is hidden.
@@ -208,6 +216,21 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await clickProjectNew(page, current.projectKey);
         await page.locator(".new-session-hero").waitFor({ state: "visible" });
         await page.waitForURL((url) => url.searchParams.get("cwd") === current.cwd);
+        if (!mobile) {
+          const toggle = group(other.projectKey).locator(".session-tree-group-toggle");
+          if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+          await expectOrder(empty.projectKey, current.projectKey, other.projectKey);
+          const previous = page.locator(`button.session-tree-main[data-session-id="${otherSessionId}"]`);
+          await previous.click();
+          await expectOrder(empty.projectKey, other.projectKey, current.projectKey);
+          assert.equal(await selected(page).getAttribute("data-session-id"), otherSessionId);
+          assert.ok(await previous.evaluate(button => {
+            const rect = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+          }), "the reordered session stays in view without scrolling the test to it");
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await expectOrder(empty.projectKey, other.projectKey, current.projectKey);
+        }
         assert.equal(context.pages().length, 1);
         assert.deepEqual(forbidden, [], "no session created, copied, prompted or stopped");
         assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);

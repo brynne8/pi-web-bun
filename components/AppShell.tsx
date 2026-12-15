@@ -950,7 +950,7 @@ export function AppShell() {
       signal: controller.signal,
     })
       .then(async (response) => {
-        const data = await response.json().catch(() => ({})) as { cwd?: string; error?: string };
+        const data = await response.json().catch(() => ({})) as { cwd?: string; projectKey?: string; error?: string };
         if (!response.ok || !data.cwd) {
           missing = missingCwdFromBody(data) !== null;
           throw new Error(data.error ?? `HTTP ${response.status}`);
@@ -962,6 +962,8 @@ export function AppShell() {
         const draftId = `initial:${requestedCwd}`;
         setNewSessionDraftId(draftId);
         activeNewSessionDraftKeyRef.current = `new:${draftId}:${data.cwd}`;
+        const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+        if (navigation?.type !== "reload") sidebarControlRef.current?.visitProject(data.cwd, data.projectKey);
         setNewSessionCwd(data.cwd);
         setInitialCwdStatus("ready");
         if (!isManagedWorkspace(data.cwd) && !new URLSearchParams(window.location.search).get("cwd")) {
@@ -1114,6 +1116,7 @@ export function AppShell() {
     activeNewSessionDraftKeyRef.current = null;
     // Adopt an explicitly selected session before the sidebar reports its cwd.
     const projectKey = workspaceKeyOf(session);
+    if (!isRestore && session.cwd) sidebarControlRef.current?.visitProject(session.cwd, projectKey);
     if (activeProjectKeyRef.current !== projectKey) {
       changeFileWorkspace(activeProjectKeyRef.current, projectKey);
       setActiveTopPanel(null);

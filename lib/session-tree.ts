@@ -12,9 +12,8 @@
  * (`root.modified`, not `latestModified`: subagent activity alone does not
  * bring it back) or while any member is running.
  *
- * Groups keep the stored project order (`projectOrder`): activity never moves
- * a project that has a place in it. Pinned projects come first, then the
- * rest; in each band the projects without a place come first.
+ * Unassigned first, then manually ordered pins, then recently visited projects.
+ * Activity seeds the order of unvisited projects only once per page.
  *
  * The recent list (`listMode: "recent"`) shows the same pinned section, then
  * every project's other families in one list, newest first, under date
@@ -102,6 +101,8 @@ export interface SessionTreeInput {
   awaitingIds?: ReadonlySet<string>;
   unreadIds: ReadonlySet<string>;
   selectedSessionId: string | null;
+  projectVisits?: readonly string[];
+  initialActivity?: ReadonlyMap<string, number>;
   /** projectFor(selectedCwd); shown as a group even without sessions. */
   currentProject: { key: string; root: string } | null;
   /**
@@ -140,17 +141,8 @@ export interface SessionTreeModel {
   projects: SidebarProject[];
   /** Archived families across all projects. */
   archivedCount: number;
-  /**
-   * Shown projects without a place in `projectOrder`, per band, top to
-   * bottom: a move saves its band's ones first, so it lands where it was seen.
-   */
-  unorderedKeysByBand: { pinned: string[]; other: string[] };
-  /**
-   * Of those, the ones the sidebar saves on its own, top to bottom: pinned
-   * projects, and projects with a saved (not transient) live family. Not the
-   * current project while it has none, nor a project of transient sessions
-   * only: either may never get a file.
-   */
+  initialActivity: ReadonlyMap<string, number>;
+  /** Pinned projects missing from the saved order, top to bottom. */
   projectKeysToRecord: string[];
 }
 
@@ -511,8 +503,6 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   // Insertion order follows family activity (newest first).
   const projectFamilies = new Map<string, SessionFamily[]>();
   const projectActivity = new Map<string, number>();
-  // Projects with a live family that has a file (pinned families included).
-  const savedKeys = new Set<string>();
 
   for (const family of families) {
     if (isFamilyArchived(family, uiState, runningIds)) {
@@ -523,7 +513,6 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     const key = familyProjectKey(family);
     const activity = timeOf(family.latestModified);
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
-    if (!family.root.transient) savedKeys.add(key);
     if (isFamilyPinned(family, uiState, runningIds)) {
       pinnedFamilies.push(family);
       continue;
@@ -576,45 +565,36 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   (uiState.projectOrder ?? []).forEach((key, index) => {
     if (!rank.has(key)) rank.set(key, index);
   });
-  const recordable = (project: SidebarProject) => project.pinned || savedKeys.has(project.key);
-  // Projects without a place come first, in the fallback order, the ones that
-  // are not saved on their own (transient only, the empty current project)
-  // before the others: saving those then changes nothing on screen.
-  type Indexed = { project: SidebarProject; index: number };
-  const orderBand = (band: Indexed[], fallback: (a: Indexed, b: Indexed) => number): SidebarProject[] => [
-    ...band
-      .filter(({ project }) => !rank.has(project.key))
-      .sort((a, b) => Number(recordable(a.project)) - Number(recordable(b.project)) || fallback(a, b)),
-    ...band
-      .filter(({ project }) => rank.has(project.key))
-      .sort((a, b) => (rank.get(a.project.key) ?? 0) - (rank.get(b.project.key) ?? 0)),
-  ].map(({ project }) => project);
-  const activityOf = (project: SidebarProject) => projectActivity.get(project.key)
-    ?? (project.current ? Infinity : -Infinity);
-  const projectPinnedAt = (project: SidebarProject) => finiteNumber(uiState.projects[project.key]?.pinnedAt) ?? 0;
-  const indexed = projects.filter((project) => project.key !== UNASSIGNED).map((project, index) => ({ project, index }));
-  const pinnedProjects = orderBand(
-    indexed.filter(({ project }) => project.pinned),
-    (a, b) => compareDesc(projectPinnedAt(b.project), projectPinnedAt(a.project)) || a.index - b.index,
-  );
-  const otherProjects = orderBand(
-    indexed.filter(({ project }) => !project.pinned),
-    (a, b) => compareDesc(activityOf(a.project), activityOf(b.project)) || a.index - b.index,
-  );
+  const pinnedProjects = projects.filter(project => project.pinned && project.key !== UNASSIGNED);
+  const pinnedAtOf = (project: SidebarProject) => finiteNumber(uiState.projects[project.key]?.pinnedAt) ?? 0;
+  pinnedProjects.sort((a, b) => {
+    const left = rank.get(a.key), right = rank.get(b.key);
+    if (left === undefined && right === undefined) return pinnedAtOf(a) - pinnedAtOf(b);
+    return (left ?? -1) - (right ?? -1);
+  });
+  const projectKeysToRecord = pinnedProjects.filter(project => !rank.has(project.key)).map(project => project.key);
+  const visits = new Map(input.projectVisits?.map((key, index) => [key, index]));
+  const otherProjects = projects.filter(project => !project.pinned && project.key !== UNASSIGNED);
+  let unchanged = input.initialActivity?.size === projectActivity.size;
+  for (const key of projectActivity.keys()) {
+    const previous = input.initialActivity?.get(key);
+    if (previous !== undefined) projectActivity.set(key, previous);
+    else unchanged = false;
+  }
+  const initialActivity = unchanged && input.initialActivity ? input.initialActivity : projectActivity;
+  const activity = (project: SidebarProject) => projectActivity.get(project.key) ?? -Infinity;
+  otherProjects.sort((a, b) => (visits.get(a.key) ?? visits.size) - (visits.get(b.key) ?? visits.size)
+    || compareDesc(activity(a), activity(b)) || a.key.localeCompare(b.key));
   const orderedProjects = [...pinnedProjects, ...otherProjects];
   if (projectFamilies.has(UNASSIGNED)) orderedProjects.unshift(resolver.get(UNASSIGNED));
-  const unorderedKeys = (band: SidebarProject[]) => band.filter((project) => !rank.has(project.key)).map((project) => project.key);
-  const unorderedKeysByBand = { pinned: unorderedKeys(pinnedProjects), other: unorderedKeys(otherProjects) };
-  const projectKeysToRecord = orderedProjects
-    .filter((project) => project.key !== UNASSIGNED && !rank.has(project.key) && recordable(project))
-    .map((project) => project.key);
+  const groups = { projects: orderedProjects, archivedCount, initialActivity, projectKeysToRecord };
 
   if (input.listMode === "recent" && input.recent) {
     const { shown, workOrder } = pushRecentRows(rows, otherFamilies, input, input.recent, (family) => resolver.get(familyProjectKey(family)));
     if (shown) rows.push({ kind: "spacer", key: "footer-spacer" });
     if (!input.projectDock) rows.push({ kind: "footer-open", key: "footer-open" });
     if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
-    return { rows, workOrder, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
+    return { rows, workOrder, ...groups };
   }
 
   for (const [index, project] of orderedProjects.entries()) {
@@ -644,7 +624,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   if (!input.projectDock) rows.push({ kind: "footer-open", key: "footer-open" });
   if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
 
-  return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
+  return { rows, ...groups };
 }
 
 /** Status changes can promote a family without changing its underlying slot. */

@@ -19,6 +19,7 @@ const child = { id: "child", cwd: "/p", projectKey: "/p" };
 function select({ session, open = child, isMobile, options }) {
   const context = vm.createContext({
     noteSessionNavigation() {},
+    sidebarControlRef: { current: { visitProject(cwd, key) { context.visit = [cwd, key]; } } },
     ...draftStore,
     URLSearchParams,
     window: { location: { pathname: "/", search: "" } },
@@ -46,6 +47,7 @@ function select({ session, open = child, isMobile, options }) {
   }
   const handleSelectSession = runStripped(`${callback}\nhandleSelectSession`, context);
   handleSelectSession(session, false, undefined, undefined, options);
+  assert.deepEqual(context.visit, [session.cwd, session.projectKey]);
   return { sidebarOpen: context.sidebarOpen, rightPanelOpen: context.rightPanelOpen };
 }
 

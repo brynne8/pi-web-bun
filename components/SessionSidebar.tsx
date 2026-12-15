@@ -310,6 +310,7 @@ interface Props {
  * move goes through here, as the sidebar's own "+" buttons do.
  */
 export interface SessionSidebarControl {
+  visitProject(cwd: string, key?: string): void;
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
   /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in. */
@@ -641,7 +642,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // project order is first saved from the full details.
   const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [explicitCwd, setSelectedCwd] = useState<string | null>(null);
+  const [explicitCwd, adoptCwd] = useState<string | null>(null);
   const [initialRecentCwd, setInitialRecentCwd] = useState<string | null>(null);
   const selectedCwd = explicitCwd ?? initialRecentCwd;
   const [homeDir, setHomeDir] = useState<string>("");
@@ -1419,14 +1420,18 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // The project of the sidebar's cwd: the files tab shows it, and its group in
   // the sessions tab exists even before it has a session.
   const selectedProject = useMemo(() => projectFor(selectedCwd), [projectFor, selectedCwd]);
-  const visitKey = isManagedWorkspace(selectedCwd) ? null : selectedProject?.key;
-  useEffect(() => {
-    setVisits(previous => {
-      const projects = recordVisit(previous.projects, visitKey);
-      return projects === previous.projects ? previous : { projects };
-    });
-  }, [visitKey]);
-  useEffect(() => { saveSidebarVisits(visits); }, [visits]);
+  const visitsRef = useRef(visits);
+  const setSelectedCwd = useCallback((cwd: string, key?: string) => {
+    adoptCwd(cwd);
+    if (!cwd || isManagedWorkspace(cwd) || key === UNASSIGNED) return;
+    // Merge visits made in other tabs only on a deliberate pick, never on a poll.
+    const saved = loadSidebarVisits();
+    const previous = saved.projects.length ? saved : visitsRef.current;
+    const projects = recordVisit(previous.projects, key ?? cwd);
+    if (projects !== previous.projects) saveSidebarVisits({ projects });
+    visitsRef.current = { projects };
+    setVisits(visitsRef.current);
+  }, []);
 
   // A worktree/session refresh can hydrate the stable key without changing
   // cwd, so notify when either changes. The parent treats same-cwd key changes
@@ -1459,7 +1464,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     }
     if (selectedCwdProp !== lastSyncedCwdPropRef.current) {
       lastSyncedCwdPropRef.current = selectedCwdProp;
-      setSelectedCwd(selectedCwdProp);
+      adoptCwd(selectedCwdProp);
     }
   }, [selectedCwdProp]);
 
@@ -1520,7 +1525,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         restoredRef.current = true;
         const target = allSessions.find((s) => s.id === initialSessionId);
         if (target) {
-          setSelectedCwd(target.cwd);
+          const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+          if (initialSessionLinked && navigation?.type !== "reload") setSelectedCwd(target.cwd, workspaceKeyOf(target));
+          else adoptCwd(target.cwd);
           onSelectSession(target, true);
           return;
         }
@@ -1531,7 +1538,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       const projects = orderProjects(getRecentProjects(allSessions), visits.projects);
       if (projects.length > 0) setInitialRecentCwd(projects[0].root);
     }
-  }, [allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
+  }, [allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t, setSelectedCwd]);
 
   // Prefer an exact UI selection while a refetch is in flight. Once the
   // response catches up, the server-resolved path handles Windows case and
@@ -1590,13 +1597,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         root: data.projectRoot,
         key: data.projectKey,
       });
-      setSelectedCwd(data.cwd);
+      setSelectedCwd(data.cwd, data.projectKey);
     } catch (e) {
       setCustomPathError(errorMessage(e));
     } finally {
       setCustomPathValidating(false);
     }
-  }, [customPathOpen, customPathValue, customPathValidating, focusAfterCommit]);
+  }, [customPathOpen, customPathValue, customPathValidating, focusAfterCommit, setSelectedCwd]);
 
   const handleCustomPathClick = useCallback(() => {
     setCustomPathOpen("files");
@@ -1660,7 +1667,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         if (data.dirty && !force) return "dirty";
         return { error: data.error ?? `HTTP ${res.status}` };
       }
-      if (currentWorktreePath === path) setSelectedCwd(project.root);
+      if (currentWorktreePath === path) adoptCwd(project.root);
       setWtRefreshKey((k) => k + 1);
       return "removed";
     } catch (e) {
@@ -1675,11 +1682,11 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // project without sessions keeps its server key, as in startNewSessionIn.
   const handleFilesPick = useCallback(({ cwd, projectKey, projectRoot }: NewSessionTarget) => {
     if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
-    setSelectedCwd(cwd);
-  }, []);
+    setSelectedCwd(cwd, projectKey);
+  }, [setSelectedCwd]);
 
-  // Clicking a session moves the effective cwd to that session's worktree.
-  // Done on the click path (not via the selectedCwd prop sync) so it also
+  // The shell moves the effective cwd on selection to that session's worktree.
+  // This happens on the click path (not via the selectedCwd prop sync) so it also
   // works when the prop value won't change — e.g. re-clicking the already
   // open session after manually switching worktrees.
   // Another session opens once its view is read (lib/session-view-prefetch.ts),
@@ -1688,7 +1695,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const handleSelectSessionFromList = useCallback((s: SessionInfo, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
     const select = () => {
       setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
-      if (s.cwd) setSelectedCwd(s.cwd);
       setSessionSearchQuery("");
       onSelectSession(s, false, entryId, blockIndex, options);
     };
@@ -1712,9 +1718,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const startNewSessionIn = useCallback(({ cwd, projectKey, projectRoot, carryComposer }: NewSessionTarget) => {
     // A worktree without sessions has no other source of identity yet.
     if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
-    setSelectedCwd(cwd);
+    setSelectedCwd(cwd, projectKey);
     onNewSession?.(createTempSessionId(), cwd, projectKey, carryComposer ? { carryComposer: true } : undefined);
-  }, [onNewSession]);
+  }, [onNewSession, setSelectedCwd]);
   // The handle below is made once: it calls the newest closure.
   const startNewSessionInRef = useRef(startNewSessionIn);
   startNewSessionInRef.current = startNewSessionIn;
@@ -1737,6 +1743,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const startNewSessionRef = useRef<() => boolean>(() => false);
 
   useImperativeHandle(controlRef, () => ({
+    visitProject: setSelectedCwd,
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
@@ -1754,7 +1761,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees]);
+  }), [createWorktree, refreshWorktrees, setSelectedCwd]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd's folder is known to be gone (a removed worktree, #1875).
@@ -1901,7 +1908,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     }),
     [today, recentCollapsed, workIds, workOrder],
   );
+  const [initialActivity, setInitialActivity] = useState<ReadonlyMap<string, number>>();
   const model = useMemo(() => buildSessionTree({
+    projectVisits: visits.projects,
+    initialActivity,
     projectDock: stacked,
     sessions: allSessions,
     uiState,
@@ -1915,7 +1925,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     pinnedCollapsed,
     listMode,
     recent: recentList,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked]);
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked, visits.projects, initialActivity]);
+  useEffect(() => {
+    if (sessionDetailsLoaded && model.initialActivity !== initialActivity) setInitialActivity(model.initialActivity);
+  }, [sessionDetailsLoaded, model.initialActivity, initialActivity]);
   useEffect(() => {
     if (model.workOrder && model.workOrder !== workOrder) setWorkOrder(model.workOrder);
   }, [model.workOrder, workOrder]);
@@ -1943,18 +1956,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     [model.projects],
   );
 
-  // The project order is saved as projects turn up: a project without a place
-  // renders at the top of its band, and saving it puts it at the top of the
-  // list, so nothing moves on screen; from then on only a drag or Move up/down
-  // moves it. The first save (an empty order) records the activity order the
-  // user sees. It waits for real server state (a failed GET leaves the local
-  // state empty: archived projects would count as live) and for the session
-  // details (the summary rows' times are file mtimes). When more keys wait
-  // than one request holds, the bottom ones go first
-  // (nextProjectKeysToRecord): a batch never lands below keys still unsaved.
-  // Each key is sent once per page: a refused save is not retried in a loop,
-  // and keys that do not fit a full list are not sent again and again. A
-  // background save fails quietly (the raw apply, no toast).
+  // Record only pins; normal project visits belong to the browser, not server UI state.
   const recordedOrderKeysRef = useRef(new Set<string>());
   const projectKeysToRecord = model.projectKeysToRecord;
   const storedOrderLength = uiState.projectOrder?.length ?? 0;
@@ -2489,7 +2491,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const openRevealSessionIdRef = useRef<string | null>(null);
   // A fork's focus rule for its copy's row (openForked), used by the reveal of that session only.
   const openRevealFocusRef = useRef<{ sessionId: string; takeFocusFrom: (active: Element) => boolean } | null>(null);
-  useEffect(() => {
+  // Reveal the selection before the virtualized tree paints its new project order.
+  useLayoutEffect(() => {
     if (selectedSessionId !== openRevealSessionIdRef.current) {
       openRevealSessionIdRef.current = selectedSessionId;
       openRevealRef.current = selectedSessionId;
@@ -2954,7 +2957,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // "Open in Files" of another project is a deliberate project switch, the
   // same as choosing it in the files' project list.
   const openProjectInFiles = (project: SidebarProject) => {
-    if (!project.current) setSelectedCwd(project.root);
+    setSelectedCwd(project.current && selectedCwd ? selectedCwd : project.root, project.key);
     revealFiles("project-button");
   };
 
