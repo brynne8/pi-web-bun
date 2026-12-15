@@ -65,6 +65,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
 import { SidebarMenu } from "./SidebarMenu";
+import { MobileSkillPicker } from "./MobileSkillPicker";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { COMPOSER_MAX_HEIGHT, autoGrowTextarea } from "@/lib/composer-textarea";
 
@@ -930,6 +931,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
   const [skillAnchor, setSkillAnchor] = useState<{ opener: HTMLButtonElement; rect: DOMRect } | null>(null);
+  const closeSkills = useCallback(() => setSkillAnchor(null), []);
+  const skillsAvailable = !!(cwd && onOpenSkillSettings && onLoadSlashCommands && !bashMode && !extensionUiOpen);
+  useEffect(() => {
+    if (!skillsAvailable) closeSkills();
+  }, [skillsAvailable, closeSkills]);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
@@ -2458,6 +2464,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
         {/* Main input */}
         <div className="chat-write" data-bash={bashMode || undefined} data-streaming={isStreaming || undefined}>
+        {isMobile && skillsAvailable && skillAnchor && (
+          <MobileSkillPicker
+            opener={skillAnchor.opener}
+            commands={skillCommands}
+            loading={slashCommandsLoading}
+            dormancy={skillDormancy}
+            subscribeHeight={subscribeUpwardMenuMaxHeight}
+            onClose={closeSkills}
+            onSelect={command => applySlashCommand(command, true)}
+            onManage={onOpenSkillSettings}
+          />
+        )}
         <div style={{ position: "relative", minWidth: 0 }}>
           {historyMenuOpen && !extensionUiOpen && inputHistory.length > 0 && (
             <div
@@ -3206,20 +3224,25 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 onShowAll={onLoadAllModels}
               />
             )}
-            {cwd && onOpenSkillSettings && onLoadSlashCommands && !bashMode && !extensionUiOpen && (
+            {skillsAvailable && (
               <>
-                <button type="button" className="composer-skills" aria-haspopup="menu" aria-expanded={!!skillAnchor}
+                <button type="button" className="composer-skills" aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={!!skillAnchor}
                   title={t("chat.skills")} onClick={event => {
                     if (skillAnchor) { setSkillAnchor(null); return; }
                     setSlashMenuOpen(false);
+                    if (isMobile) {
+                      setAtMenuOpen(false);
+                      setHashMenuOpen(false);
+                      setHistoryMenuOpen(false);
+                    }
                     const opener = event.currentTarget;
                     setSkillAnchor({ opener, rect: opener.getBoundingClientRect() });
                     void Promise.resolve(onLoadSlashCommands()).catch(() => setSkillAnchor(null));
                   }}>
                   <ActionIcon name="skills" />{t("chat.skills")}
                 </button>
-                {skillAnchor && (
-                  <SidebarMenu open sheet={isMobile} title={t("chat.skills")} ariaLabel={t("chat.skills")}
+                {skillAnchor && !isMobile && (
+                  <SidebarMenu open sheet={false} title={t("chat.skills")} ariaLabel={t("chat.skills")}
                     anchor={{ kind: "rect", rect: skillAnchor.rect, align: "start" }} width={310}
                     returnFocusTo={skillAnchor.opener} onClose={() => setSkillAnchor(null)} cancelLabel={t("sidebar.cancel")}
                     filter={{ placeholder: t("chat.skills"), emptyLabel: t("chat.noSkills"), minChoices: 6 }}

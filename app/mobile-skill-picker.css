@@ -1,0 +1,72 @@
+.mobile-skill-picker {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  max-height: min(325px, calc(var(--app-viewport-height, 100dvh) / 2));
+  overflow: hidden;
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  box-shadow: 0 -8px 30px #0003;
+  outline: none;
+}
+.mobile-skill-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 3px 5px 3px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mobile-skill-search:has(input:focus) { border-color: var(--accent); }
+.mobile-skill-search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  font-size: 16px;
+  color: var(--text);
+  background: transparent;
+  outline: none;
+  border: 0;
+}
+.mobile-skill-search button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.mobile-skill-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 7px;
+  scrollbar-width: thin;
+}
+.mobile-skill-list button, .mobile-skill-list p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  text-align: start;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.mobile-skill-list small { white-space: nowrap; }
+.mobile-skill-list small, .mobile-skill-list p, .mobile-skill-manage { color: var(--text-muted); }
+.mobile-skill-manage { border-top: 1px solid var(--border); }
+.mobile-skill-picker button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.mobile-skill-picker button:active { background: var(--bg-hover); }
+html[data-keyboard-open] .mobile-skill-search { padding-block: 0; }
+html[data-keyboard-open] .mobile-skill-list { padding-block: 1px; }

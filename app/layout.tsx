@@ -8,6 +8,7 @@ import "./sidebar.css";
 import "./sidebar-menu.css";
 import "katex/dist/katex.min.css";
 import "./new_design.css";
+import "./mobile-skill-picker.css";
 import "./debug-panel.css";
 import "./system-panels.css";
 import "./session-info.css";
