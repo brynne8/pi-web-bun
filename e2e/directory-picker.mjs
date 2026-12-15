@@ -59,13 +59,11 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
       page.on(event, (request) => { if (isBrowse(request)) browsing -= 1; });
     }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    // The sidebar's first session list: the page is mounted, so the first click
-    // on the project box opens its menu.
-    const mounted = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sessions");
     await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
-    await mounted;
+    // Wait for the initial project, not response headers or the empty pre-hydration button.
     const files = page.locator("#session-sidebar-panel-files");
-    const project = files.locator(".project-picker-button.is-project").first();
+    const project = files.locator(".project-picker-button.is-project:not(.is-empty)");
+    await project.waitFor({ state: "attached" });
     await showSidebarFiles(page);
 
     const openPicker = async () => {
@@ -109,11 +107,8 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     await picker.input.fill(join(fixture.root, "missing"));
     await picker.select.click();
     await picker.panel.getByText("Directory does not exist", { exact: true }).waitFor();
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.classList.contains("directory-picker-path")),
-      true,
-      "a refusal puts focus back in the path field",
-    );
+    // The refusal renders before the effect that restores keyboard focus.
+    await picker.panel.locator("input.directory-picker-path:focus").waitFor();
     await page.keyboard.press("Escape");
     await picker.panel.waitFor({ state: "detached" });
     await projectIs(fixture.alpha);
@@ -123,16 +118,26 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     const holdBrowse = async (route) => { await held; await route.continue(); };
-    await page.route(browseUrl, holdBrowse);
+    const browseBeta = (url) => browseUrl(url) && url.searchParams.get("path") === fixture.beta;
+    await page.route(browseBeta, holdBrowse);
     const validateCount = validates.length;
     await picker.input.fill(fixture.beta);
-    await picker.select.click();
-    await picker.cancel.click();
-    await picker.panel.waitFor({ state: "detached" });
-    const answered = page.waitForResponse((response) => isBrowse(response.request()));
-    release();
-    await answered;
-    await page.unroute(browseUrl, holdBrowse);
+    let request;
+    try {
+      [request] = await Promise.all([
+        page.waitForRequest((request) => browseBeta(new URL(request.url()))),
+        picker.select.click(),
+      ]);
+      await picker.panel.getByText("Loading directories…").waitFor();
+      await picker.cancel.click();
+      await picker.panel.waitFor({ state: "detached" });
+    } finally {
+      release();
+    }
+    const response = await request.response();
+    assert.ok(response?.ok(), "the held request completed after Cancel");
+    assert.equal((await response.json()).path, fixture.beta, "the cancelled browse actually succeeded");
+    await page.unroute(browseBeta, holdBrowse);
     await nextFrames();
     assert.equal(validates.length, validateCount, "a cancelled Select validates nothing");
     await projectIs(fixture.alpha);
@@ -175,7 +180,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
       await nextFrames();
     }
     await page.unroute(browseUrl, holdOpen);
-    await nextFrames();
+    await panel.locator(".directory-picker-entry").filter({ hasText: "alpha-one" }).waitFor();
     assert.equal(await input.inputValue(), fixture.beta, "a late listing keeps the typed path");
     await panel.getByRole("button", { name: "Select this folder", exact: true }).click();
     await panel.waitFor({ state: "detached" });

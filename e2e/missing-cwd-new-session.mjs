@@ -1,9 +1,6 @@
-// #1875: a new session never starts in a folder the sidebar knows is gone.
-// A removed `<repo>-worktrees/` worktree's chat starts in the repository at
-// once (#1880). A gone folder whose repository can't be traced (here a
-// removed plain project folder) opens "Select directory" from New, the
-// project's "+" and Ctrl+Alt+N: Cancel changes nothing, a chosen folder gets
-// the new session. Nothing is sent to a model.
+// #1875: New and Ctrl+Alt+N open the workplace chooser. A removed worktree
+// continues at its repository (#1880); a missing plain project offers another
+// project or browsing. Its group + opens the standalone picker directly.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -85,9 +82,12 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     const newButton = page.locator(".sidebar-new-button");
     const chooser = page.locator(".sidebar-workplace");
     const picker = page.getByRole("dialog", { name: "Select directory" });
-    const openWorkplace = async () => {
+    const openWorkplace = async (cwd) => {
       await newButton.click();
       await chooser.waitFor();
+      // The worktree response can arrive before the sidebar applies the missing cwd.
+      if (cwd) await chooser.getByRole("button", { name: /^Continue in / }).getByText(cwd, { exact: true }).waitFor();
+      else await chooser.getByRole("button", { name: /^Last used · / }).waitFor();
     };
     const choose = chooser.getByRole("button", { name: "Choose or create a project", exact: true });
     const browse = chooser.getByRole("button", { name: "Browse or create a folder…", exact: true });
@@ -116,6 +116,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
           .then(() => page.getByText(session.answer, { exact: true }).waitFor()),
       ]);
       await showSessions();
+      await page.locator(`#session-sidebar-panel-sessions .session-tree-main[data-session-id="${session.id}"][aria-current="true"]`).waitFor();
     };
     const group = (root) => page.locator(`[data-row-key=${JSON.stringify(`group:${root}`)}]`);
     const groupNew = async (root) => {
@@ -147,15 +148,14 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await page.getByText(session.answer, { exact: true }).waitFor();
       assert.equal(await selectedId(), session.id);
       if (!mobile && opener) {
-        await page.waitForFunction(() => document.activeElement !== document.body);
-        assert.ok(await focused(opener), "focus goes back to the control that opened the picker");
+        await opener.and(page.locator(":focus")).waitFor();
       }
       assert.equal(await page.locator(".new-session-hero").count(), 0);
     };
     try {
-      // A removed worktree whose repository is known: New starts there at once.
+      // A removed worktree whose repository is known: Continue offers the root.
       await open(fixture.worktree);
-      await openWorkplace();
+      await openWorkplace(fixture.worktree.root);
       assert.ok(await focused(chooser.getByRole("button", { name: /^Continue in / })));
       await page.keyboard.press("ArrowDown");
       assert.ok(await focused(choose));
@@ -181,7 +181,6 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
 
       // A removed plain project folder: New asks for a folder instead.
       await open(fixture.plain);
-      assert.equal(await selectedId(), fixture.plain.id);
       await openWorkplace();
       await choose.click();
       await search.fill("no matching project here");
@@ -233,19 +232,19 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await openWorkplace();
       await browseFromWorkplace();
       await pickerSettled();
-      await picker.locator("input").first().fill(fixture.chosen);
+      await picker.locator("input.directory-picker-path").fill(fixture.chosen);
       await picker.getByRole("button", { name: "Select this folder", exact: true }).click();
       await picker.waitFor({ state: "detached" });
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.chosen);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       await page.locator(".new-session-context").getByText("chosen for new session").first().waitFor();
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0);
-      // A folder that exists: New starts there at once.
+      // The hero and URL already match. Continue closes the chooser only after validation.
       await showSessions();
-      await openWorkplace();
+      await openWorkplace(fixture.chosen);
       await chooser.getByRole("button", { name: /^Continue in / }).click();
+      await chooser.waitFor({ state: "hidden" });
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
-      await nextFrames();
       assert.equal(await picker.count(), 0);
       assert.equal(new URL(page.url()).searchParams.get("cwd"), fixture.chosen);
 

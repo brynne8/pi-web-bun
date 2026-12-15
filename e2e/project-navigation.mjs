@@ -90,7 +90,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await row.locator("button[aria-haspopup='menu']").click();
         const menu = page.getByRole("menu");
         await menu.waitFor();
-        const names = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
+        const names = await menu.getByRole("menuitem").locator(".sidebar-menu-label").allTextContents();
         const at = names.indexOf("Open in new tab");
         assert.ok(at > 0, "the action is not the first item");
         assert.equal(names[at - 1], "Open in Files");
@@ -98,10 +98,10 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
       };
       const openTab = async (key, keyboard = false) => {
         const menu = await openMenu(key);
-        const opened = context.waitForEvent("page", { timeout: 60_000 });
-        if (keyboard) await page.keyboard.press("t");
-        else await menu.getByRole("menuitem", { name: /^Open in new tab/ }).click();
-        const tab = await opened;
+        const [tab] = await Promise.all([
+          context.waitForEvent("page", { timeout: 60_000 }),
+          keyboard ? page.keyboard.press("t") : menu.getByRole("menuitem", { name: /^Open in new tab/ }).click(),
+        ]);
         tab.setDefaultTimeout(30_000);
         await tab.waitForURL((url) => url.href !== "about:blank", { waitUntil: "domcontentloaded" });
         return tab;
@@ -129,7 +129,10 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await input.fill("Keep this source-tab draft");
         await showSessions();
         const sourceUrl = page.url();
-        const sourceCwd = await page.locator(".sidebar-new-button").getAttribute("title");
+        // New opens the workplace chooser. The Files switcher names the actual checkout,
+        // and stays mounted even when the drawer or the mobile Files tab is hidden.
+        const checkout = page.locator("#session-sidebar-panel-files").getByTitle(`Worktree: ${current.cwd}`, { exact: true });
+        await checkout.waitFor({ state: "attached" });
         let fileFrame;
         let fileInstance;
         if (!mobile) {
@@ -140,6 +143,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           fileFrame = await (await iframe.elementHandle()).contentFrame();
           await fileFrame.locator("#notes").fill("Keep this file preview");
           fileInstance = await fileFrame.evaluate(() => window.previewInstance);
+          await showSessions();
         }
         for (const [key, cwd, label] of [
           [current.projectKey, current.cwd, "current worktree"],
@@ -156,10 +160,10 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           assert.equal(page.url(), sourceUrl);
           assert.equal(await selected(page).getAttribute("data-session-id"), fixture.id);
           assert.equal(await input.inputValue(), "Keep this source-tab draft");
-          assert.equal(await page.locator(".sidebar-new-button").getAttribute("title"), sourceCwd);
+          assert.equal(await checkout.count(), 1, "the source tab still uses its linked worktree");
           assert.equal(await group(key).locator(".session-tree-group-toggle").getAttribute("aria-expanded"), expanded);
           if (!mobile) {
-            assert.equal(await page.locator("#file-panel").isVisible(), true);
+            await page.locator("#file-panel.right-panel-open iframe:visible").waitFor();
             assert.equal(await fileFrame.evaluate(() => window.previewInstance), fileInstance, "the file preview was not remounted");
             assert.equal(await fileFrame.locator("#notes").inputValue(), "Keep this file preview");
           }

@@ -62,15 +62,16 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       await banner.getByRole("button", { name: "Fork into another folder…", exact: true }).click();
       const picker = page.getByRole("dialog", { name: "Select directory" });
       await picker.waitFor();
-      const path = picker.locator("input").first();
+      const path = picker.locator("input.directory-picker-path");
       await path.fill(fixture.moved);
-      const forkResponse = page.waitForResponse((response) =>
-        new URL(response.url()).pathname === `/api/sessions/${fixture.id}/fork` && response.request().method() === "POST");
-      await picker.getByRole("button", { name: "Select this folder", exact: true }).click();
-      const response = await forkResponse;
+      const [response] = await Promise.all([
+        page.waitForResponse((response) =>
+          new URL(response.url()).pathname === `/api/sessions/${fixture.id}/fork` && response.request().method() === "POST"),
+        picker.getByRole("button", { name: "Select this folder", exact: true }).click(),
+      ]);
       assert.equal(response.status(), 200);
-      assert.deepEqual(response.request().postDataJSON(), { cwd: fixture.moved });
       forkedId = (await response.json()).sessionId;
+      assert.deepEqual(response.request().postDataJSON(), { cwd: fixture.moved });
 
       await page.waitForURL((url) => url.searchParams.get("session") === forkedId);
       await picker.waitFor({ state: "detached" });
@@ -78,8 +79,9 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       await page.waitForFunction(() => document.querySelector(".chat-input-textarea")?.value === "E2E draft for the moved project");
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0, "the copy's folder exists");
       // Another project's session, selected in the sidebar as a pick from the list would be.
-      const selected = page.locator('.session-tree-main[aria-current="true"]');
-      await page.waitForFunction((id) => document.querySelector('.session-tree-main[aria-current="true"]')?.getAttribute("data-session-id") === id, forkedId);
+      if (viewport.width < 500) await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
+      const selected = page.locator('#session-sidebar-panel-sessions .session-tree-main[aria-current="true"]');
+      await selected.and(page.locator(`[data-session-id="${forkedId}"]`)).waitFor();
       assert.equal(await selected.count(), 1);
 
       const sessions = (await api("/api/sessions")).sessions;
@@ -98,8 +100,9 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a chat whose worktree was removed shows the banner before a prompt`);
     } finally {
-      if (forkedId) await deleteSession(forkedId);
+      // Stop the copy's stream before deleting it, even on a failed assertion.
       await context.close();
+      if (forkedId) await deleteSession(forkedId);
     }
   }
 }

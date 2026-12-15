@@ -10,6 +10,11 @@ const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "for
 
 export async function checkSessionNavigation({ browser, base, artifacts, a, b, api, deleteSession }) {
   const context = await newTestContext(browser, { viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  // The fixtures have fixed dates. Keep older sections open even when A moves to
+  // current work, so that B is still available for an ordinary click.
+  await context.addInitScript(() => {
+    if (window === window.top) localStorage.setItem("pi-web:sidebar-recent-collapsed-v2", "[]");
+  });
   await context.tracing.start({ screenshots: true, snapshots: true });
   const errors = [];
   const watch = (target) => {
@@ -69,11 +74,9 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     // process on the modifier click, and on a loaded runner that is not a 30 s promise — the
     // trace of run 39379800169 shows the click landing, the page polling on normally for the
     // whole half minute after it, and no `page` event arriving in time.
-    const opened = context.waitForEvent("page", { timeout: 60_000 });
-    await open();
-    const tab = await opened;
+    const [tab] = await Promise.all([context.waitForEvent("page", { timeout: 60_000 }), open()]);
     watch(tab);
-    // A cold tab under `next dev` may wait on a compile.
+    // A cold tab under the dev server may wait on a compile.
     tab.setDefaultTimeout(60_000);
     // A new tab starts on about:blank before it navigates to the link.
     await tab.waitForURL((url) => url.href !== "about:blank", { waitUntil: "domcontentloaded" });
@@ -123,7 +126,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await row(page, b.id).click({ button: "right" });
     const menu = page.getByRole("menu", { name: "Session actions" });
     await menu.waitFor();
-    const items = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
+    const items = await menu.getByRole("menuitem").locator(".sidebar-menu-label").allTextContents();
     // After the actions that manage the session, beside Insert into chat (which
     // only adds a chip), just before Delete; never first (it would take the focus).
     assert.deepEqual(items.slice(-3), ["Insert into chat", "Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
@@ -141,6 +144,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await expectShows(page, a.id);
     console.log("PASS: right-click and ⋯ menus open the clicked row's session in a new tab (click and T)");
 
+    await page.bringToFront();
     // Dismissal, focus and keyboard handling, checked on this menu: Escape closes it
     // without reaching the window-level shortcut, focus returns to the trigger, arrow keys
     // and Home/End move through the items, the menu fits the viewport, and Tab leaves it.
@@ -161,7 +165,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await trigger.click();
     await menu.waitFor();
     // This menu focuses its first item as it opens, then roves through the items.
-    const activeItem = () => page.evaluate(() => document.activeElement?.innerText?.split("\n")[0].trim());
+    const activeItem = () => menu.locator('[role="menuitem"]:focus .sidebar-menu-label').textContent();
     assert.equal(await activeItem(), items[0], "opening the menu focuses its first item");
     await page.keyboard.press("ArrowDown");
     assert.equal(await activeItem(), items[1], "ArrowDown moves to the next item");
@@ -193,19 +197,33 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     // (The reload above replaced the document: mark the new one.)
     await markDocument(page);
     await row(page, b.id).click({ button: "right" });
-    await menu.getByRole("menuitem", { name: /^Pin/ }).click();
+    // The source tree updates optimistically. A new tab reads the persisted flags.
+    const setFlag = async (button, flag, value) => {
+      const [response] = await Promise.all([
+        page.waitForResponse((response) => {
+          const request = response.request();
+          if (request.method() !== "POST" || new URL(request.url()).pathname !== "/api/sessions/ui-state") return false;
+          const update = request.postDataJSON();
+          return update.action === "set" && update.ids.includes(b.id) && update[flag] === value;
+        }),
+        button.click(),
+      ]);
+      assert.ok(response.ok(), `persist ${flag}=${value}: HTTP ${response.status()}`);
+    };
+    await setFlag(menu.getByRole("menuitem", { name: /^Pin/ }), "pinned", true);
     await control(page, b.id, "pinned").waitFor();
     assert.equal(await control(page, b.id, "pinned").getAttribute("href"), null);
     await expectShows(page, a.id);
     tab = await newTab(() => control(page, b.id, "pinned").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id);
+    await control(tab, b.id, "pinned").waitFor();
     await tab.close();
     await row(page, b.id, "pinned").click({ button: "right" });
-    await menu.getByRole("menuitem", { name: /^Unpin/ }).click();
+    await setFlag(menu.getByRole("menuitem", { name: /^Unpin/ }), "pinned", false);
     await control(page, b.id).waitFor();
 
     await row(page, b.id).hover();
-    await row(page, b.id).getByRole("button", { name: "Archive", exact: true }).click();
+    await setFlag(row(page, b.id).getByRole("button", { name: "Archive", exact: true }), "archived", true);
     await row(page, b.id).waitFor({ state: "detached" });
     await expectShows(page, a.id);
     await panel(page).locator('[data-row-key="footer-archived"] button').click();
@@ -213,9 +231,11 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     assert.equal(await control(page, b.id, "archive").getAttribute("href"), null);
     tab = await newTab(() => control(page, b.id, "archive").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id, { archived: true });
+    await panel(tab).locator('[data-row-key="footer-archived"]').waitFor();
+    assert.equal(await control(tab, b.id).count(), 0, "the archived chat is not in recents");
     await tab.close();
     await row(page, b.id, "archive").hover();
-    await row(page, b.id, "archive").getByRole("button", { name: "Restore", exact: true }).click();
+    await setFlag(row(page, b.id, "archive").getByRole("button", { name: "Restore", exact: true }), "archived", false);
     await page.locator(".sidebar-archive-back").click();
     await control(page, b.id).waitFor();
     await expectShows(page, a.id);
@@ -226,20 +246,16 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     assert.deepEqual(await sessionIds(), initialIds, "no session was created");
     console.log("PASS: no session created, copied or prompted while opening tabs");
 
-    // A link to a session that does not exist selects and shows no session
-    // in a profile with nothing remembered. Known, pre-existing (f98c088 does
-    // the same): a profile that already opened a session of that project falls
-    // back to it through the workspace memory (AppShell's
-    // restoreWorkspaceContext), so that case is not asserted here.
+    // A missing explicit link reports the loss instead of picking another session.
     const freshContext = await newTestContext(browser, { viewport: { width: 1280, height: 800 }, locale: "en-US" });
     try {
       const missing = await freshContext.newPage();
       // Uncaught errors only: a refused read is logged as a console error by design.
       missing.on("pageerror", (error) => noteBrowserError(errors, error.message));
       await missing.goto(`${base}/?session=e2e-does-not-exist`, { waitUntil: "domcontentloaded" });
-      await panel(missing).locator(".session-tree-session").first().waitFor();
-      // Nothing is fetched for an id the list does not hold — the only thing this page does about
-      // it is drop the parameter, so that is the event to wait for instead of a fixed window.
+      await missing.getByText("This session no longer exists", { exact: true }).waitFor();
+      // A fresh profile may have only folded date sections, with no session rows.
+      await panel(missing).locator('[data-row-key^="recent:"]').first().waitFor();
       await missing.waitForFunction(() => !new URL(location.href).searchParams.get("session"));
       assert.equal(await panel(missing).locator('.session-tree-main[aria-current="true"]').count(), 0, "no row selected for a missing session");
       const shown = new URL(missing.url()).searchParams.get("session");
@@ -257,9 +273,12 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await row(page, b.id).hover();
     await row(page, b.id).getByRole("button", { name: "More actions" }).click();
     await menu.waitFor();
-    const forked = page.waitForResponse((response) => response.url() === `${base}/api/sessions/${b.id}/fork` && response.request().method() === "POST");
-    await page.keyboard.press("f");
-    const copyId = (await (await forked).json()).session.id;
+    const [forked] = await Promise.all([
+      page.waitForResponse((response) => response.url() === `${base}/api/sessions/${b.id}/fork` && response.request().method() === "POST"),
+      page.keyboard.press("f"),
+    ]);
+    assert.equal(forked.status(), 200);
+    const copyId = (await forked.json()).session.id;
     try {
       await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] button.session-tree-main`) === true, `session:recent:${copyId}`);
       assert.equal(await control(page, copyId).getAttribute("href"), null);
