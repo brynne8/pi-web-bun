@@ -51,8 +51,10 @@
   cursor: pointer;
 }
 
-.sidebar-menu-item:focus {
-  outline: none;
+.sidebar-menu-item:focus-visible,
+.sidebar-menu-secondary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .sidebar-menu-item:not([aria-disabled="true"]):hover,
@@ -72,7 +74,7 @@
 
 .sidebar-menu-item.is-danger:not([aria-disabled="true"]):hover,
 .sidebar-menu-item.is-danger:focus-visible {
-  background: rgba(239, 68, 68, 0.08);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 .sidebar-menu-icon {
@@ -161,10 +163,6 @@
   cursor: pointer;
 }
 
-.sidebar-menu-secondary:focus {
-  outline: none;
-}
-
 .sidebar-menu-secondary:not([aria-disabled="true"]):hover,
 .sidebar-menu-secondary:focus-visible {
   background: var(--bg-hover);
@@ -173,7 +171,7 @@
 
 .sidebar-menu-secondary.is-danger:not([aria-disabled="true"]):hover,
 .sidebar-menu-secondary.is-danger:focus-visible {
-  background: rgba(239, 68, 68, 0.08);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 

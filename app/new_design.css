@@ -22,7 +22,10 @@
   --nd-ground: #ffffff;
   --nd-surface: #ffffff;
   --nd-raised: #f7f7f9;
-  --nd-hover: #f1f1f4;
+  --nd-hover: rgb(24 24 28 / 5.5%);
+  --control-pressed: rgb(24 24 28 / 10%);
+  --row-current: color-mix(in srgb, var(--accent) 8%, transparent);
+  --row-current-hover: color-mix(in srgb, var(--accent) 14%, transparent);
   --nd-selected: #ebebef;
   --nd-rule: #ececf0;
   --nd-border: #d9d9e0;
@@ -84,7 +87,8 @@ html.dark:root {
   --nd-ground: #0b0b0f;
   --nd-surface: #131318;
   --nd-raised: #1a1a21;
-  --nd-hover: #1c1c24;
+  --nd-hover: rgb(255 255 255 / 6%);
+  --control-pressed: rgb(255 255 255 / 11%);
   --nd-selected: #22222b;
   --nd-rule: #24242d;
   --nd-border: #30303b;
@@ -251,9 +255,8 @@ html:not(.dark) body::after {
 }
 
 :focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
-  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
@@ -351,11 +354,17 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   color: var(--text-muted) !important;
   cursor: pointer;
 }
-.chat-heading button:is(:hover, [aria-pressed=true]), .chat-extra > button:is(:hover, [aria-expanded=true]) {
+.chat-heading button:not(:disabled):is([aria-pressed=true], [aria-expanded=true]), .chat-extra > button[aria-expanded=true] {
   background: var(--bg-hover) !important;
   color: var(--text) !important;
 }
 .chat-subject { flex: 1; min-width: 0; margin-inline: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 550; }
+@media (hover: hover) {
+  .chat-heading button:not(:disabled):hover, .chat-extra > button:hover {
+    background: var(--bg-hover) !important;
+    color: var(--text) !important;
+  }
+}
 .chat-heading-actions { display: flex; }
 .chat-heading { container: heading / inline-size; }
 .chat-heading button[data-context] { width: auto; flex: none !important; padding-inline: 6px !important; }
@@ -521,17 +530,12 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   padding: 0 8px 0 12px;
   border-radius: 8px;
 }
-.session-tree-session:hover {
-  --nd-fill-a: color-mix(in srgb, var(--nd-raised) 62%, transparent);
-  background: var(--nd-glass);
-  box-shadow: var(--nd-mat);
-}
 .session-tree-session:hover .session-tree-title {
   color: var(--nd-text);
 }
 .session-tree-session.is-selected {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  box-shadow: inset 2px 0 var(--accent);
+  background: var(--row-current);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .session-tree-session.is-selected .session-tree-title {
   color: var(--nd-text);
@@ -1057,9 +1061,18 @@ html.dark .markdown-body strong {
   font-size: 11.5px;
   color: var(--nd-muted);
 }
-.chat-input-controls button:hover {
-  background: var(--nd-hover);
-  color: var(--nd-text);
+@media (hover: hover) {
+  .chat-input-controls button:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--nd-hover);
+    color: var(--nd-text);
+  }
+}
+@media (hover: none) {
+  .chat-input-controls button:not([aria-expanded="true"], [aria-pressed="true"]),
+  .workspace-settings, .sidebar-tool-button:not(.is-active), .workspace-rail-head button {
+    --bg-hover: transparent;
+    --nd-hover: transparent;
+  }
 }
 
 .chat-input-shell button[style*="rgba(239, 68, 68, 0.1)"] {
@@ -1581,13 +1594,12 @@ input[type="range"]::-moz-range-thumb {
   font-size: 12.5px;
 }
 .sidebar-menu-item {
-  border-radius: 7px;
+  border-radius: 6px;
   font-family: var(--nd-sans);
   font-size: 12.5px;
   color: var(--nd-muted);
 }
-.sidebar-menu-item:hover,
-.sidebar-menu-item.is-active {
+.sidebar-menu-item.is-active:not([aria-disabled="true"], .is-danger) {
   background: var(--nd-hover);
   color: var(--nd-text);
 }
@@ -1717,9 +1729,31 @@ input[type="range"]::-moz-range-thumb {
 
 /* ══ press feedback ════════════════════════════════════════════════════ */
 
-button:not(:disabled):active,
-[role="tab"]:not([aria-disabled="true"]):active {
-  transform: translateY(0.5px);
+/* Paint selected rows on the parent, leaving a second level for child actions. */
+.debug-resident { transition: background-color var(--motion-feedback) ease-out; }
+.debug-resident:has(> button.debug-resident-link:active) { background-color: var(--control-pressed); }
+@media (hover: hover) {
+  .debug-resident:has(> button.debug-resident-link:hover, .debug-resident-summary:hover) { background-color: var(--bg-hover); }
+  .debug-resident-summary:hover { background-color: var(--control-pressed); }
+  .debug-resident.is-current:has(> button.debug-resident-link:hover, .debug-resident-summary:hover),
+  .session-tree-session.is-selected:not(.is-confirming):hover,
+  .settings-section-tab[aria-current="page"]:not(:disabled):hover,
+  .config-sidebar-item[aria-current="page"]:not(:disabled):hover,
+  .sidebar-files-section-toggle[aria-expanded="true"]:hover {
+    background-color: var(--row-current-hover);
+  }
+}
+
+:is(button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"]):active {
+  filter: brightness(.88);
+}
+html.dark :is(button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"]):active {
+  filter: brightness(1.16);
+}
+:is(.workspace-settings, .sidebar-tool-button, .sidebar-menu-item:not(.is-danger), .session-tree-action,
+    .workspace-rail-head button, .chat-heading button, .chat-input-controls button, .file-viewer-icon-button,
+    .config-button-ghost, .debug-resident-summary, .activity-disclosure):not(:disabled, [aria-disabled="true"]):active {
+  background-color: var(--control-pressed) !important;
 }
 
 /* ══ phone ═════════════════════════════════════════════════════════════ */
@@ -1778,10 +1812,6 @@ button:not(:disabled):active,
   .session-tree-meta.is-running::before,
   .session-tree-summary-running::before {
     animation: none;
-  }
-  button:active,
-  [role="tab"]:active {
-    transform: none;
   }
 }
 

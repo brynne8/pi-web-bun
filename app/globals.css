@@ -382,17 +382,9 @@ html.dark .catppuccin-file-icon {
   box-sizing: border-box;
 }
 
-/*
- * Motion, one vocabulary for the app. What the hand turns on shows at once:
- * a hover, a press, keyboard focus, a list's active option. What it leaves
- * fades out (--motion-hover-out), so a pointer sweeping a list leaves a
- * short trail instead of a strobe and never waits on a fade to see what is
- * under it. In the base layer at zero specificity: a component's own
- * transition, Tailwind's utilities and inline styles all win. `.hover-fade`
- * opts in an element no role names (a row drawn by a div).
- */
+/* Feedback changes paint only; a press must never move a hit target. */
 :root {
-  --motion-hover-out: 150ms;
+  --motion-feedback: 110ms;
   --motion-open: 140ms;
   --motion-dialog: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -401,11 +393,11 @@ html.dark .catppuccin-file-icon {
 @layer base {
   :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade) {
     transition-property: color, background-color, border-color, box-shadow, opacity, text-decoration-color;
-    transition-duration: var(--motion-hover-out);
+    transition-duration: var(--motion-feedback);
     transition-timing-function: ease-out;
   }
 
-  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:hover, :active, :focus-visible, [aria-selected="true"]) {
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:active, :focus-visible) {
     transition-duration: 0s;
   }
 }
@@ -470,6 +462,7 @@ html.theme-switching *::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root { --motion-feedback: 0ms; }
   .motion-open-down,
   .motion-open-up,
   .motion-open-dialog,

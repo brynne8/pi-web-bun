@@ -1845,12 +1845,11 @@ export const DIAGNOSTICS_CSS = `
     font-variant-numeric: tabular-nums;
   }
   .debug-resident { position: relative; border-radius: 6px; }
-  .debug-resident.is-current { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .debug-resident.is-current { background: var(--row-current); box-shadow: inset 3px 0 var(--accent); }
   .debug-resident-link { display: grid; text-align: start; width: calc(100% - 36px); padding: 7px 6px; gap: 4px; font: inherit; color: var(--text); background: none; border: none; border-radius: 6px; }
   .debug-resident-summary { position: absolute; right: 0; top: 6px; display: grid; place-items: center; width: 36px; height: 40px; border-radius: 6px; list-style: none; color: var(--text-muted); }
   .debug-resident-summary::-webkit-details-marker { display: none; }
   .debug-resident-summary, button.debug-resident-link { cursor: pointer; }
-  .debug-resident-summary:hover, button.debug-resident-link:hover { background: var(--bg-hover); }
   .debug-resident-name { font-size: 13px; font-weight: 450; line-height: 1.5; overflow-wrap: anywhere; }
   .debug-resident.is-current .debug-resident-name { font-weight: 600; }
   .debug-resident-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 11.5px; color: var(--text-muted); }

@@ -435,7 +435,6 @@ export const FileRow = memo(function FileRow({
   handlers: RefObject<RowHandlers>;
   t: Translate;
 }) {
-  const [hovered, setHovered] = useState(false);
   const { node, depth, expanded, hidden, loading, pendingLink, block, edit } = row;
   const pendingLinkTarget = pendingLink ? pendingLink.target : null;
   const dragging = handlers.current.draggingPath;
@@ -460,8 +459,7 @@ export const FileRow = memo(function FileRow({
         data-file-row-is-dir={edit ? undefined : node.isDir ? "true" : "false"}
         tabIndex={edit ? undefined : -1}
         aria-current={activeFile ? "true" : undefined}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        className="file-tree-row"
         draggable={!edit && node.fullPath !== ""}
         onDragStart={edit ? undefined : (event) => {
           // Dropped onto the composer, it becomes an @ mention (useDragDrop).
@@ -516,13 +514,8 @@ export const FileRow = memo(function FileRow({
           height: FILE_TREE_ROW_HEIGHT,
           cursor: "pointer",
           opacity: dragging === node.fullPath ? 0.5 : 1,
-          background: isDropTarget
-            ? "color-mix(in srgb, var(--accent) 16%, transparent)"
-            : activeFile ? "var(--bg-selected)" : hovered
-              ? "var(--bg-hover)"
-              : "transparent",
-          boxShadow: activeFile ? "inset 3px 0 var(--accent)" : undefined,
-          outline: isDropTarget ? "1px dashed var(--accent)" : "none",
+          background: isDropTarget ? "color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
+          outline: isDropTarget ? "1px dashed var(--accent)" : undefined,
           outlineOffset: -1,
           borderRadius: 4,
           userSelect: "none",
@@ -565,7 +558,7 @@ export const FileRow = memo(function FileRow({
         </span>
         )}
         {parentLabel && <span className="sidebar-file-match-path" title={workspaceDisplayPath(getFileDirectory(node.fullPath)) || parentLabel}>{parentLabel}</span>}
-        {!hovered && pendingLinkTarget && (
+        {pendingLinkTarget && (
           <span
             title={t("files.outsideLink", { target: pendingLinkTarget })}
             aria-label={t("files.outsideLink", { target: pendingLinkTarget })}
@@ -583,10 +576,10 @@ export const FileRow = memo(function FileRow({
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#3b82f6" }} />
           </span>
         )}
-        {!hovered && !node.isDir && gitStatus && (
+        {!node.isDir && gitStatus && (
           <GitStatusBadge status={gitStatus} t={t} />
         )}
-        {!hovered && containsChanges && (
+        {containsChanges && (
           <span
             title={t("files.containsChangedFiles")}
             aria-label={t("files.containsChangedFiles")}
@@ -682,7 +675,6 @@ const ChangeRow = memo(function ChangeRow({
   depth?: number;
   treeMode?: boolean;
 }) {
-  const [hovered, setHovered] = useState(false);
   const name = getFileName(status.filePath);
   const rel = getRelativeFilePath(status.filePath, cwd);
   // Split the path so the directory part ellipsizes while the file name stays fully visible
@@ -694,8 +686,7 @@ const ChangeRow = memo(function ChangeRow({
       onClick={() => handlers.current.onOpenFile(status.filePath, name, { modeHint: "diff" })}
       data-file-row-path={status.filePath}
       data-file-row-is-dir="false"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="file-tree-row"
       title={status.filePath}
       style={{
         display: "flex",
@@ -705,7 +696,6 @@ const ChangeRow = memo(function ChangeRow({
         paddingRight: 8,
         height: FILE_TREE_ROW_HEIGHT,
         cursor: "pointer",
-        background: hovered ? "var(--bg-hover)" : "transparent",
         borderRadius: 4,
         userSelect: "none",
         position: "relative",
@@ -964,12 +954,10 @@ function ChangesFolderRow({
   open: boolean;
   onToggle: (path: string, open: boolean) => void;
 }) {
-  const [hovered, setHovered] = useState(false);
   return (
     <div
       onClick={() => onToggle(node.path, !open)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="file-tree-row"
       title={node.path}
       style={{
         display: "flex",
@@ -979,7 +967,6 @@ function ChangesFolderRow({
         paddingRight: 8,
         height: "var(--file-row-height)",
         cursor: "pointer",
-        background: hovered ? "var(--bg-hover)" : "transparent",
         borderRadius: 4,
         userSelect: "none",
       }}
