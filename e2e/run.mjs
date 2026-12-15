@@ -855,7 +855,9 @@ try {
         await checkChatAppearance(page);
         await page.setViewportSize(viewport);
         // Leaving the phone overlay restores the prior desktop choice without a reload or another click.
-        await page.getByRole("button", { name: "Hide sidebar", exact: true }).waitFor();
+        await page.locator("#session-sidebar .sidebar-close-drawer").waitFor({ state: "detached" });
+        await page.locator(".chat-heading").getByRole("button", { name: "Hide sidebar", exact: true }).waitFor();
+        await page.locator("#session-sidebar.sidebar-open").waitFor();
         await checkFilesPlacement(page);
         console.log("PASS: file drawer, separate tabs and back preserve the search");
         await checkModelDiscovery(page);
