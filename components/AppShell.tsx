@@ -826,8 +826,9 @@ export function AppShell() {
     setReadTabs([]);
     // So does a turn's changed-file tab: its diffs came from that chat's messages.
     setTurnFileTabs([]);
-    // Terminal tabs span workspaces and keep control of the panel while active.
-    if (!activeFileTabId || activeFileId || (!rightPanelOpen && activeFileTabId === "bg-tasks") || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
+    // On first adoption the saved terminal can still be restoring in this commit.
+    // A closed Activity rail yields only to an actual parked file, not an empty workspace.
+    if (!activeFileTabId || activeFileId || (!rightPanelOpen && activeFileTabId === "bg-tasks" && next.activeTabId) || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
       setActiveFileTabId(next.activeTabId);
       setRightPanelOpen(next.open);
     }
