@@ -11,10 +11,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { selectE2ePlan } from "./suites.mjs";
 import { launchBrowser, newTestContext, noteBrowserError } from "./browser.mjs";
-import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
+import { checkCoreFile, checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
 import { checkFileRowMenu, checkFileRowRevert, checkFileRowRevertDelete, checkFileRowRevertFolder } from "./file-row-menu.mjs";
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource, cardModuleSource } from "./extension-dialog.mjs";
-import { checkChatAppearance } from "./chat-appearance.mjs";
+import { checkCoreAppearance, checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
@@ -25,7 +25,7 @@ import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
-import { checkSessionNavigation } from "./session-navigation.mjs";
+import { checkCoreNavigation, checkSessionNavigation } from "./session-navigation.mjs";
 import { checkFoldingRowsLeavesTheViewStill } from "./offscreen-rows.mjs";
 import { checkOffscreenCollapse } from "./offscreen-collapse.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
@@ -59,11 +59,87 @@ async function checkHeadingActions(page) {
   await heading.getByText("Inactive branch answer", { exact: true }).waitFor();
 }
 
+async function clickSessionRow(page, title) {
+  await showSidebarSessions(page);
+  const row = page.locator("#session-sidebar-panel-sessions .session-tree-session").filter({
+    has: page.getByText(title, { exact: true }),
+  });
+  await row.locator(".session-tree-main").click();
+}
+
+async function checkReadingPosition(page) {
+  const selectSession = async (title, entryId) => {
+    await clickSessionRow(page, title);
+    await page.locator(`[data-entry-id="${entryId}"]:not([data-message-role])`).waitFor({ state: "visible" });
+  };
+  const readingOffset = (target) => target.evaluate((element) => (
+    element.getBoundingClientRect().top - element.closest(".overflow-y-auto").getBoundingClientRect().top
+  ));
+  // The offsets below are pixels, so a comparison between two of them only means
+  // something against a window that has stopped growing. The session this reads is
+  // sized so one gesture to the sentinel loads all of it: ChatWindow renders the
+  // sentinel while rows are hidden or the server has older entries, so "the sentinel is
+  // gone" says the rows are final — a state, not a layout that happens to have gone
+  // quiet, which is what measuring this against the long session could not establish.
+  const positionForReading = async (target) => {
+    await target.evaluate((element) => {
+      const scroll = element.closest(".overflow-y-auto");
+      // A quarter down from the scroller's top: far enough that the row is not clipped by
+      // the header, and taken from the box rather than from a number.
+      scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+        - scroll.clientHeight / 4;
+    });
+    return readingOffset(target);
+  };
+  await selectSession(restoreText(0), "s98");
+  const loadEarlier = page.getByText("Scroll up to load earlier messages", { exact: true });
+  await loadEarlier.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+  await loadEarlier.waitFor({ state: "detached" });
+  await page.evaluate(() => document.fonts.ready);
+  const olderMessage = page.locator("[data-entry-id='s80']");
+  const olderOffset = await positionForReading(olderMessage);
+  await selectSession("Render **E2E markdown**", "user");
+  await selectSession(restoreText(0), "s80");
+  const back = await readingOffset(olderMessage);
+  // Within one row of where it was: the anchor's own height is the tolerance, so a row that
+  // grows with its text does not make this fail for being taller.
+  const rowHeight = await olderMessage.evaluate((element) => element.getBoundingClientRect().height);
+  assert.ok(Math.abs(back - olderOffset) < rowHeight,
+    `Returning to older history must restore its reading offset (${Math.round(back)}px from the top, was ${Math.round(olderOffset)}px)`);
+}
+
+async function checkToolDisclosure(page) {
+  const details = page.getByRole("button", { name: /^Process details/ });
+  await details.first().waitFor();
+  for (const group of await details.all()) await group.click();
+  const command = page.getByRole("button", { name: "echo E2E tool output", exact: true });
+  const output = page.getByText("E2E tool output", { exact: true });
+  await command.click();
+  await output.waitFor();
+  await command.click();
+  await output.waitFor({ state: "hidden" });
+}
+
+async function checkLiveStop(page) {
+  const input = page.locator(".chat-input-textarea");
+  await input.fill("!bash stream.sh");
+  await input.press("Control+Enter");
+  await page.locator(".chat-content pre").getByText("live output", { exact: true }).waitFor();
+  const stop = page.getByRole("button", { name: "Stop agent", exact: true });
+  await stop.click();
+  await stop.waitFor({ state: "hidden" });
+  await page.locator('[data-tool-state="error"]').filter({ hasText: "stream.sh" }).waitFor();
+  assert.equal(await input.inputValue(), "");
+}
+
+const started = performance.now();
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 const { findVinextCli } = require("../bin/vinext-cli.cjs");
 const mode = process.env.E2E_SERVER_MODE || "dev";
 const plan = selectE2ePlan({ suite: process.env.E2E_SUITE, viewport: process.env.E2E_VIEWPORT });
+const core = plan.suites.has("core");
+const interactions = plan.suites.has("interactions");
 assert.ok(mode === "dev" || mode === "start", "E2E_SERVER_MODE must be dev or start");
 assert.ok(mode !== "dev" || !existsSync(join(root, ".vinext/dev/lock.json")), "Use a checkout without an active dev server");
 const artifacts = join(root, "test-results/e2e");
@@ -80,6 +156,8 @@ const project = join(agentDir, "project");
 const sessionDir = join(agentDir, "sessions", "e2e");
 mkdirSync(project);
 const previewFile = join(project, "preview.html");
+const coreFile = join(project, "core.txt");
+if (core) writeFileSync(coreFile, "original note\n");
 writeFileSync(previewFile, filePanelFixture);
 // A directory of its own for the file-row menu (e2e/file-row-menu.mjs): a folder row has
 // nothing to download, and the fixture project would otherwise hold one file and no folders.
@@ -249,9 +327,11 @@ try {
   // Running an extension starts a resident agent and appends messages. Never let a
   // later viewport inherit its model state or match the previous dialog's result.
   const extensionIds = [];
-  if (plan.suites.has("interactions")) {
+  if (core || interactions) {
     const dir = join(agentDir, "extension-dialogs");
     mkdirSync(dir);
+    // A local producer stays alive until Stop. The time limit only bounds a broken run.
+    if (core) writeFileSync(join(dir, "stream.sh"), "echo 'live output'\nexec sleep 30\n");
     for (const { width } of plan.viewports) {
       const id = `e2e-extension-${width}`;
       extensionIds.push(id);
@@ -696,15 +776,7 @@ try {
       console.log(`PASS: ${viewport.width}px wrapping long table cells and scrolling wide tables`);
       assert.equal(await finalMessage.getByRole("button", { name: /^Thinking/ }).count(), 0);
       assert.equal(await finalMessage.getByText("test/E2E Model", { exact: true }).count(), 1);
-      // The turn's work sits inside its folds, so open them to reach the tool card below. How
-      // many folds there are is this fork's own design (one per run of thinking and tool calls,
-      // where upstream keeps one per turn) and is asserted nowhere here.
-      const processDetails = page.getByRole("button", { name: /^Process details/ });
-      for (const group of await processDetails.all()) await group.click();
-      // A shell card's header is the command it ran, without a `bash` label in front.
-      await page.getByText("echo E2E tool output", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "echo E2E tool output", exact: true }).click();
-      await page.getByText("E2E tool output", { exact: true }).waitFor();
+      await checkToolDisclosure(page);
       await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
       const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });
       await heading.waitFor({ state: "attached" });
@@ -727,59 +799,7 @@ try {
         });
         await page.screenshot({ path: join(artifacts, "compaction-minimap.png") });
 
-        // A session row of the sidebar's sessions, found by its visible title
-        // (the row's tooltip adds message count and time, so no exact title match).
-        const sessionRow = (title) => page.locator("#session-sidebar-panel-sessions .session-tree-session").filter({
-          has: page.locator(".session-tree-title", { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }),
-        });
-        const clickSessionRow = async (title) => {
-          await showSidebarSessions(page);
-          await sessionRow(title).locator(".session-tree-main").click();
-        };
-        const selectSession = async (title, entryId) => {
-          await clickSessionRow(title);
-          await page.locator(`[data-entry-id="${entryId}"]:not([data-message-role])`).waitFor({ state: "visible" });
-        };
-        const readingOffset = (target) => target.evaluate((element) => (
-          element.getBoundingClientRect().top - element.closest(".overflow-y-auto").getBoundingClientRect().top
-        ));
-        // The offsets below are pixels, so a comparison between two of them only means
-        // something against a window that has stopped growing. The session this reads is
-        // sized so one gesture to the sentinel loads all of it: ChatWindow renders the
-        // sentinel while rows are hidden or the server has older entries, so "the sentinel is
-        // gone" says the rows are final — a state, not a layout that happens to have gone
-        // quiet, which is what measuring this against the long session could not establish.
-        const positionForReading = async (target) => {
-          await target.evaluate((element) => {
-            const scroll = element.closest(".overflow-y-auto");
-            // A quarter down from the scroller's top: far enough that the row is not clipped by
-            // the header, and taken from the box rather than from a number.
-            scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-              - scroll.clientHeight / 4;
-          });
-          return readingOffset(target);
-        };
-        await selectSession(restoreText(0), "s98");
-        const loadEarlier = page.getByText("Scroll up to load earlier messages", { exact: true });
-        await loadEarlier.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-        await loadEarlier.waitFor({ state: "detached" });
-        await page.evaluate(() => document.fonts.ready);
-        const olderMessage = page.locator("[data-entry-id='s80']");
-        const olderOffset = await positionForReading(olderMessage);
-        // Leaving a session and coming back must restore the reading position. What followed here
-        // was upstream's: it expanded the one group its turn had and expected the answer not to
-        // move once the group came back collapsed. This fork folds each run of thinking and tool
-        // calls, so that geometry is the branch's own design and is not asserted from e2e.
-        // The restore runs in a layout effect, so the viewport has already moved by the time the
-        // row it anchors can be observed: selectSession's own wait is enough for it.
-        await selectSession("Render **E2E markdown**", "user");
-        await selectSession(restoreText(0), "s80");
-        const back = await readingOffset(olderMessage);
-        // Within one row of where it was: the anchor's own height is the tolerance, so a row that
-        // grows with its text does not make this fail for being taller.
-        const rowHeight = await olderMessage.evaluate((element) => element.getBoundingClientRect().height);
-        assert.ok(Math.abs(back - olderOffset) < rowHeight,
-          `Returning to older history must restore its reading offset (${Math.round(back)}px from the top, was ${Math.round(olderOffset)}px)`);
+        await checkReadingPosition(page);
 
         // Hold pagination until a different branch has loaded, exercising effect cancellation.
         let releaseHistory;
@@ -797,7 +817,7 @@ try {
           // it, as its expiry or eviction would, so the remount pages history again.
           await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
           const pendingHistory = page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before"));
-          await clickSessionRow(text(0));
+          await clickSessionRow(page, text(0));
           // Older history is asked for the way a user asks for it: the sentinel scrolling into
           // view. Re-opening the session no longer fetches on its own, because the window now
           // shows every message that is loaded, so the content is already tall enough to restore
@@ -821,11 +841,30 @@ try {
         await heading.waitFor({ state: "visible" });
       }
     }
-    await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
-    await page.locator(".markdown-code-block pre").waitFor();
-    if (plan.suites.has("interactions")) {
+    const desktop = viewport.width > 640;
+    if (core || interactions || (!desktop && plan.suites.has("settings"))) {
+      await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+      await page.locator(".markdown-code-block pre").waitFor();
+    }
+    if (core && desktop) {
+      if (!plan.suites.has("transcript")) await checkToolDisclosure(page);
+      if (!plan.suites.has("settings")) await checkCoreAppearance(page);
+      if (!plan.suites.has("transcript")) await checkReadingPosition(page);
+    }
+    if (core) {
+      await checkCoreFile(page, coreFile);
+      if (!desktop) {
+        const input = page.locator(".chat-input-textarea");
+        await input.pressSequentially("mobile draft");
+        assert.equal(await input.inputValue(), "mobile draft");
+        await input.fill("");
+      }
+    }
+    if (interactions) {
       await checkFilePanel(page, previewFile);
       await checkLargeHtmlStorage(page, largeStorageFile);
+    }
+    if (interactions || (core && desktop)) {
       // The resident agent may have no model even when the last assistant entry names one.
       // Supply only the picker catalog; the real extension handles the submitted commands.
       const catalog = /\/api\/models(?:\?|$)/;
@@ -837,11 +876,17 @@ try {
       try {
         await page.goto(`${base}/?session=e2e-extension-${viewport.width}`, { waitUntil: "domcontentloaded" });
         await page.getByText("Ready for extension commands", { exact: true }).waitFor();
-        await checkExtensionDialogs(page, artifacts, viewport.width);
-        await checkExtensionDialogSizing(page, viewport.width);
+        await checkExtensionDialogs(page, { extended: interactions });
+        if (interactions) await checkExtensionDialogSizing(page, viewport.width);
+        if (core && desktop) await checkLiveStop(page);
       } finally {
         await page.unroute(catalog, extensionModels);
       }
+    }
+    if (core && desktop) {
+      await checkCoreNavigation(page, { base, a: NAVIGATION_A, b: NAVIGATION_B, fixture: projectNavigation });
+    }
+    if (interactions) {
       await checkComposerFocus(page, { base, sessionId: RICH });
       if (viewport.width <= 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
       if (viewport.width > 600) {
@@ -946,4 +991,5 @@ try {
   rmSync(agentDir, { recursive: true, force: true });
   process.off("SIGINT", interrupt);
   process.off("SIGTERM", interrupt);
+  console.log(`WebKit ${[...plan.suites].join(",")} (${mode}): ${((performance.now() - started) / 1000).toFixed(1)}s`);
 }

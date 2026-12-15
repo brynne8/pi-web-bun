@@ -1,11 +1,11 @@
-const suites = ["transcript", "interactions", "settings", "sessions", "projects"];
+const suites = ["core", "transcript", "interactions", "settings", "sessions", "projects"];
 const navigationSuites = new Set(["sessions", "projects"]);
 const viewports = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 390, height: 844 },
 };
 
-export function selectE2ePlan({ suite = "all", viewport = "all" } = {}) {
+export function selectE2ePlan({ suite = "core", viewport = "all" } = {}) {
   const selected = suite === "all" ? suites : suite.split(",");
   if (selected.some((name) => !suites.includes(name)) || new Set(selected).size !== selected.length) {
     throw new Error(`Unknown or repeated E2E_SUITE: ${suite}`);

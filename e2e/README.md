@@ -11,10 +11,36 @@ npm run test:e2e
 
 Locally with Bun, use `bun e2e/run.mjs` (dev) or, in an isolated checkout
 with its own dependencies, `bun node_modules/.bin/vite build` followed by
-`E2E_SERVER_MODE=start bun e2e/run.mjs`. Keep WebKit runs serial. Reproduce
-CI with `E2E_SUITE=transcript`, `interactions`, and `settings,sessions,projects`
-in separate invocations. Also run without a filter: a full run shares a server
-across both widths, which can expose fixture leaks between browser contexts.
+`E2E_SERVER_MODE=start bun e2e/run.mjs`. Keep WebKit runs serial. Run the default once: CI runs the same core against
+the production bundle. The local target is under 60 seconds including startup
+and shutdown, not a deadline that makes a slower machine fail.
+
+## Daily core
+
+- Desktop: open the transcript, expand and collapse a command, change a font
+  size and refresh, return to an older reading position, edit/save/reopen a file,
+  submit a local extension command, accept a selection and dismiss a confirmation,
+  stop a streaming local command, switch sessions and start a chat in another project.
+- Phone: open a file from the drawer, return to chat and type into the composer.
+- No paid model or external account is involved. The local producer is stopped
+  as soon as its output is visible. Its lifetime cap is not a test delay.
+
+## Focused checks
+
+Set `E2E_SUITE` when changing one of these features:
+
+| Suite | Additional coverage |
+| --- | --- |
+| `transcript` | Pagination, minimap, folding, tables, branches, tools and turn changes |
+| `interactions` | HTML previews, file menus, extension UI, composer focus and toolbar |
+| `settings` | Themes on messages, fonts, sidebar placement and model management |
+| `sessions` | Cross-tab navigation, menus, pins and archive |
+| `projects` | Worktrees, directories, missing folders and recovery |
+
+Combine suites with commas or request `all` explicitly. `E2E_VIEWPORT=desktop`
+or `mobile` restricts the regular page checks; standalone navigation suites
+manage their own contexts and need the default viewport selection.
+
 
 These tests drive Apple WebKit (`playwright`'s `webkit` build) through `launchBrowser`
 in `e2e/browser.mjs`; Chromium is not used and must not be reintroduced.
@@ -44,7 +70,7 @@ before startup in a temporary `PI_CODING_AGENT_DIR` and removed on completion.
 No model credentials or existing Pi sessions are needed. Git is required for
 the linked-worktree fixture.
 
-CI runs lint, type checking, and unit tests in one job. A separate job builds
+CI runs lint and type checking together and unit tests in two shards. A separate job builds
 the application in a clean checkout and runs the same browser tests with
 `E2E_SERVER_MODE=start` against `vinext start`. Do not build in a checkout used
 for development.
@@ -60,7 +86,7 @@ a reload waits for the document and then for the element the check reads. A
 `BrowserContext.waitForEvent("page")` carries its own timeout for the same
 reason — `page.setDefaultTimeout` does not reach a context wait.
 
-Coverage:
+## Coverage across the core and focused suites
 
 - A 5,000-message session opens with exactly the last 50 entries and no
   browser errors. The transfer itself is bounded by a route test
@@ -100,9 +126,10 @@ Coverage:
   to the files route tests, not this browser check.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
-  `color-scheme`, is stored, and its name fits its swatch. All three widths check
-  contrast (4.5 for text and links, 3.0 for muted metadata), reload, System
-  following the browser's scheme, and arrow keys.
+  `color-scheme` on desktop. Each distinct palette is checked once for contrast
+  (4.5 for text and links, 3.0 for muted metadata). All widths check swatch fit,
+  a representative selection after reload, System following the browser's scheme,
+  arrow keys and language switching.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   WebKit, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click and the row
@@ -155,7 +182,7 @@ Coverage:
   and draft; choosing a folder opens a fresh composer without creating a session.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
-Model prompts, live model streaming, and agent execution are outside this suite.
+Live model prompts and model streaming are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under
 `test-results/e2e/`; CI uploads that directory. Open a trace with
 `npx playwright show-trace test-results/e2e/trace.zip`.

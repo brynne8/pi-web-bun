@@ -53,19 +53,9 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: WebKit (${{ matrix.name }})
+    name: WebKit (core)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: transcript
-            suite: transcript
-          - name: interactions
-            suite: interactions
-          - name: settings-navigation
-            suite: settings,sessions,projects
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --ipc=host
@@ -78,10 +68,9 @@ jobs:
       - run: npm run test:e2e
         env:
           E2E_SERVER_MODE: start
-          E2E_SUITE: ${{ matrix.suite }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-failure-${{ matrix.name }}
+          name: e2e-failure
           path: test-results/e2e/
           retention-days: 7

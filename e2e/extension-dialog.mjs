@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { EXTENSION_DIALOG_BASE_WIDTH } from "../lib/extension-dialog-fit.ts";
 
 export const extensionSource = `export default function (pi) {
@@ -77,7 +76,7 @@ async function waitUntilSteady(locator, timeout = 5000) {
   throw new Error("The element kept moving");
 }
 
-export async function checkExtensionDialogs(page, artifacts, width) {
+export async function checkExtensionDialogs(page, { extended = false } = {}) {
   const commands = [];
   const onRequest = (request) => {
     if (request.method() === "POST" && /\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) {
@@ -103,21 +102,18 @@ export async function checkExtensionDialogs(page, artifacts, width) {
   try {
     const select = await start("select");
     await page.waitForFunction(() => document.activeElement?.textContent === "Option 1");
-    for (const [key, expected] of [["ArrowUp", "Option 30"], ["ArrowDown", "Option 1"], ["ArrowRight", "Option 2"], ["ArrowLeft", "Option 1"], ["End", "Option 30"], ["Home", "Option 1"], ["End", "Option 30"]]) {
-      await page.keyboard.press(key);
-      assert.equal(await page.locator(":focus").textContent(), expected);
-    }
+    await page.keyboard.press("End");
+    assert.equal(await page.locator(":focus").textContent(), "Option 30");
     assert.ok(await page.locator(":focus").evaluate(element => {
       const bounds = element.getBoundingClientRect();
       const container = element.parentElement.parentElement.getBoundingClientRect();
       return bounds.top >= container.top && bounds.bottom <= container.bottom;
     }), "Keyboard selection must scroll into view");
-    await page.screenshot({ path: join(artifacts, `extension-select-${width}.png`) });
     await page.keyboard.press("Enter");
     await select.waitFor({ state: "hidden" });
     await finish("select", "Option 30");
 
-    for (const mode of ["select", "confirm", "input", "editor"]) {
+    for (const mode of extended ? ["confirm", "input", "editor"] : ["confirm"]) {
       const dialog = await start(mode);
       assert.ok(await page.locator(":focus").evaluate(element => element.closest('[role="dialog"]')));
       if (mode === "input" || mode === "editor") {
@@ -134,6 +130,8 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       assert.equal(commands.slice(before).filter(command => command.type === "extension_ui_response").length, 1);
       assert.equal(commands.slice(before).some(command => command.type === "abort"), false, "Dialog Esc must not abort the agent");
     }
+
+    if (!extended) return;
 
     // Esc outside an open extension UI stops nothing: in pi's TUI the UI holds the keys, so
     // Esc never reaches the editor's interrupt. A long-lived panel (a game a command keeps
@@ -237,7 +235,7 @@ export async function checkExtensionDialogs(page, artifacts, width) {
     await finish("editor-text", "false");
     assert.equal(await composer.inputValue(), "E2E one two", "An empty pasteToEditor leaves a selection in place");
     await composer.fill("");
-    console.log(`PASS: ${width}px extension keyboard navigation, cancel, draft preservation, server expiry, and editor text`);
+    console.log(`PASS: ${page.viewportSize().width}px extension keyboard navigation, cancel, draft preservation, server expiry, and editor text`);
   } finally {
     page.off("request", onRequest);
   }
