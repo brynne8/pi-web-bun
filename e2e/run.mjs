@@ -46,8 +46,7 @@ async function checkHeadingActions(page) {
     return [x, y, getComputedStyle(node).visibility];
   }));
   const closed = await positions();
-  assert.ok(closed.length === 3 || (page.viewportSize().width <= 480 && closed.length === 2),
-    "only a narrow phone without a context reading puts session usage inside More");
+  assert.equal(closed.length, 3, "More, session usage and Activity are all available on desktop and phone");
   for (const expanded of [true, false]) {
     await more.click();
     assert.equal(await more.getAttribute("aria-expanded"), String(expanded));

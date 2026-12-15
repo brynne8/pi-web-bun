@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { agentStatusUrl } from "../lib/agent-client.ts";
 
 // Stored on the assistant message: exercise the session file's cumulative totals,
 // not the much smaller live context reading returned by the agent.
@@ -14,10 +15,21 @@ async function checkNumbers(root, expected) {
     const result = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      for (const match of node.data.matchAll(/\$?\d[\d,.]*[Mk%]?/g)) {
+      // React can put the number and its percent suffix in neighbouring text nodes.
+      if (node.previousSibling?.nodeType === Node.TEXT_NODE) continue;
+      const text = node.wholeText;
+      const point = offset => {
+        let part = node;
+        while (offset > part.length) {
+          offset -= part.length;
+          part = part.nextSibling;
+        }
+        return [part, offset];
+      };
+      for (const match of text.matchAll(/\$?\d[\d,.]*[Mk%]?/g)) {
         const range = document.createRange();
-        range.setStart(node, match.index);
-        range.setEnd(node, match.index + match[0].length);
+        range.setStart(...point(match.index));
+        range.setEnd(...point(match.index + match[0].length));
         const rect = range.getBoundingClientRect();
         let visible = rect.width > 0 && rect.height > 0;
         for (let parent = node.parentElement; parent && visible; parent = parent.parentElement) {
@@ -49,9 +61,10 @@ export async function checkToolbar(page, base, sessionId) {
   const contextUsage = { tokens: 1073052, contextWindow: 1200000, percent: 89.421 };
   const systemPrompt = "Toolbar prompt line\n".repeat(180) + "Last prompt line";
   const tools = [{ name: "read", active: true, description: "Toolbar tool description. ".repeat(500) }];
-  await page.route(`**/api/sessions/${sessionId}/state`, route => route.fulfill({
-    json: { running: false, state: { contextUsage } },
-  }));
+  // On stream connection the live status refresh supersedes the initial session read.
+  const state = { running: false, state: { contextUsage } };
+  await page.route(`**/api/sessions/${sessionId}/state`, route => route.fulfill({ json: state }));
+  await page.route(url => url.pathname + url.search === agentStatusUrl(sessionId), route => route.fulfill({ json: state }));
   await page.route(`**/api/agent/${sessionId}`, route => {
     if (route.request().method() !== "POST") return route.continue();
     const { type } = route.request().postDataJSON();
