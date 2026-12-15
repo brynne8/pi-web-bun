@@ -64,7 +64,11 @@ async function bubbleWidthShare(bubble) {
 
 async function checkBubbleContrast(bubble, theme) {
   // Sample the actual WebKit paint, not --user-bg or a reconstruction of the gradient stops.
-  const png = await bubble.screenshot({ style: ".chat-user-bubble > * { visibility: hidden !important; }" });
+  await bubble.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await bubble.hover({ trial: true });
+  const clip = await bubble.boundingBox();
+  assert.ok(clip && clip.y >= 0 && clip.y + clip.height <= bubble.page().viewportSize().height, "Bubble must be in view");
+  const png = await bubble.page().screenshot({ clip, style: ".chat-user-bubble > * { visibility: hidden !important; }" });
   const { background, samples } = await bubble.evaluate(async (el, data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
@@ -84,6 +88,7 @@ async function checkBubbleContrast(bubble, theme) {
       const y = Math.floor(position * canvas.height);
       const pixel = () => [...ctx.getImageData(x, y, 1, 1).data];
       const color = pixel();
+      if (color[3] !== 255) throw new Error("Bubble screenshot must include its painted background");
       ctx.fillRect(x, y, 1, 1); // Composite even translucent ink on this part of the bubble.
       const a = luminance(color) + 0.05;
       const b = luminance(pixel()) + 0.05;
