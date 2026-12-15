@@ -250,10 +250,9 @@ try {
     for (const { width } of plan.viewports) {
       const id = `e2e-extension-${width}`;
       extensionIds.push(id);
-      writeSession(id, [
-        message("user", null, "user", `Extension dialogs at ${width}px`),
-        { ...richEntries.at(-1), parentId: "user" },
-      ], dir);
+      const ready = message("ready", "user", "assistant", "Ready for extension commands");
+      Object.assign(ready.message, { provider: "test", model: "E2E Model" });
+      writeSession(id, [message("user", null, "user", `Extension dialogs at ${width}px`), ready], dir);
     }
   }
   const codeBackgroundEntries = [
@@ -823,7 +822,7 @@ try {
       await checkFilePanel(page, previewFile);
       await checkLargeHtmlStorage(page, largeStorageFile);
       await page.goto(`${base}/?session=e2e-extension-${viewport.width}`, { waitUntil: "domcontentloaded" });
-      await page.getByText("E2E final answer", { exact: true }).waitFor();
+      await page.getByText("Ready for extension commands", { exact: true }).waitFor();
       await checkExtensionDialogs(page, artifacts, viewport.width);
       await checkExtensionDialogSizing(page, viewport.width);
       await checkComposerFocus(page, { base, sessionId: RICH });
@@ -848,26 +847,8 @@ try {
         await page.locator(".markdown-code-block pre").waitFor();
         await checkChatAppearance(page);
         await page.setViewportSize(viewport);
-        // Returning from the mobile breakpoint restores the desktop sidebar preference in an effect, so wait for the toggle to settle.
-        const hideSidebar = page.getByRole("button", { name: "Hide sidebar", exact: true });
-        const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-        // Seen once: the toggle absent for the whole 30s after the breakpoint changed back, with the
-        // session otherwise rendered — a hydration that had not settled. Reloading is what a reader
-        // would do, and it costs one navigation in a suite that runs minutes.
-        await hideSidebar.or(showSidebar).waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
-          await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
-          await page.locator(".markdown-code-block pre").waitFor();
-        });
-        await hideSidebar.or(showSidebar).waitFor({ state: "visible" });
-        if (await showSidebar.isVisible()) await showSidebar.click();
-        // The toggle keeps settling after a breakpoint change, so a click can land before it
-        // takes effect. The sidebar being open is what matters, not how many clicks it took.
-        await hideSidebar.waitFor({ state: "visible", timeout: 5_000 }).catch(async () => {
-          if (await showSidebar.isVisible()) await showSidebar.click();
-        });
-        await hideSidebar.waitFor({ state: "visible" });
-        // Files open in a drawer on a desktop; Settings › General ›
-        // File browser brings the tabs back, and goes back.
+        // Leaving the phone overlay restores the prior desktop choice without a reload or another click.
+        await page.getByRole("button", { name: "Hide sidebar", exact: true }).waitFor();
         await checkFilesPlacement(page);
         console.log("PASS: file drawer, separate tabs and back preserve the search");
         await checkModelDiscovery(page);
