@@ -897,6 +897,10 @@ function fillEmptyModelFields(
     next.reasoning = true;
     appliedCount += 1;
   }
+  if (!(model.thinkingLevelMap && Object.keys(model.thinkingLevelMap).length > 0) && preset.thinkingLevelMap) {
+    next.thinkingLevelMap = { ...preset.thinkingLevelMap };
+    appliedCount += 1;
+  }
   if (!model.input?.length && preset.input?.length) {
     next.input = [...preset.input];
     appliedCount += 1;

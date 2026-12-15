@@ -16,6 +16,8 @@ export interface ModelCatalogEntry {
   id: string;
   name: string;
   reasoning?: boolean;
+  /** Effort strings from models.dev's `reasoning_options` (`type: "effort"`). */
+  efforts?: string[];
   input?: string[];
   contextWindow?: number;
   maxTokens?: number;
@@ -25,6 +27,8 @@ export interface ModelCatalogEntry {
 export interface ModelCatalogPreset {
   name?: string;
   reasoning?: boolean;
+  /** pi thinking levels; `null` marks one the model does not support. */
+  thinkingLevelMap?: Record<string, string | null>;
   input?: string[];
   contextWindow?: number;
   maxTokens?: number;
@@ -68,6 +72,8 @@ const KNOWN_PROVIDER_HOSTS: Record<string, readonly string[]> = {
   openrouter: ["openrouter.ai"],
 };
 const SUPPORTED_INPUT_MODALITIES = new Set(["text", "image"]);
+// pi's thinking levels, ascending; the same list lib/model-discovery.ts maps.
+const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 function cleanString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -89,6 +95,42 @@ function readCost(value: unknown): ModelCatalogCost {
     cacheRead: optionalNonNegativeNumber(value.cache_read),
     cacheWrite: optionalNonNegativeNumber(value.cache_write),
   };
+}
+
+function effortsFromReasoningOptions(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const efforts = new Set<string>();
+  for (const option of value) {
+    if (!isRecord(option) || option.type !== "effort" || !Array.isArray(option.values)) continue;
+    for (const raw of option.values) {
+      if (typeof raw !== "string") continue;
+      const effort = raw.trim().toLocaleLowerCase();
+      if (effort) efforts.add(effort);
+    }
+  }
+  return efforts.size ? [...efforts] : undefined;
+}
+
+/**
+ * Maps a models.dev effort list onto pi's thinking levels, mirroring
+ * lib/model-discovery.ts: the list names the gateway's effort strings, which
+ * pi sends when a level has no entry. Every pi level it leaves out is marked
+ * unsupported (null), and `xhigh` / `max` need an entry to be offered at all.
+ * `none` maps to nothing, not to pi's `off`: the list names an effort string,
+ * not whether pi should treat that string as disabled thinking. A list naming
+ * none of pi's levels maps nothing.
+ */
+function thinkingLevelMapFromEfforts(
+  efforts: readonly string[],
+): ModelCatalogPreset["thinkingLevelMap"] {
+  const advertised = new Set(efforts);
+  if (!EFFORT_LEVELS.some((level) => advertised.has(level))) return undefined;
+  const map: Record<string, string | null> = {};
+  for (const level of EFFORT_LEVELS) {
+    if (!advertised.has(level)) map[level] = null;
+    else if (level === "xhigh" || level === "max") map[level] = level;
+  }
+  return map;
 }
 
 function readInputModalities(value: unknown): string[] | undefined {
@@ -181,9 +223,13 @@ function modeNumber(values: readonly number[]): number | undefined {
 }
 
 function metadataFromEntry(entry: ModelCatalogEntry): ModelCatalogPreset {
+  const thinkingLevelMap = entry.reasoning === true && entry.efforts
+    ? thinkingLevelMapFromEfforts(entry.efforts)
+    : undefined;
   return {
     name: entry.name,
     reasoning: entry.reasoning,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
     input: entry.input,
     contextWindow: entry.contextWindow,
     maxTokens: entry.maxTokens,
@@ -192,6 +238,12 @@ function metadataFromEntry(entry: ModelCatalogEntry): ModelCatalogPreset {
 
 function consensusMetadata(entries: readonly ModelCatalogEntry[]): ModelCatalogPreset {
   const total = entries.length;
+  const efforts = modeValue(
+    entries.flatMap((entry) => entry.reasoning === true && entry.efforts ? [entry.efforts] : []),
+    total,
+    (value) => [...value].sort().join(","),
+  );
+  const thinkingLevelMap = efforts ? thinkingLevelMapFromEfforts(efforts) : undefined;
   return {
     name: modeValue(entries.map((entry) => entry.name), total, (value) => value.toLocaleLowerCase()),
     reasoning: modeValue(
@@ -214,6 +266,7 @@ function consensusMetadata(entries: readonly ModelCatalogEntry[]): ModelCatalogP
       total,
       String,
     ),
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
   };
 }
 
@@ -309,6 +362,8 @@ export function flattenModelsDevCatalog(value: unknown): ModelCatalogEntry[] {
       };
       if (providerBaseUrl) entry.providerBaseUrl = providerBaseUrl;
       if (typeof rawModel.reasoning === "boolean") entry.reasoning = rawModel.reasoning;
+      const efforts = effortsFromReasoningOptions(rawModel.reasoning_options);
+      if (efforts) entry.efforts = efforts;
       const input = readInputModalities(rawModel.modalities);
       if (input) entry.input = input;
       if (isRecord(rawModel.limit)) {
