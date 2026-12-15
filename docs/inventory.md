@@ -291,6 +291,8 @@ components/WorktreeCreateForm.tsx      "New worktree…" form, a SidebarMenu bod
 components/SidebarToast.tsx            sidebar one-line toast: archive Undo/View, failed saves
 components/SidebarIcons.tsx            sidebar stroke icons
 components/ChatWindow.tsx              chat composition + completion sound
+components/SessionStatsContent.tsx      current context, cumulative totals and expandable session details
+components/panel-reading.ts             per-chat scroll positions and tool selection in the header panels
 components/ChatInput.tsx               input bar + model/thinking/tools/compact controls
 components/MessageView.tsx             one message (user/assistant/toolCall/toolResult)
 components/PluginToolCard.tsx          an extension tool's sandboxed web card and its fallback

@@ -1,5 +1,12 @@
 # Mobile and browser behavior
 
+## Chat header panels
+
+- The chat heading positions the action menu and a single non-modal panel. Neither changes the transcript height. Session stats use the panel's inline size: three columns at 820 CSS pixels and up, the current context above two columns from 560, one column below. The context window and cumulative session totals are independent. File paths and identifiers are in the disclosure, not in the grid.
+- The More button opens a vertical menu on desktop and phones. Arrow keys wrap over enabled actions; Home, End, Enter and Escape work from the keyboard. Full history still opens the export in another tab. Generate title acts on the current session. While the agent runs, the branch list remains readable but switching is locked.
+- The header and close button sit outside the scroll area. Escape ends prompt search before dismissing the panel; a handled key never reaches the window's abort shortcut. Explicit dismissal returns focus to More or the context meter. Outside pointer presses keep their target, and resizing either rail keeps the panel open.
+- The prompt and tools load on demand via the chat toolbar feed, without sending a message. A failed read offers retry in the affected view. Prompt position, selected tool and definition scroll live only for the current chat. Changing sessions clears them.
+
 ## Mobile software keyboard (`hooks/useViewportHeight.ts`)
 - While an editor has focus and the visual viewport is more than `KEYBOARD_MIN_HEIGHT_PX` (60px) shorter than `innerHeight / scale`, the hook writes `visualViewport.height` to `--app-viewport-height`; smaller shrinks are Safari toolbars. Always compare against that zoom-corrected height, or iOS auto-zoom and pinch zoom leave the composer behind the keyboard.
 - Android Chrome can shrink the layout viewport with the keyboard as well: on Android 16 / Chrome 133, `innerHeight` and `visualViewport.height` both changed from 783px to 471px at 100%. In that case `100dvh` already keeps the composer visible and the hook need not set `data-keyboard-open`. Native keyboard checks must assert the actual IME state and editor geometry, not require that attribute on every browser.
