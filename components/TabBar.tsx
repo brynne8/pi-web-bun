@@ -3,7 +3,7 @@
 import { ActionIcon } from "./ActionIcon";
 import { workspaceDisplayPath } from "@/lib/project-groups";
 
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { hasUnsavedFileDraft, isFileDraftDirty, useFileDraft } from "@/lib/file-drafts";
 import { CheckIcon, ChevronIcon } from "./SidebarIcons";
@@ -63,8 +63,9 @@ export function fileTabLabel(tab: Tab, tabs: Tab[]): string {
 function focusNextPreview(control: ".file-picker-trigger" | ".file-viewer-close") {
   requestAnimationFrame(() => {
     if (document.activeElement === document.body) {
-      const next = document.querySelector<HTMLElement>(`#file-panel ${control}, #file-panel [role="tab"][aria-selected="true"]`)
-        ?? document.querySelector<HTMLElement>("#file-panel .workspace-rail-head strong");
+      const panel = document.querySelector("#file-panel.right-panel-open");
+      const next = panel?.querySelector<HTMLElement>(`${control}, [role="tab"][aria-selected="true"]`)
+        ?? panel?.querySelector<HTMLElement>(".workspace-rail-head strong");
       next?.focus({ preventScroll: true });
     }
   });
@@ -88,9 +89,16 @@ export function CloseCurrentFileButton() {
 
 export function FilePickerFallback() {
   const tabs = useContext(FileTabsContext);
+  const toolbar = useRef<HTMLDivElement>(null);
+  // An evicted preview replaces its loading toolbar once the file arrives.
+  useLayoutEffect(() => () => {
+    const focused = document.activeElement;
+    if (!focused || !toolbar.current?.contains(focused)) return;
+    focusNextPreview(focused.matches(".file-viewer-close") ? ".file-viewer-close" : ".file-picker-trigger");
+  }, []);
   if (!tabs) return null;
   return (
-    <div className="file-viewer-toolbar">
+    <div ref={toolbar} className="file-viewer-toolbar">
       <div className="file-viewer-controls">
         <FilePicker {...tabs} />
         <CloseCurrentFileButton />
