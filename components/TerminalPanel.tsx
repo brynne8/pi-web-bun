@@ -92,7 +92,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     setExitCode(null);
 
     const readTerminalFont = () => {
-      const style = getComputedStyle(container);
+      // WebKit can retain stale inherited values inside a display:none phone rail.
+      const style = getComputedStyle(document.documentElement);
       return {
         fontFamily: style.getPropertyValue("--font-mono").trim() || "monospace",
         // Base weights stop at 600, so xterm's default bold (700) stays heavier.

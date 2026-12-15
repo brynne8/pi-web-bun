@@ -104,3 +104,5 @@ desktop/mobile browser checks using generated session fixtures. Install the brow
 first with `npm run test:e2e:install` (Playwright's WebKit build; the suite installs
 no Chromium — see [agents/tests.md](agents/tests.md)).
 The browser check prints the temporary location of its screenshots and log.
+Its touch test supplies the clipboard text without accessing the host clipboard;
+the Paste button, terminal input and shell output run end to end.

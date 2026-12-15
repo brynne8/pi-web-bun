@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,7 +15,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 const { findVinextCli } = require("../bin/vinext-cli.cjs");
 assert.ok(!existsSync(join(root, ".vinext/dev/lock.json")), "Run in a checkout without an active dev server");
-const artifacts = mkdtempSync(join(tmpdir(), "pi-web-terminal-e2e-"));
+// Shell PWD and the server resolve symlinks such as macOS /var → /private/var.
+const artifacts = realpathSync(mkdtempSync(join(tmpdir(), "pi-web-terminal-e2e-")));
 console.log(`Artifacts: ${artifacts}`);
 const agentDir = join(artifacts, "agent");
 const workspace = join(artifacts, "workspace-a");
@@ -98,9 +99,19 @@ try {
       if (await button.count()) await button.click();
     };
     // The explorer and its terminal button are in the sidebar's files, the
-    // session rows in its sessions: one above the other on a desktop, tabs on a phone.
+    // session rows in its sessions: a drawer on a desktop, tabs on a phone.
     const showTab = (name) => (name === "Files" ? showSidebarFiles(page) : showSidebarSessions(page));
     const filesPanel = page.locator("#session-sidebar-panel-files");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    const openGeneral = async () => {
+      const settingsHost = page.locator(viewport.width <= 640 ? ".chat-heading" : "#session-sidebar");
+      await settingsHost.getByRole("button", { name: "Settings", exact: true }).click();
+      await settings.getByRole("button", { name: "General", exact: true }).click();
+    };
+    const closeSettings = async () => {
+      await settings.getByRole("button", { name: "Close", exact: true }).click();
+      await settings.waitFor({ state: "hidden" });
+    };
     const showPanel = async () => {
       await page.locator(".chat-activity-toggle").click();
       await page.locator("#file-panel .workspace-rail-switch").click();
@@ -129,14 +140,10 @@ try {
       };
       page.on("request", trackFontConnections);
       await hidePanel();
-      await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await openGeneral();
       await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
       await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width / 2, y: viewport.height / 2 } });
-      }
+      await closeSettings();
       await showPanel();
       await ready();
       assert.match(await page.locator(".terminal-panel:visible .xterm-rows").evaluate((el) => getComputedStyle(el).fontFamily), /^monospace,/);
@@ -161,7 +168,10 @@ try {
       await hidePanel();
       await showSidebar();
       await showTab("Sessions");
-      await page.getByText("Terminal session two", { exact: true }).click();
+      // All fixture sessions share one date. Its section may start folded.
+      const section = page.locator("#session-sidebar-panel-sessions .session-tree-pinned-toggle");
+      if (await section.getAttribute("aria-expanded") === "false") await section.click();
+      await page.locator('[data-session-id="terminal-a2"]').click();
       await showPanel();
       await run("printf '\\nSESSION:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       await waitOutput(`SESSION:alive:${pid}`);
@@ -215,13 +225,9 @@ try {
       fontConnections.length = 0;
       page.on("request", trackFontConnections);
       await hidePanel();
-      await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await openGeneral();
       await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width / 2, y: viewport.height / 2 } });
-      }
+      await closeSettings();
       await showPanel();
       await ready();
       assert.equal(await xtermFontSize(), "17px");
@@ -269,6 +275,7 @@ try {
       await page.unroute("**/api/terminal");
       for (const terminalId of created) assert.equal((await fetch(`${base}/api/terminal/${terminalId}`)).status, 404);
 
+      await hidePanel();
       await showSidebar();
       await showTab("Files");
       await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
@@ -351,7 +358,7 @@ try {
 async function touchPaste(browser) {
   const context = await newTestContext(browser, {
     viewport: { width: 390, height: 844 }, locale: "en-US",
-    hasTouch: true, isMobile: true, permissions: ["clipboard-read", "clipboard-write"],
+    hasTouch: true, isMobile: true,
   });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
@@ -371,7 +378,6 @@ async function touchPaste(browser) {
     // READY_<label> is printed only by the command, not by its echo: `read` is about to wait.
     await run(`printf '%s_%s\\n' READY ${label}; read -r X; printf '\\n${label}:[%s]\\n' "$X"`);
     await waitOutput(`READY_${label}`);
-    await page.waitForTimeout(200);
   };
   try {
     await page.goto(`${base}/?session=terminal-a1`);
@@ -387,9 +393,13 @@ async function touchPaste(browser) {
     const pasteKey = page.getByRole("button", { name: "Paste", exact: true });
     await pasteKey.waitFor();
     await readLine("KEY");
-    await page.evaluate(() => navigator.clipboard.writeText("key-pw-1"));
+    // WebKit cannot grant clipboard-write. Supply only the clipboard source, never
+    // overwrite the host clipboard; the Paste button, terminal and shell are real.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "readText", { value: async () => "key-pw-1" });
+    });
     await pasteKey.click();
-    await page.waitForTimeout(300);
+    await waitOutput("key-pw-1");
     await page.keyboard.press("Enter");
     await waitOutput("KEY:\\[key-pw-1\\]");
     assert.equal(await count("KEY:\\[key-pw-1\\]"), 1);
