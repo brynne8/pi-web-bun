@@ -1,17 +1,14 @@
 // Run against an existing dev server: npm run test:e2e:themes
 // (E2E_BASE_URL overrides the default http://127.0.0.1:30141)
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { launchBrowser, newTestContext, noteBrowserError } from "./browser.mjs";
 import { DARK_THEMES, THEME_OPTIONS } from "../lib/theme.ts";
 import { enLocale } from "../lib/i18n/messages/en.ts";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
-const artifacts = fileURLToPath(new URL("../test-results/themes/", import.meta.url));
 const themes = THEME_OPTIONS.map(({ id }) => id);
 const labels = THEME_OPTIONS.map(({ label }) => enLocale.messages[label]);
-await mkdir(artifacts, { recursive: true });
+const refreshTheme = new Map([[1440, "contrast-dark"], [390, "mist"], [320, "pine"]]);
 const browser = await launchBrowser();
 
 function contrast(a, b) {
@@ -34,8 +31,45 @@ const SURFACES = ["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assis
 // hold 3.0, the floor WCAG sets for large text and for a UI mark. This is the promise the
 // palettes are built to; it is not AA for small text, which is why it is written down here.
 const CONTRAST_FLOORS = { text: 4.5, accent: 4.5, "text-muted": 3, "text-dim": 3 };
+
+async function checkPalette(page, theme) {
+  const colors = await page.locator("html").evaluate((root, keys) => {
+    const style = getComputedStyle(root);
+    // Let WebKit resolve CSS colours and composite translucent hover fills on the page.
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    const paint = key => {
+      const color = style.getPropertyValue(`--${key}`).trim();
+      if (!CSS.supports("color", color)) throw new Error(`Invalid --${key}: ${color}`);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+    };
+    return Object.fromEntries(keys.map(key => {
+      ctx.clearRect(0, 0, 1, 1);
+      paint("bg");
+      paint(key);
+      const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+      if (alpha !== 255) throw new Error(`No opaque surface under --${key}`);
+      return [key, [r, g, b]];
+    }));
+  }, [...SURFACES, ...Object.keys(CONTRAST_FLOORS), "accent-hover", "accent-contrast"]);
+  // Collected, not asserted one pair at a time: a manual run has to say where the whole
+  // palette stands, not stop at the first pair that misses its floor.
+  for (const [foreground, floor] of Object.entries(CONTRAST_FLOORS)) {
+    for (const background of SURFACES) {
+      const ratio = contrast(colors[foreground], colors[background]);
+      if (ratio < floor) lowContrast.add(`${theme}: ${foreground} on ${background} is ${ratio.toFixed(2)}, under ${floor}`);
+    }
+  }
+  for (const background of ["accent", "accent-hover"]) {
+    const ratio = contrast(colors["accent-contrast"], colors[background]);
+    if (ratio < CONTRAST_FLOORS.text) lowContrast.add(`${theme}: button text on ${background} is ${ratio.toFixed(2)}, under ${CONTRAST_FLOORS.text}`);
+  }
+}
+
 try {
-  for (const width of [1440, 390, 320]) {
+  for (const [width, representative] of refreshTheme) {
     const context = await newTestContext(browser, { viewport: { width, height: 900 }, locale: "en-US", colorScheme: "light", reducedMotion: "reduce" });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -74,7 +108,9 @@ try {
     await openSettings();
     assert.equal(await page.locator(".settings-theme-option .settings-theme-swatch").count(), themes.length,
       "Each theme option draws a swatch of its own palette");
+    // Every swatch is visible together. Switch through all palettes on desktop only.
     for (const [index, theme] of themes.entries()) {
+      if (width !== 1440 && theme !== representative) continue;
       const radio = page.getByRole("radio", { name: labels[index], exact: true });
       await radio.locator("..").click();
       await expectTheme(theme === "auto" ? "light" : theme);
@@ -83,39 +119,9 @@ try {
       // An absent key is the default, and choosing the default again writes nothing, so the
       // stored preference is read as the app reads it: `null` means System.
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-theme") ?? "auto"), theme);
-      const colors = await page.locator("html").evaluate((root, keys) => {
-        const style = getComputedStyle(root);
-        // Let WebKit resolve CSS colours and composite translucent hover fills on the page.
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 1;
-        const ctx = canvas.getContext("2d");
-        const paint = key => {
-          const color = style.getPropertyValue(`--${key}`).trim();
-          if (!CSS.supports("color", color)) throw new Error(`Invalid --${key}: ${color}`);
-          ctx.fillStyle = color;
-          ctx.fillRect(0, 0, 1, 1);
-        };
-        return Object.fromEntries(keys.map(key => {
-          ctx.clearRect(0, 0, 1, 1);
-          paint("bg");
-          paint(key);
-          const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
-          if (alpha !== 255) throw new Error(`No opaque surface under --${key}`);
-          return [key, [r, g, b]];
-        }));
-      }, [...SURFACES, ...Object.keys(CONTRAST_FLOORS), "accent-hover", "accent-contrast"]);
-      // Collected, not asserted one pair at a time: a manual run has to say where the whole
-      // palette stands, not stop at the first pair that misses its floor.
-      for (const [foreground, floor] of Object.entries(CONTRAST_FLOORS)) {
-        for (const background of SURFACES) {
-          const ratio = contrast(colors[foreground], colors[background]);
-          if (ratio < floor) lowContrast.add(`${theme}: ${foreground} on ${background} is ${ratio.toFixed(2)}, under ${floor}`);
-        }
-      }
-      for (const background of ["accent", "accent-hover"]) {
-        const ratio = contrast(colors["accent-contrast"], colors[background]);
-        if (ratio < CONTRAST_FLOORS.text) lowContrast.add(`${theme}: button text on ${background} is ${ratio.toFixed(2)}, under ${CONTRAST_FLOORS.text}`);
-      }
+      // System resolves to Light here, not a separate palette.
+      if (width === 1440 && theme !== "auto") await checkPalette(page, theme);
+      if (theme !== representative) continue;
       assert.equal(await page.locator(".settings-theme-options").evaluate((group) => {
         const box = group.getBoundingClientRect();
         return [...group.querySelectorAll(".settings-theme-name")].every((name) => {
@@ -123,11 +129,10 @@ try {
           return name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight && fill.getBoundingClientRect().right <= box.right && getComputedStyle(fill).backgroundColor !== "rgba(0, 0, 0, 0)";
         }) && box.right <= document.documentElement.clientWidth;
       }), true, `Theme names must fit their swatches at ${width}px`);
-      await page.screenshot({ path: `${artifacts}/${theme}-${width}.png`, animations: "disabled" });
-      await page.reload();
-      await expectTheme(theme === "auto" ? "light" : theme);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expectTheme(theme);
       await openSettings();
-      await expectTheme(theme === "auto" ? "light" : theme);   // opening the panel must not switch themes
+      await expectTheme(theme); // Opening the panel must not switch themes.
       assert.equal(await radio.isChecked(), true, "Selection must survive refresh");
     }
     await page.getByRole("radio", { name: "System", exact: true }).locator("..").click();

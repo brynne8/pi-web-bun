@@ -1,9 +1,43 @@
 import assert from "node:assert/strict";
 import { checkFontPreferences } from "./font-preferences.mjs";
 
-export async function checkChatAppearanceReset(page) {
+function appearanceControls(page) {
+  const openSettings = async () => {
+    const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  };
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
+  };
   const width = page.getByRole("slider", { name: "Chat content width", exact: true });
   const fontSize = page.getByRole("slider", { name: "Chat & terminal font size", exact: true });
+  const font = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
+  return { openSettings, closeSettings, width, fontSize, font };
+}
+
+// Desktop RICH is already loaded. Keep painted bubble sampling in checkChatAppearance only.
+export async function checkCoreAppearance(page) {
+  const { openSettings, closeSettings, fontSize, font } = appearanceControls(page);
+  const message = page.locator(".markdown-user-message");
+  await openSettings();
+  assert.equal(await fontSize.inputValue(), "14");
+  await fontSize.press("End");
+  await closeSettings();
+  assert.equal(await font(message), "24px");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  assert.equal(await font(message), "24px", "Chat font size must survive refresh");
+  await openSettings();
+  assert.equal(await fontSize.inputValue(), "24");
+  await page.getByRole("button", { name: "Reset chat & terminal font size", exact: true }).click();
+  await closeSettings();
+  assert.equal(await font(message), "14px");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pi-chat-content-font-size")), "14");
+}
+
+export async function checkChatAppearanceReset(page) {
+  const { openSettings, width, fontSize } = appearanceControls(page);
   const resetWidth = page.getByRole("button", { name: "Reset chat content width", exact: true });
   const resetFontSize = page.getByRole("button", { name: "Reset chat & terminal font size", exact: true });
   await width.press("End");
@@ -28,9 +62,7 @@ export async function checkChatAppearanceReset(page) {
   // reads. Wait for the document, then for the app the check goes on to act on.
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".chat-input-textarea").waitFor();
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openSettings();
   assert.equal(await width.inputValue(), "820");
   assert.equal(await fontSize.inputValue(), "14");
   assert.equal(await resetWidth.isDisabled(), true);
@@ -106,14 +138,7 @@ async function checkBubbleContrast(bubble, theme) {
 export async function checkChatAppearance(page) {
   await page.setViewportSize({ width: 2560, height: 1100 });
   const textarea = page.locator(".chat-input-textarea");
-  const openSettings = () => page.getByRole("button", { name: "Settings", exact: true }).click();
-  const closeSettings = async () => {
-    await page.keyboard.press("Escape");
-    await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
-  };
-  const width = page.getByRole("slider", { name: "Chat content width", exact: true });
-  const fontSize = page.getByRole("slider", { name: "Chat & terminal font size", exact: true });
-  const font = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
+  const { openSettings, closeSettings, width, fontSize, font } = appearanceControls(page);
   const fittedHeight = async (shrinkBelow = null) => {
     // ResizeObserver refits width changes. A stale, too-tall box also fits the draft.
     await page.waitForFunction((shrinkBelow) => {
