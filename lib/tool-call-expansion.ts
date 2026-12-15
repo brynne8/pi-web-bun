@@ -43,7 +43,22 @@ export function isToolCallCollapsedByUser(toolCallId: string | undefined): boole
   return toolCallId !== undefined && collapsedToolCalls.has(toolCallId);
 }
 
+// The result can remount along with its card. Store offsets, never log text or DOM nodes.
+const shellPositions = new Map<string, { top: number; follow: boolean }>();
+
+export function shellScrollTop(id: string, running: boolean, bottom: number): number {
+  const saved = shellPositions.get(id);
+  return (saved?.follow ?? running) ? bottom : Math.min(saved?.top ?? 0, bottom);
+}
+
+export function rememberShellScroll(id: string, running: boolean, top: number, bottom: number): boolean {
+  const aboveEnd = bottom - top > 4;
+  shellPositions.set(id, { top: Math.max(0, top), follow: running && !aboveEnd });
+  return aboveEnd;
+}
+
 export function clearExpandedToolCalls(): void {
+  shellPositions.clear();
   expandedToolCalls.clear();
   collapsedToolCalls.clear();
 }

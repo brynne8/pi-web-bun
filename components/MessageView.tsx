@@ -2,7 +2,7 @@
 
 import { ActionIcon } from "./ActionIcon";
 import { MoreIcon } from "./SidebarIcons";
-import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SessionReferenceBlock } from "./SessionReferenceBlock";
@@ -29,7 +29,7 @@ import { editPreviewFile } from "@/lib/edit-preview";
 import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatchPaths, getApplyPatchInputText, parseApplyPatchInput } from "@/lib/apply-patch";
 import { isApplyPatchToolName, isEditToolName, isPowerShellToolName, isShellToolName } from "@/lib/tool-names";
 import { readSnapshotOfCall, type ReadSnapshot } from "@/lib/read-snapshot";
-import { isToolCallCollapsedByUser, isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
+import { isToolCallCollapsedByUser, isToolCallExpanded, rememberShellScroll, setToolCallExpanded, shellScrollTop } from "@/lib/tool-call-expansion";
 import { isThinkingExpandedByDefault, isThinkingFolded, setThinkingFolded, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
 import { resolveThinkingVisibleText, type ThinkingFlushCheckpoint } from "@/lib/thinking-flush";
 import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-display";
@@ -323,7 +323,7 @@ const MESSAGE_ACTION_STYLE: React.CSSProperties = {
 };
 
 /** A message's Copy action, the same on user, assistant and extension messages. */
-export function MessageCopyButton({ text }: { text: string }) {
+export function MessageCopyButton({ text, iconLabel }: { text: string; iconLabel?: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -338,9 +338,10 @@ export function MessageCopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={copy}
-      title={t("i18n.copyMessage")}
-      className="message-copy"
-      style={{
+      title={iconLabel ?? t("i18n.copyMessage")}
+      aria-label={iconLabel && (copied ? t("i18n.copied") : iconLabel)}
+      className={iconLabel ? "shell-action" : "message-copy"}
+      style={iconLabel ? undefined : {
         ...MESSAGE_ACTION_STYLE,
         color: copied ? "var(--accent)" : "var(--text-dim)",
       }}
@@ -354,10 +355,10 @@ export function MessageCopyButton({ text }: { text: string }) {
       ) : (
         <ActionIcon name="copy" />
       )}
-      <span className="message-action-label" aria-live="polite">
+      {!iconLabel && <span className="message-action-label" aria-live="polite">
         <span aria-hidden={copied}>{t("i18n.copy")}</span>
         <span aria-hidden={!copied}>{t("i18n.copied")}</span>
-      </span>
+      </span>}
     </button>
   );
 }
@@ -1250,7 +1251,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode }) {
+function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter, exitCode }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode; exitCode?: number }) {
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
@@ -1268,7 +1269,9 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   // thing that keeps it down (lib/tool-call-expansion.ts).
   const cardOpensOpen = webCard?.outcome === true;
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId, { defaultOpen: cardOpensOpen }));
-  const toggleExpanded = () => {
+  const toggleExpanded = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const selection = shell && event.detail ? window.getSelection() : null;
+    if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
     const next = !expanded;
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
@@ -1348,7 +1351,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   // A shell's live output is a partial result, so a ticking clock also means running.
   // A call that will never run keeps its old look.
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
-  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
+  const shell = shellCommand !== null;
+  const code = shell && isError ? exitCode ?? resultText?.match(SHELL_STATUS_RE)?.[2] : undefined;
+  const shellState = isError ? (code ? t("bgTasks.exitCode", { code }) : t("i18n.failed"))
+    : pending ? t("agentSwitcher.status.running") : null;
+  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
   // A read call's result is a slice of a file worth the panel's width: the
   // header opens it there instead of unfolding the card. Anything the snapshot
@@ -1387,20 +1394,20 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
+        border: isError ? "1px solid rgba(248,113,113,0.45)" : pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+        background: isError ? "rgba(248,113,113,0.05)" : pending || shell ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
       }}
     >
       {/* ── Tool call header ── */}
       <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
         <button
           onClick={readSnapshot ? () => onOpenReadSnapshot?.(block.toolCallId, readSnapshot) : toggleExpanded}
-          title={shellCommand ?? (readSnapshot ? t("readPanel.open") : undefined)}
-          aria-label={shellCommand ?? undefined}
+          title={readSnapshot ? t("readPanel.open") : !expanded ? shellCommand ?? undefined : undefined}
+          aria-label={shellCommand && shellState ? `${shellCommand}, ${shellState}` : shellCommand ?? undefined}
           aria-expanded={readSnapshot ? undefined : expanded}
           style={{
             display: "flex",
-            alignItems: "center",
+            alignItems: shell ? "flex-start" : "center",
             gap: 7,
             flex: 1,
             minWidth: 0,
@@ -1415,6 +1422,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
         >
           {shellCommand === null && (
             <span
+              className="tool-call-name"
               title={mcpLabel ? block.toolName : undefined}
               style={{ color: isError ? "var(--danger)" : pending ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
             >
@@ -1426,18 +1434,32 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
               ) : block.toolName}
             </span>
           )}
-          <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
-            {/* A shell card is read by the command it ran, highlighted here as in
-                its expanded body. The run header above it keeps the tool name and
-                the count; each call under that header does not repeat the name. */}
+          <span
+            className={shell ? "shell-command" : undefined}
+            style={{
+              color: shell && expanded ? "var(--text-muted)" : "var(--text-dim)",
+              fontFamily: "var(--font-mono)",
+              fontSize: shell ? "calc(12px + var(--chat-font-size-offset, 0px))" : 11,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: shell && expanded ? "pre-wrap" : "nowrap",
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
             {isStreamingInput
               ? t("chat.generatingToolInput")
               : shellCommand !== null
                 ? <BashCommand command={shellCommand} />
                 : (patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : toolInputPreview(block.input, resultPatchPath, block.toolName, cwd)))}
+            {shell && expanded && shellTimeout !== null && <span style={{ color: "var(--text-dim)" }}>{` (timeout ${shellTimeout}s)`}</span>}
+            {shellBackground && expanded && <span style={{ color: "var(--text-dim)" }}> (background)</span>}
           </span>
-          {shellBackground && (
+          {shellBackground && !expanded && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0 }}>(background)</span>
+          )}
+          {shell && shellState && (
+            <span style={{ fontSize: 11, color: isError ? "var(--danger)" : "var(--warning)", whiteSpace: "nowrap" }}>{shellState}</span>
           )}
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
@@ -1457,11 +1479,12 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
               <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
             </svg>
           ) : (
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: shell ? 4 : undefined, transform: expanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
               <polyline points="2 3.5 5 6.5 8 3.5" />
             </svg>
           )}
         </button>
+        {shell && <MessageCopyButton text={shellCommand} iconLabel={t("session.copy", { value: t("mcp.detail.command") })} />}
         {subagent && onOpenSubagent && (
           <button
             type="button"
@@ -1492,7 +1515,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
 
       {!showWebCard && (<>
       {/* ── Expanded: input args (only when no richer view exists); a codemode script in place of its JSON ── */}
-      {showBody && (isStreamingInput || !isEditTool || (!result && !notRun && !editPreview)) && !patchFiles && (
+      {showBody && (isStreamingInput || !isEditTool || (!result && !notRun && !editPreview)) && !patchFiles && !shell && (
         toolFields ? (
           <div
             style={{
@@ -1522,9 +1545,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           >
             {codemode
               ? codemode.code.replace(/\r/g, "").trimEnd()
-              : shellCommand !== null
-                ? <><BashCommand command={shellCommand} />{shellTimeout !== null && <span style={{ color: "var(--text-dim)" }}>{` (timeout ${shellTimeout}s)`}</span>}{shellBackground && <span style={{ color: "var(--text-dim)" }}>{` (background)`}</span>}</>
-                : inputStr}
+              : inputStr}
           </pre>
         )
       )}
@@ -1590,7 +1611,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
             : <PairedResult
                 text={resultText ?? ""}
                 isEmpty={resultIsEmpty}
-                shell={isShellToolName(block.toolName)}
+                shellId={isShellToolName(block.toolName) ? block.toolCallId : undefined}
                 powershell={isPowerShellToolName(block.toolName)}
                 isError={isError}
                 pending={pending}
@@ -2061,7 +2082,7 @@ function MarkdownResult({ text, isError, cwd, onOpenFile }: {
  * did not exit 0 (`Command exited with code 1`, `Command aborted`, …).
  */
 const SHELL_STATUS_RE =
-  /(?:^|\n\n)(Command (?:exited with code \d+|aborted|timed out after [\d.]+ seconds|terminated without an exit code))\s*$/;
+  /(?:^|\n\n)(Command (?:exited with code (\d+)|aborted|timed out after [\d.]+ seconds|terminated without an exit code))\s*$/;
 
 /** The output apart from that line: the command's own text, colours and all. */
 function splitShellStatus(text: string): { body: string; status: string | null } {
@@ -2073,12 +2094,65 @@ function splitShellStatus(text: string): { body: string; status: string | null }
   return { body: text.slice(0, start).replace(/\n+$/, ""), status };
 }
 
-function PairedResult({ text, isEmpty, isError, shell, powershell, pending = false }: {
+function ShellLog({ id, output, pending, children }: {
+  id: string;
+  output: string;
+  pending: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const log = useRef<HTMLDivElement>(null);
+  const [aboveEnd, setAboveEnd] = useState(false);
+  const remember = useCallback((el: HTMLDivElement) => {
+    if (!el.clientHeight) return;
+    setAboveEnd(rememberShellScroll(id, pending, el.scrollTop, el.scrollHeight - el.clientHeight));
+  }, [id, pending]);
+
+  useLayoutEffect(() => {
+    const el = log.current!;
+    const restore = () => {
+      if (!el.clientHeight) return;
+      el.scrollTop = shellScrollTop(id, pending, el.scrollHeight - el.clientHeight);
+      remember(el);
+    };
+    restore();
+    const observer = new ResizeObserver(restore);
+    observer.observe(el);
+    // The viewport stops growing at 400px; the content still grows with each chunk.
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
+  }, [id, pending, remember]);
+
+  return (
+    <div className="shell-log">
+      <div ref={log} className="shell-scroll" onScroll={(event) => remember(event.currentTarget)}>
+        <div>{children}</div>
+      </div>
+      {output && (
+        <div>
+          <MessageCopyButton text={output} iconLabel={t("session.copy", { value: t("session.output") })} />
+          {aboveEnd && (
+            <button type="button" className="shell-action" title={t("bgTasks.scrollToLatest")} aria-label={t("bgTasks.scrollToLatest")}
+              onClick={() => {
+                const el = log.current!;
+                el.scrollTop = el.scrollHeight;
+                remember(el);
+              }}>
+              ↓
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = false }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
   /** A shell call: its output is what a terminal would have left on screen. */
-  shell?: boolean;
+  shellId?: string;
   /** This is a `powershell` call, whose output PowerShell coloured itself. */
   powershell?: boolean;
   /** A shell's live output, before the call's final result. */
@@ -2090,18 +2164,14 @@ function PairedResult({ text, isEmpty, isError, shell, powershell, pending = fal
   // takes the error one, as `(exit N)` alone does in pi's TUI, where every output
   // line is painted muted. Painting the whole block red turned output that carries
   // no colour of its own into a failure too; every other card keeps its colour.
+  const shell = shellId !== undefined;
   const shown = shell ? collapseTerminalOverwrites(text) : text;
   const split = powershell ? splitShellStatus(shown) : null;
   const body = split ? split.body : shown;
   const status = split ? split.status : null;
   const showPre = isEmpty || body !== "";
-  return (
-    <div
-      style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
-        background: isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
-      }}
-    >
+  const content = (
+    <>
       {showPre && (
         <pre
           style={{
@@ -2112,11 +2182,12 @@ function PairedResult({ text, isEmpty, isError, shell, powershell, pending = fal
               : isError ? "var(--danger)" : (isEmpty ? "var(--text-dim)" : "var(--text-muted)"),
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,
-            overflow: "auto",
-            maxHeight: 400,
+            overflow: shell ? undefined : "auto",
+            maxHeight: shell ? undefined : 400,
             background: "var(--bg)",
             whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
+            overflowWrap: "anywhere",
+            wordBreak: shell ? "normal" : "break-all",
             fontStyle: isEmpty ? "italic" : "normal",
             opacity: isEmpty ? 0.6 : 1,
           }}
@@ -2140,6 +2211,18 @@ function PairedResult({ text, isEmpty, isError, shell, powershell, pending = fal
           {status}
         </div>
       )}
+    </>
+  );
+  return (
+    <div style={{
+      borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : shell || pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
+      background: shell ? "var(--bg)" : isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
+    }}>
+      {shell ? (
+        <ShellLog id={shellId} output={isEmpty ? "" : powershell ? stripAnsi(shown) : shown} pending={pending}>
+          {content}
+        </ShellLog>
+      ) : content}
     </div>
   );
 }
@@ -2652,7 +2735,7 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
         padding: "5px 10px",
         fontSize: 11,
         color: "var(--text-dim)",
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "var(--border)"}`,
       }}
     >
       <span role="status">{truncationNote}</span>
@@ -2678,7 +2761,7 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
   // so the row above already ends in its gap.
   return (
     <div style={{ marginBottom: 6 }}>
-      <ToolCallBlock block={block} result={result} resultFooter={fullOutputFooter} />
+      <ToolCallBlock block={block} result={result} resultFooter={fullOutputFooter} exitCode={message.exitCode} />
     </div>
   );
 }

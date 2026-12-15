@@ -2548,6 +2548,35 @@ pre, code {
   gap: 6px;
   margin-top: 3px;
 }
+.shell-command {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.shell-log { display: flex; }
+.shell-scroll { flex: 1; min-width: 0; max-height: 400px; overflow: auto; overflow-anchor: none; }
+.shell-action {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  flex: none;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  outline-offset: -2px;
+}
+button + .shell-action { border-left: 1px solid var(--border); }
+.shell-log .shell-action { border: none; }
+.shell-action:hover { background: var(--bg-hover); }
+@media (pointer: coarse) {
+  .shell-action { width: 40px; height: 40px; }
+}
+
 .message-copy .message-action-label { display: grid; }
 .message-copy .message-action-label > span { grid-area: 1 / 1; }
 .message-copy .message-action-label [aria-hidden=true] { visibility: hidden; }

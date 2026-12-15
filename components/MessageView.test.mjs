@@ -1423,6 +1423,11 @@ test("labels an MCP call server/tool and indents a JSON result", (t) => {
   assert.match(text, /\{\n {2}"hits": \[\n {4}\{\n {6}"title": "Code mode"/);
 });
 
+function shellCommandText(html) {
+  const header = html.match(/<span class="shell-command"[^>]*>([\s\S]*?)<\/button>/)[1];
+  return textOf(header).replace(/Running$/, "");
+}
+
 test("a shell card's header is its command, not the tool name", (t) => {
   const block = {
     type: "toolCall",
@@ -1444,7 +1449,7 @@ test("a shell card's header is its command, not the tool name", (t) => {
   assert.doesNotMatch(collapsedHtml, /font-weight:600;font-size:11px[^>]*>bash</);
   // Hover and assistive tech get the whole command too.
   assert.match(collapsedHtml, /title="git commit -m &quot;fix: \$HOME&quot; --amend"/);
-  assert.match(collapsedHtml, /aria-label="git commit -m &quot;fix: \$HOME&quot; --amend"/);
+  assert.match(collapsedHtml, /aria-label="git commit -m &quot;fix: \$HOME&quot; --amend, Running"/);
 
   setToolCallExpanded(block.toolCallId, true);
   t.after(() => setToolCallExpanded(block.toolCallId, false));
@@ -1461,8 +1466,47 @@ test("a shell card's header is its command, not the tool name", (t) => {
   assert.match(html, /<span style="color:var\(--syntax-string\)">&quot;fix: <\/span><span style="color:var\(--syntax-variable\)">\$HOME<\/span><span style="color:var\(--syntax-string\)">&quot;<\/span>/);
   assert.match(html, /<span style="color:var\(--syntax-flag\)">--amend<\/span>/);
   // Expanded: the command itself, not the input JSON, and its timeout kept.
-  assert.equal(textOf(html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/)[1]), 'git commit -m "fix: $HOME" --amend (timeout 30s)');
+  assert.equal(shellCommandText(html), 'git commit -m "fix: $HOME" --amend (timeout 30s)');
   assert.doesNotMatch(html, /&quot;command&quot;/);
+});
+
+test("a multiline shell command unfolds once above its independently copyable output", (t) => {
+  const command = "echo first\n  echo second";
+  const block = { type: "toolCall", toolCallId: "shell-lines", toolName: "bash", input: { command } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const render = (text, isError = false) => renderMessage(message, {
+    toolResults: new Map([[block.toolCallId, { role: "toolResult", toolName: "bash", toolCallId: block.toolCallId,
+      content: [{ type: "text", text }], isError }]]),
+  });
+  const collapsed = render("first\nsecond");
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.match(collapsed, /class="shell-command"[^>]*white-space:nowrap/);
+  assert.match(collapsed, /aria-label="Copy Command"/);
+  assert.match(textOf(render("Command exited with code 2", true)), /exit 2/);
+  assert.match(textOf(render("Command aborted", true)), /Failed/);
+
+  setToolCallExpanded(block.toolCallId, true);
+  t.after(() => clearExpandedToolCalls());
+  const open = render("first\nsecond");
+  assert.match(open, /class="shell-command"[^>]*white-space:pre-wrap/);
+  assert.equal(textOf(open).split(command).length, 2);
+  assert.deepEqual([...open.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].map(m => textOf(m[1])), ["first\nsecond"]);
+  assert.deepEqual([...open.matchAll(/aria-label="(Copy [^"]+)"/g)].map(m => m[1]), ["Copy Command", "Copy Output"]);
+  assert.match(open, /data-tool-state="done"[^>]*border:1px solid var\(--border\)/);
+  assert.match(render("(no output)"), /font-style:italic/);
+  assert.doesNotMatch(render("(no output)"), /aria-label="Copy Output"/);
+});
+
+test("a local command keeps its exit code and truncated-output links under the log", (t) => {
+  setToolCallExpanded("bash-1234", true);
+  t.after(() => clearExpandedToolCalls());
+  const html = renderMessage({
+    role: "bashExecution", command: "bun test", timestamp: 1234, excludeFromContext: true,
+    output: "last line", exitCode: 3, truncated: true, fullOutputPath: "/tmp/output.log",
+  }, { sessionId: "session" });
+  assert.match(textOf(html), /bun testexit 3last lineOutput truncated/);
+  assert.match(html, /view full output/);
+  assert.match(html, /bash-output\?path=%2Ftmp%2Foutput.log&amp;download=1/);
 });
 
 test("marks a shell call that asked to run in the background, collapsed and expanded", (t) => {
@@ -1491,7 +1535,7 @@ test("marks a shell call that asked to run in the background, collapsed and expa
   t.after(() => setToolCallExpanded(block.toolCallId, false));
   const html = render();
   assert.equal(
-    textOf(html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/)[1]),
+    shellCommandText(html),
     "npm run dev (timeout 60s) (background)",
   );
   // Only the parameter itself marks it: the same command without it, and one
@@ -1530,7 +1574,7 @@ test("prints a timeout only where the command gets one", async (t) => {
       model: "claude-test",
       content: [block],
     }, { toolResults: new Map() });
-    return textOf(html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/)[1]);
+    return shellCommandText(html);
   };
 
   assert.equal(expandedTextOf(30), "sleep 1 (timeout 30s)");
