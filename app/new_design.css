@@ -372,13 +372,12 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   }
 }
 .chat-heading-actions { display: flex; }
-.chat-heading { container: heading / inline-size; }
+.chat-heading { position: relative; container: heading / inline-size; }
 .chat-heading button[data-context] { width: auto; flex: none !important; padding-inline: 6px !important; }
 .chat-heading [data-mobile-toolbar] > button[data-context] { container-type: normal; width: auto; border: none !important; }
 .context-meter { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--nd-sans); font-variant-numeric: tabular-nums; }
 .context-ring { width: 14px; height: 14px; border-radius: 50%; mask: radial-gradient(circle,transparent 43%,black 48%); }
 @container heading (max-width: 600px) {
-  .context-percent { display: none; }
   .context-meter { font-size: 11px; gap: 4px; }
 }
 @container heading (max-width: 380px) {
@@ -396,8 +395,89 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   box-shadow: 0 5px 18px #0001;
   z-index: 65;
 }
-.chat-heading-popover > div { flex-wrap: wrap; }
-.chat-heading-popover button { min-height: 36px; border: 0 !important; font-size: 13px !important; border-radius: 5px; }
+.chat-heading-popover {
+  width: max-content;
+  min-width: min(220px, 100% - 16px);
+  max-height: calc(var(--app-viewport-height, 100dvh) - 72px - env(safe-area-inset-top));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chat-heading-popover button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  min-height: 37px;
+  text-align: start;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.chat-heading-popover button:disabled { color: var(--text-dim); cursor: default; }
+.chat-heading-popover svg { color: var(--text-muted); }
+.chat-heading-popover hr { margin: 4px 5px; border: 0; border-top: 1px solid var(--border); }
+.chat-action-external, .chat-top-panel-actions { margin-inline-start: auto; }
+.chat-heading [data-mobile-toolbar] { display: flex; align-items: center; flex: none; }
+.chat-heading [data-mobile-toolbar] > button { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text-muted); border-radius: 6px; }
+.chat-heading button[data-panel-open] { background: var(--bg-hover) !important; color: var(--text) !important; }
+.chat-title-status {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 10px;
+  z-index: 60;
+  max-width: calc(100% - 20px);
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.chat-top-panel {
+  position: absolute;
+  inset: 100% 0 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: min(62dvh, var(--app-viewport-height, 100dvh) - 76px - env(safe-area-inset-top));
+  background: var(--bg-panel);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 9px 20px #0001;
+  z-index: 65;
+  font-size: 13px;
+}
+.chat-top-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-top-panel-head strong { font-size: 14px; font-weight: 600; }
+.chat-top-panel-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+.chat-top-panel .session-info-popover { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@container heading (max-width: 559px) {
+  .chat-heading-popover button, .chat-top-panel-head button { min-height: 44px; min-width: 44px; }
+  .chat-top-panel-head { padding: 2px 4px 2px 14px; }
+}
 .right-panel-container.right-panel-open { background: var(--bg) !important; }
 .right-panel-container.right-panel-open > * { min-width: 0; }
 .right-panel-container > .activity-panel { flex: 1; overflow: hidden; }
@@ -1052,8 +1132,7 @@ html.dark .markdown-body strong {
   .chat-heading > div:first-child > button, .chat-heading [data-mobile-toolbar] > button {
     width: 44px; height: 44px !important;
   }
-  .chat-heading:has(.chat-subject) [data-mobile-toolbar] { flex: 0 0 auto !important; }
-  .chat-heading [data-mobile-toolbar-actions] .chat-session-info { flex: none; width: 44px; height: 44px !important; }
+  .chat-heading .chat-subject { margin-inline: 0; }
   .chat-heading-actions > button, .chat-extra > button { width: 40px; height: 40px !important; }
   .chat-write { padding: 7px; }
 }

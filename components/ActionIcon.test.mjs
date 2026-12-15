@@ -9,8 +9,9 @@ const { ActionIcon } = await jiti.import("./ActionIcon.tsx");
 
 test("action glyphs keep their optical sizes and override the global stroke on the path", () => {
   const groups = [
+    [14, ["external"]],
     [15, ["close", "copy"]],
-    [16, ["history", "system", "title", "refresh"]],
+    [16, ["branches", "tools", "history", "system", "title", "refresh"]],
     [17, ["model", "attachment", "skills", "controls", "changes", "compact", "terminal"]],
     [18, ["send"]],
   ];

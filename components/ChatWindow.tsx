@@ -557,7 +557,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     },
     onSystemPromptChange: (prompt: string | null) => toolbarFeed.set({ systemPrompt: prompt }),
     onSystemToolsChange: (tools: ToolEntry[] | null) => toolbarFeed.set({ systemTools: tools }),
-    onSystemInfoLoaderChange: (loader: (() => Promise<void>) | null) => toolbarFeed.setActions({ loadSystemInfo: loader ?? undefined }),
+    onSystemInfoLoaderChange: (loader: import("@/lib/chat-toolbar-feed").SystemInfoLoader | null) => toolbarFeed.setActions({ loadSystemInfo: loader ?? undefined }),
     onDebugSnapshotReaderChange: (reader: (() => DebugClientSession) | null) => toolbarFeed.setActions({ readDebugSnapshot: reader ?? undefined }),
   }));
   useEffect(() => {

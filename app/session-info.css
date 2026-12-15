@@ -162,19 +162,6 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mobile-session-stats {
-  container-type: inline-size;
-}
-@container (max-width: 158px) {
-  .mobile-session-stat-io {
-    display: none !important;
-  }
-}
-@container (max-width: 88px) {
-  .mobile-session-stat-cost {
-    display: none !important;
-  }
-}
 @media (max-width: 640px) {
   .sidebar-overlay-backdrop.sidebar-mobile-pending {
     opacity: 0 !important;

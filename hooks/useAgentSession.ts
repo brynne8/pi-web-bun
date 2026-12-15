@@ -285,7 +285,7 @@ export interface UseAgentSessionOptions {
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   /** Registers an action that lazily starts the session and loads its prompt and tools. */
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
+  onSystemInfoLoaderChange?: (loader: import("@/lib/chat-toolbar-feed").SystemInfoLoader | null) => void;
   /** Registers the debug panel's reader of this page's stream and lease: it reads refs only, never a request. */
   onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
   onSessionStatsPanelOpen?: () => void;
@@ -1393,15 +1393,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // or model run, but lets users inspect the exact prompt before sending one.
   const loadSystemInfo = useCallback(async () => {
     const sid = sessionIdRef.current ?? await ensureNewSession();
-    if (!sid) return;
+    if (!sid) return "both" as const;
 
-    const [state] = await Promise.all([
-      sendAgentCommand<AgentStateResponse>(sid, { type: "get_state" }),
+    const [state, tools] = await Promise.all([
+      sendAgentCommand<AgentStateResponse>(sid, { type: "get_state" }).catch(() => null),
       loadTools(sid),
     ]);
     if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
+    if (!state) return tools ? "system" as const : "both" as const;
     syncLiveModel(state);
     setSystemPrompt(state.systemPrompt ?? "");
+    if (!tools) return "tools" as const;
   }, [ensureNewSession, loadTools, syncLiveModel]);
 
   const replaceSlashCommands = useCallback((commands: SlashCommandInfo[]) => {

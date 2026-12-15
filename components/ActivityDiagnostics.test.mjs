@@ -780,9 +780,9 @@ test("the sidebar's running poll records its request alone, not the session-list
   assert.match(poll, /\} finally \{[^]*?noteRunningPoll\(startedAt, outcome, httpStatus, answeredAt\);\s*\}/);
 });
 
-test("the narrow phone's more overlay scrolls the buttons it cannot fit instead of clipping the last", () => {
-  const overlay = between(shellSource, 'data-mobile-toolbar-actions="true"', "{renderChatToolbarActions(true)}");
-  assert.match(overlay, /overflowX: "auto",\s*overflowY: "hidden",\s*scrollbarWidth: "none",/);
+test("the phone puts secondary actions in the menu and leaves usage and the rail beside it", () => {
+  const toolbar = between(shellSource, 'data-mobile-toolbar="true"', "</div>");
+  assert.match(toolbar, /renderChatToolbarActions\(true\)[^]*renderSessionStatsButton\([^]*renderMainFileToggle\(true\)/);
 });
 
 test("AppShell keeps the chat's reader in a ref, and the debug tab follows the chat", () => {

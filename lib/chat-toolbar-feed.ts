@@ -10,6 +10,9 @@ export interface ChatContextUsage {
   tokens: number | null;
 }
 
+export type SystemInfoError = "system" | "tools" | "both";
+export type SystemInfoLoader = () => Promise<SystemInfoError | void>;
+
 /** What the page's toolbar shows of the main chat. */
 export interface ChatToolbarState {
   branchTree: SessionTreeNode[];
@@ -20,6 +23,7 @@ export interface ChatToolbarState {
   systemTools: ToolEntry[] | null;
   /** The system prompt and tools are being loaded for the toolbar's panel. */
   systemInfoLoading: boolean;
+  systemInfoError: SystemInfoError | null;
   sessionStats: SessionStatsInfo | null;
   contextUsage: ChatContextUsage | null;
 }
@@ -28,7 +32,7 @@ export interface ChatToolbarState {
 export interface ChatToolbarActions {
   changeLeaf(leafId: string | null): void;
   /** Starts the session if it has to, and loads its system prompt and tools. */
-  loadSystemInfo(): Promise<void>;
+  loadSystemInfo: SystemInfoLoader;
   /** The debug panel's read of the chat's stream and lease. */
   readDebugSnapshot(): DebugClientSession;
 }
@@ -44,7 +48,7 @@ export interface ChatToolbarFeed {
   subscribe(listener: () => void): () => void;
   getState(): ChatToolbarState;
   /** The chat's side: its values as they change. */
-  set(patch: Partial<Omit<ChatToolbarState, "systemInfoLoading">>): void;
+  set(patch: Partial<Omit<ChatToolbarState, "systemInfoLoading" | "systemInfoError">>): void;
   setActions(actions: Partial<ChatToolbarActions>): void;
   /** The toolbar's side. */
   changeLeaf(leafId: string | null): void;
@@ -62,6 +66,7 @@ export const EMPTY_CHAT_TOOLBAR_STATE: ChatToolbarState = {
   systemPrompt: null,
   systemTools: null,
   systemInfoLoading: false,
+  systemInfoError: null,
   sessionStats: null,
   contextUsage: null,
 };
@@ -91,7 +96,7 @@ export function createChatToolbarFeed(): ChatToolbarFeed {
     setActions(next) {
       if ("loadSystemInfo" in next && next.loadSystemInfo !== actions.loadSystemInfo) {
         systemInfoLoadId += 1;
-        update({ systemInfoLoading: false });
+        update({ systemInfoLoading: false, systemInfoError: null });
       }
       actions = { ...actions, ...next };
     },
@@ -102,11 +107,9 @@ export function createChatToolbarFeed(): ChatToolbarFeed {
       const load = actions.loadSystemInfo;
       if (state.systemInfoLoading || !load) return;
       const loadId = ++systemInfoLoadId;
-      update({ systemInfoLoading: true });
-      void load().catch((error) => {
-        console.error("Failed to load system information:", error);
-      }).finally(() => {
-        if (systemInfoLoadId === loadId) update({ systemInfoLoading: false });
+      update({ systemInfoLoading: true, systemInfoError: null });
+      void load().catch(() => "both" as const).then((error) => {
+        if (systemInfoLoadId === loadId) update({ systemInfoLoading: false, systemInfoError: error ?? null });
       });
     },
     get debugSnapshotReader() {
