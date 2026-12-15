@@ -1,8 +1,8 @@
 // Client-safe display of session usage: the toolbar's stats button and
 // popover, and the agent switcher's per-agent rows.
 
-import type { Translate } from "./i18n/types.ts";
-import type { Locale } from "./i18n/types.ts";
+import type { Locale, Translate } from "./i18n/types.ts";
+import type { ContextUsage } from "./pi-types.ts";
 import { formatDuration } from "./i18n/format.ts";
 
 
@@ -14,9 +14,15 @@ export function formatCompactCount(value: number): string {
   return String(value);
 }
 
+export function contextPercent(usage?: ContextUsage | null): number | null {
+  if (!usage?.contextWindow) return null;
+  return usage.percent ?? (usage.tokens == null ? null : usage.tokens / usage.contextWindow * 100);
+}
+
 /** Keep tenths for small windows; unknown occupancy after compaction is not zero. */
 export function formatContextCount(tokens: number | null): string {
   if (tokens === null) return "—";
+  if (tokens >= 999_500) return Math.round(tokens / 10_000) / 100 + "M";
   if (tokens >= 1000 && tokens < 100000) return Math.round(tokens / 100) / 10 + "k";
   return formatCompactCount(tokens);
 }
