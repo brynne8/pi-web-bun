@@ -231,7 +231,7 @@ test("closing tabs never folds the rail: it always holds the activity view", () 
   // Each of the five paths ends on the activity view instead of on nothing.
   assert.equal((closers.match(/\?\? "bg-tasks"/g) ?? []).length, 6, "every close path falls back to the activity view");
   // The hide control is still what folds it.
-  assert.match(appShell, /onClick=\{\(\) => setRightPanelOpen\(false\)\}[^>]*aria-label=\{translate\("files\.hidePanel"\)\}/);
+  assert.match(appShell, /onClick=\{\(\) => \{ rememberPanel\("right", false\); setRightPanelOpen\(false\); \}\}[^>]*aria-label=\{translate\("files\.hidePanel"\)\}/);
   assert.match(appShell, /<strong tabIndex=\{-1\}>\{activeBgTasksTab \? activityLabel : previewLabel\}/);
 });
 

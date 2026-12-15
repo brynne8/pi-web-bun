@@ -18,8 +18,19 @@ export function clampPanelWidth(width: number, minWidth: number, maxWidth: numbe
   return Math.round(Math.max(minWidth, Math.min(effectiveMax, finiteWidth)));
 }
 
-export function getDefaultRightPanelWidth(): number {
-  return RIGHT_PANEL_FALLBACK_WIDTH;
+const ROOMY_CHAT_WIDTH = 1020;
+
+export function getDefaultRightPanelWidth(viewportWidth: number, sidebarWidth = SIDEBAR_DEFAULT_WIDTH): number {
+  return clampPanelWidth(viewportWidth - sidebarWidth - ROOMY_CHAT_WIDTH, RIGHT_PANEL_FALLBACK_WIDTH, 640);
+}
+
+export function initialPanelLayout(viewport: number, left: number | null, right: number | null) {
+  const sidebar = clampPanelWidth(left ?? SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+  const rail = clampPanelWidth(right ?? getDefaultRightPanelWidth(viewport, sidebar), RIGHT_PANEL_MIN_WIDTH, RIGHT_PANEL_MAX_WIDTH);
+  return {
+    sidebarOpen: viewport >= SPLIT_PANEL_MIN_WIDTH,
+    rightPanelOpen: viewport - sidebar - rail >= ROOMY_CHAT_WIDTH,
+  };
 }
 
 export function getSidebarMaxWidth(options: {

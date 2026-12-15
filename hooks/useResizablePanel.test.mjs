@@ -31,6 +31,7 @@ const stored = new Map();
 globalThis.window = emitter({
   localStorage: {
     getItem: (key) => stored.get(key) ?? null,
+    removeItem: (key) => stored.delete(key),
     setItem: (key, value) => stored.set(key, value),
   },
 });
@@ -38,7 +39,7 @@ globalThis.document = emitter({ body: { style: { cursor: "", userSelect: "" } } 
 // One panel at a time: the previous test's stops listening to the window.
 let mounted = null;
 
-function mount({ storedHeight, persistClamp, room }) {
+function mount({ storedHeight, persistClamp, room, getDefaultWidth }) {
   mounted?.unmount();
   stored.clear();
   if (storedHeight !== undefined) stored.set(KEY, String(storedHeight));
@@ -49,6 +50,7 @@ function mount({ storedHeight, persistClamp, room }) {
     axis: "vertical",
     cssVariable: "--test-height",
     defaultWidth: 240,
+    getDefaultWidth,
     getMaxWidth: () => space.room,
     growthDirection: "down",
     maxWidth: 800,
@@ -70,7 +72,27 @@ function mount({ storedHeight, persistClamp, room }) {
   return { view, resize, key, shown: () => view.result.width, saved: () => stored.get(KEY) };
 }
 
-test("by default a window too short for the stored size saves the smaller one (both AppShell panels)", () => {
+test("automatic sizing follows available room until a manual choice, then Enter restores automatic sizing", () => {
+  let size = 320;
+  const panel = mount({ persistClamp: false, room: 800, getDefaultWidth: () => size });
+  size = 640;
+  panel.resize(800);
+  assert.equal(panel.shown(), 640);
+  panel.key("ArrowDown");
+  size = 400;
+  panel.resize(300);
+  assert.equal(panel.saved(), "652");
+  panel.resize(800);
+  assert.equal(panel.shown(), 652);
+  panel.key("Enter");
+  assert.equal(panel.saved(), undefined);
+  assert.equal(panel.shown(), 400);
+  size = 600;
+  panel.resize(800);
+  assert.equal(panel.shown(), 600);
+});
+
+test("by default a window too short for the stored size saves the smaller one", () => {
   const panel = mount({ storedHeight: 400, room: 300 });
   assert.equal(panel.shown(), 300);
   assert.equal(panel.saved(), "300");

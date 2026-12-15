@@ -14,7 +14,7 @@ import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessio
 import { TopBarRightGroup } from "./TopBarRightGroup";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileTabsContext, FilePickerFallback, TabBar, type Tab, type TabBarProps } from "./TabBar";
-import { sidebarOpenForBreakpoint, toggleSidebar } from "@/lib/sidebar-breakpoint";
+import { LEFT_WIDTH_KEY, RIGHT_WIDTH_KEY, rememberPanel, usePanelVisibility } from "@/hooks/usePanelVisibility";
 import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
 import { movePanelTab, orderPanelTabs } from "@/lib/panel-tab-order";
@@ -337,8 +337,8 @@ export function AppShell() {
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
-  const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const toggleLeft = usePanelVisibility(initialNavigation.sidebarCollapsed, sidebarOpen, rightPanelOpen, setSidebarOpen, setRightPanelOpen);
   const { tasks: allBgTasks, status: taskStatus, refresh: refreshBgTasks } = useBgTasks();
   // The activity view is this page's: only the session on screen shows its background commands.
   const bgTasks = useMemo(
@@ -367,7 +367,7 @@ export function AppShell() {
   const getResponsiveRightPanelWidth = useCallback(
     () => typeof window === "undefined"
       ? RIGHT_PANEL_FALLBACK_WIDTH
-      : getDefaultRightPanelWidth(),
+      : getDefaultRightPanelWidth(window.innerWidth, sidebarWidthRef.current),
     [],
   );
   const getResponsiveSidebarMaxWidth = useCallback(
@@ -398,7 +398,8 @@ export function AppShell() {
     growthDirection: "right",
     maxWidth: SIDEBAR_MAX_WIDTH,
     minWidth: SIDEBAR_MIN_WIDTH,
-    storageKey: "pi-sidebar-width",
+    persistClamp: false,
+    storageKey: LEFT_WIDTH_KEY,
     widthRef: sidebarWidthRef,
   });
   const rightPanelResizer = useResizablePanel({
@@ -410,17 +411,12 @@ export function AppShell() {
     growthDirection: "left",
     maxWidth: RIGHT_PANEL_MAX_WIDTH,
     minWidth: RIGHT_PANEL_MIN_WIDTH,
-    storageKey: "pi-right-panel-width",
+    persistClamp: false,
+    storageKey: RIGHT_WIDTH_KEY,
     widthRef: rightPanelWidthRef,
   });
   const reclampSidebarWidth = sidebarResizer.reclampWidth;
   const reclampRightPanelWidth = rightPanelResizer.reclampWidth;
-  // On mobile the sidebar is an overlay drawer; hide it by default so the chat
-  // is visible on load. Runs once the breakpoint resolves after hydration.
-  // Mobile drawer actions must not change the remembered desktop preference.
-  useEffect(() => {
-    setSidebarOpen(sidebarOpenForBreakpoint(isMobile, desktopSidebarOpenRef.current));
-  }, [isMobile]);
   useEffect(() => {
     setMobileSidebarReady(true);
   }, []);
@@ -561,14 +557,8 @@ export function AppShell() {
       setActiveTopPanel(null);
       setMobileToolbarMoreOpen(false);
     }
-    setSidebarOpen((open) => {
-      const next = toggleSidebar({
-        isMobile, sidebarOpen: open, desktopSidebarOpen: desktopSidebarOpenRef.current,
-      });
-      desktopSidebarOpenRef.current = next.desktopSidebarOpen;
-      return next.sidebarOpen;
-    });
-  }, [isMobile]);
+    toggleLeft();
+  }, [isMobile, toggleLeft]);
 
   const handleMobileToolbarMoreToggle = useCallback(() => {
     setSidebarOpen(false);
@@ -2448,8 +2438,10 @@ export function AppShell() {
     setMobileToolbarMoreOpen(false);
     if (isMobile) setSidebarOpen(false);
     setActiveFileTabId("bg-tasks");
-    setRightPanelOpen((open) => !open || !activeBgTasksTab);
-  }, [isMobile, activeBgTasksTab]);
+    const open = !rightPanelOpen || !activeBgTasksTab;
+    rememberPanel("right", open);
+    setRightPanelOpen(open);
+  }, [isMobile, activeBgTasksTab, rightPanelOpen]);
 
   const renderMainFileToggle = (mobile: boolean) => {
     // The badge's number in words: the button's name says what it counts, not only that it is lit.
@@ -3192,7 +3184,7 @@ export function AppShell() {
           </button>
           <button
             type="button"
-            onClick={() => setRightPanelOpen(false)}
+            onClick={() => { rememberPanel("right", false); setRightPanelOpen(false); }}
             aria-controls="file-panel"
             aria-expanded={rightPanelOpen}
             data-file-hint={translate("files.hidePanel")}
@@ -3242,7 +3234,6 @@ export function AppShell() {
                       onLocate={() => {
                         setRightPanelExpanded(false);
                         if (isMobile) setRightPanelOpen(false);
-                        else desktopSidebarOpenRef.current = true;
                         setSidebarOpen(true);
                         sidebarControlRef.current?.locateFile(tab.filePath!);
                       }}
