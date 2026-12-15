@@ -55,7 +55,8 @@
 - The terminal has no size setting of its own (#1277): it follows General's chat font size the way code blocks do, the same step from its own 13px at the 14px default (`terminalFontSize()`: chat − 1, so 11–23px). A slider move sets `terminal.options.fontSize` on the live xterm and refits through the panel's `fitAndResize`; the refit's `onResize` sends the new cols/rows to the PTY, the same path as a window resize.
 
 ## Sidebar breakpoint (`components/AppShell.tsx`)
-- The mobile drawer starts closed on entering the mobile breakpoint. Desktop open state is remembered separately, seeded from the URL's initial `sidebarCollapsed` value and updated only by explicit desktop toggles. Returning to desktop restores that preference; mobile drawer toggles, backdrop clicks and toolbar actions must not replace it.
+- `usePanelVisibility` starts with chat only below 960 CSS px, then adds the sidebar. A fresh split view adds Activity when the two preferred widths still leave 1020 px for chat. The automatic right width uses remaining space, bounded to 320–640 px. Explicit desktop toggles survive reload in session storage; the collapsed sidebar URL wins. Crossing into overlay mode hides both panels temporarily. Resizing within a mode does not toggle panels.
+- The shared activity/preview width and the sidebar width use `persistClamp: false`: a narrow viewport never overwrites a drag or key choice. Enter or double-click on the right divider removes the override and resumes automatic sizing.
 
 ## Action icons
 
