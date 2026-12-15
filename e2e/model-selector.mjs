@@ -23,9 +23,9 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   }, { next, notify });
   const assertVisibleAndFocused = async () => {
     await page.waitForFunction((checkWidth) => {
-      const panel = document.querySelector('[role="listbox"]');
-      const input = panel?.querySelector("input");
-      if (!input?.getClientRects().length || document.activeElement !== input || input !== window.__modelFilter) return false;
+      const input = window.__modelFilter;
+      const panel = input.closest('[role="listbox"]');
+      if (!panel || !input.getClientRects().length || document.activeElement !== input) return false;
       const p = panel.getBoundingClientRect();
       const v = window.visualViewport;
       // A phone panel spans the visible width; a zoomed page may pan past the
@@ -41,8 +41,10 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await trigger.filter({ hasText: "Model 0" }).waitFor();
     await trigger.click();
     await filter.click();
-    await filter.fill("Model 1");
     await filter.evaluate((input) => { window.__modelFilter = input; });
+    await filter.fill("Model 1");
+    await page.getByRole("option", { name: "Model 1", exact: true }).waitFor();
+    await page.getByRole("option", { name: "Model 0", exact: true }).waitFor({ state: "detached" });
     await assertVisibleAndFocused();
     if (mobile) {
       // The keyboard hides the controls row, but not while its picker is open (#1271).
@@ -60,11 +62,12 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       // sideways too; the panel follows the visible part.
       await setViewport({ width: 300, offsetLeft: 90 });
       await assertVisibleAndFocused();
-      await setViewport({ width: 390, offsetLeft: 0 });
+      await setViewport({ width: page.viewportSize().width, offsetLeft: 0 });
+      await assertVisibleAndFocused();
       if (artifacts) await page.screenshot({ path: join(artifacts, "model-selector-keyboard-390.png") });
     }
     await page.keyboard.press("Escape");
-    await page.getByRole("listbox").waitFor({ state: "detached" });
+    await page.locator('.model-selector.is-toolbar [role="listbox"]').waitFor({ state: "detached" });
     console.log(`PASS: ${page.viewportSize().width}px model picker filter stays visible${mobile ? " above the keyboard" : ""}`);
 
     // An active enabledModels scope: pi's /model "scoped | all" row, the full list fetched on demand,
@@ -74,7 +77,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.route(modelRoute, (route) => {
       const all = new URL(route.request().url()).searchParams.get("scope") === "all";
       if (all) allRequests.push(route.request().url());
-      route.fulfill({ json: all ? body([...models.slice(0, 2), { provider: "other", id: "x-1", name: "Other X" }]) : body(models.slice(0, 2), true) });
+      return route.fulfill({ json: all ? body([...models.slice(0, 2), { provider: "other", id: "x-1", name: "Other X" }]) : body(models.slice(0, 2), true) });
     });
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     await trigger.filter({ hasText: "Model 0" }).waitFor();

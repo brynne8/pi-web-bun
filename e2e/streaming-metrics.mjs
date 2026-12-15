@@ -58,10 +58,16 @@ export async function checkStreamingMetrics(page) {
       heights: distinct("height").length,
       contentTops: distinct("contentTop").length,
       tokenTops: distinct("tokenTop").length,
+      tokenSamples: samples.filter(s => s.tokenTop !== undefined).length,
+      rateSamples: samples.filter(s => s.rateWidth > 0).length,
       // The count and a rate of 100 t/s or more take their natural width (#1566).
       rateWidths: [...new Set(samples.filter((_, i) => states[i].tps < 100).map(s => s.rateWidth))].length,
       overflows: samples.some(s => s.overflows),
-    }, { heights: 1, contentTops: 1, tokenTops: 1, rateWidths: 1, overflows: false },
+    }, {
+      heights: 1, contentTops: 1, tokenTops: 1, rateWidths: 1, overflows: false,
+      tokenSamples: states.filter(s => s.estimatedTokens).length,
+      rateSamples: states.filter(s => s.tps).length,
+    },
     `${font}: streaming header moves: ${JSON.stringify(samples)}`);
   }
   console.log("PASS: streaming metrics keep their height and numeric columns across updates");

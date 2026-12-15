@@ -53,7 +53,10 @@ export async function checkModelOrder(page) {
     await settings.locator(".config-split-view[data-pane='list']").waitFor({ state: "visible" });
   };
   const checkSelectedModel = async () => {
-    if (phone) await row("Model 10").click();
+    if (phone) {
+      assert.equal(await row("Model 10").getAttribute("aria-current"), "page");
+      await row("Model 10").click();
+    }
     assert.equal(await field(/^ID \*$/).inputValue(), "ten-id");
     await backToList();
   };
@@ -61,9 +64,7 @@ export async function checkModelOrder(page) {
     const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
     if (await showSidebar.isVisible()) await showSidebar.click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const section = settings.getByRole("combobox", { name: "Settings", exact: true });
-    if (await section.isVisible()) await section.selectOption("models");
-    else await settings.getByRole("button", { name: "Models", exact: true }).click();
+    await settings.getByRole("button", { name: "Models", exact: true }).click();
     await modelRows.first().waitFor();
     assert.deepEqual(await labels(), ["Zulu", "alpha", "Model 10", "Model 2", "keep-last"]);
     assert.equal(await settings.getByRole("button", { name: "Sort models by shown name (A–Z)", exact: true }).last().isDisabled(), true);
@@ -101,6 +102,7 @@ export async function checkModelOrder(page) {
     await settings.locator(".models-sidebar-add-item").first().click();
     await field(/^ID \*$/).fill("new-id");
     await field(/^Name$/).fill("Aardvark");
+    await backToList();
     assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "Aardvark", "keep-last"]);
 
     const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
@@ -111,6 +113,7 @@ export async function checkModelOrder(page) {
     assert.deepEqual(saved.providers["order-relay"].models.map((model) => model.id), ["a-id", "two-id", "ten-id", "z-renamed", "new-id"]);
     assert.deepEqual(resync.modelRenames, [{ from: "order-relay/z-id", to: "order-relay/z-renamed" }]);
     await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await settings.waitFor({ state: "detached" });
     console.log("PASS: model drag and Alt+arrow moves, keyboard focus, one-shot A–Z, append order and rename-safe Save");
   } finally {
     for (const route of routes) await page.unroute(route);

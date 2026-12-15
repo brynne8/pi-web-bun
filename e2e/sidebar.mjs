@@ -20,17 +20,18 @@ export async function showSidebarFiles(page) {
   await files.locator(".sidebar-files-body").waitFor({ state: "visible" });
 }
 
-/** Shows the session rows: the Sessions tab, or nothing to do below the files. */
+/** Shows the session rows: switch tabs or close the drawer over them. */
 export async function showSidebarSessions(page) {
   const tab = page.getByRole("tab", { name: "Sessions", exact: true });
-  await tab.or(page.locator(".sidebar-brand")).first().waitFor();
+  const dock = page.locator(".sidebar-files-section-toggle");
+  await tab.or(dock).first().waitFor();
   if (await tab.count()) {
     if (await tab.getAttribute("aria-selected") !== "true") await tab.click();
-  } else {
-    const dock = page.locator(".sidebar-files-section-toggle");
-    if (await dock.getAttribute("aria-expanded") === "true") await dock.click();
+  } else if (await dock.getAttribute("aria-expanded") === "true") {
+    await dock.click();
+    await page.locator("#session-sidebar-files-body").waitFor({ state: "hidden" });
   }
-  await page.locator("#session-sidebar-panel-sessions").waitFor({ state: "visible" });
+  await page.locator("#session-sidebar-panel-sessions:not([inert])").waitFor({ state: "visible" });
 }
 
 /**
@@ -51,10 +52,9 @@ export async function checkFilesPlacement(page) {
   assert.equal(await tablist.count(), 0, "No tabs while the files sit below the sessions");
   await showSidebarFiles(page);
   assert.equal(await page.locator("#session-sidebar-panel-sessions").getAttribute("inert"), "");
-  const fileSearch = files.getByRole("button", { name: "Search files", exact: true });
+  const fileSearch = page.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
-  // aria-expanded is mirrored from the sidebar; it is not proof the field is mounted.
-  if (!(await fileQuery.count())) await fileSearch.click();
+  // The drawer always renders search. Only the Files tab has a header toggle.
   await fileQuery.fill("e2e-placement");
   // FileExplorer's root, not the scroll box the sidebar always renders around it.
   const tree = await page.locator("#session-sidebar-panel-files .sidebar-files-scroll > *").first().elementHandle();
@@ -76,6 +76,10 @@ export async function checkFilesPlacement(page) {
   assert.equal(await page.locator(".sidebar-files-section").count(), 0);
   await showSidebarFiles(page);
   await page.getByRole("tabpanel", { name: "Files", exact: true }).waitFor();
+  await fileSearch.click();
+  assert.equal(await fileQuery.inputValue(), "e2e-placement");
+  await fileSearch.click();
+  await fileQuery.waitFor({ state: "detached" });
 
   await choose("Below sessions");
   await files.waitFor();
@@ -84,8 +88,7 @@ export async function checkFilesPlacement(page) {
   assert.equal(await tree.evaluate((element) => element.isConnected), true, "Switching layouts keeps the file tree mounted");
   assert.equal(await fileQuery.inputValue(), "e2e-placement", "and its file search");
   await tree.dispose();
-  await fileQuery.fill("");
-  await fileSearch.click();
-  await fileQuery.waitFor({ state: "detached" });
+  await fileQuery.press("Escape");
+  assert.equal(await fileQuery.inputValue(), "", "Escape clears the drawer's persistent search");
   await showSidebarSessions(page);
 }

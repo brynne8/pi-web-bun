@@ -33,20 +33,24 @@ export async function checkModelContext(page) {
     const sidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
     if (await sidebar.isVisible()) await sidebar.click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    // The dialog mounts some time after the click answers. Asking a control inside it whether it
-    // is visible then answers "no" on a loaded runner, which is the phone layout's branch.
-    await settings.waitFor({ state: "visible" });
-    const section = settings.getByRole("combobox", { name: "Settings", exact: true });
-    if (await section.isVisible()) await section.selectOption("models");
-    else await settings.getByRole("button", { name: "Models", exact: true }).click();
+    await settings.getByRole("button", { name: "Models", exact: true }).click();
+    // Account rows and models.json load independently. Wait for the file before editing it.
+    await settings.locator(".models-sidebar-indented-item").filter({ hasText: /^keep-me$/ }).waitFor();
     await settings.locator(".config-sidebar-item").filter({ hasText: "OpenAI Codex" }).click();
   };
   const input = settings.getByRole("textbox", { name: "Context window for GPT-6 Astra", exact: true });
-  const save = async () => {
+  const close = async () => {
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await settings.waitFor({ state: "detached" });
+  };
+  const save = async (effective) => {
     const response = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
     await settings.getByRole("button", { name: "Save", exact: true }).click();
     await response;
-    await input.waitFor({ state: "visible" });
+    // Only the enabledModels resync updates the resolved placeholder.
+    if (effective !== undefined) {
+      await settings.locator(`input[aria-label="Context window for GPT-6 Astra"][placeholder="${effective}"]`).waitFor();
+    }
   };
   try {
     await open();
@@ -56,9 +60,9 @@ export async function checkModelContext(page) {
     assert.ok(field.height <= text.height, "The input must not make the model's row taller");
     await input.fill("500000");
     assert.equal(writes, 0, "Editing must wait for the shared Save button");
-    await save();
+    await save(500000);
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 500000);
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await close();
     await open();
     assert.equal(await input.inputValue(), "500000");
     assert.equal(await settings.locator(".config-sidebar-item").filter({ hasText: /^openai-codex$/ }).count(), 0,
@@ -78,17 +82,17 @@ export async function checkModelContext(page) {
     assert.equal(await input.inputValue(), "600000", "A failed save preserves the editable draft");
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 500000);
     rejectSave = false;
-    await save();
+    await save(600000);
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 600000);
 
     const bounds = await input.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width,
       "The input remains within the viewport at desktop and phone widths");
     await input.fill("");
-    await save();
-    // The placeholder is what pi resolves, so it shows the default again once the cleared field is saved.
-    await settings.locator('input[aria-label="Context window for GPT-6 Astra"][placeholder="272000"]').waitFor();
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await save(272000);
+    assert.equal(saved.providers["openai-codex"]?.modelOverrides?.["gpt-6-astra"]?.contextWindow, undefined);
+    assert.deepEqual(saved.providers.relay.models, [{ id: "keep-me" }]);
+    await close();
     console.log("PASS: account context edit/save/reopen/validation/retry/clear preserve other model settings");
   } finally {
     for (const route of routes) await page.unroute(route);

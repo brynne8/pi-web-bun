@@ -41,15 +41,21 @@ export async function checkChatAppearance(page) {
   await page.setViewportSize({ width: 2560, height: 1100 });
   const textarea = page.locator(".chat-input-textarea");
   const openSettings = () => page.getByRole("button", { name: "Settings", exact: true }).click();
-  const closeSettings = () => page.keyboard.press("Escape");
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
+  };
   const width = page.getByRole("slider", { name: "Chat content width", exact: true });
   const fontSize = page.getByRole("slider", { name: "Chat & terminal font size", exact: true });
   const font = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
-  const fittedHeight = async () => {
-    await page.waitForFunction(() => {
+  const fittedHeight = async (shrinkBelow = null) => {
+    // ResizeObserver refits width changes. A stale, too-tall box also fits the draft.
+    await page.waitForFunction((shrinkBelow) => {
       const input = document.querySelector(".chat-input-textarea");
-      return input && (input.scrollHeight <= input.clientHeight + 1 || input.clientHeight >= 199);
-    });
+      if (!input || (shrinkBelow !== null && input.clientHeight >= shrinkBelow)) return false;
+      const cap = parseFloat(getComputedStyle(input).maxHeight);
+      return input.scrollHeight <= input.clientHeight + 1 || input.clientHeight >= cap - 1;
+    }, shrinkBelow);
     return textarea.evaluate((el) => el.clientHeight);
   };
 
@@ -77,7 +83,7 @@ export async function checkChatAppearance(page) {
   for (let i = 12; i < 18; i++) await fontSize.press("ArrowRight");
   await closeSettings();
   assert.equal(await textarea.inputValue(), draft);
-  assert.ok(await fittedHeight() < narrowHeight, "Widening must shrink the existing draft");
+  assert.ok(await fittedHeight(narrowHeight) < narrowHeight, "Widening must shrink the existing draft");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".markdown-code-block pre").waitFor();
   assert.equal(await font(textarea), "18px");
