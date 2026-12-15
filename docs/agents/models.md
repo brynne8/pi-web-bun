@@ -21,7 +21,7 @@ Built-in model lists are frozen at the pinned SDK version; newer models come fro
 ## llama.cpp router
 Pi Web registers the pinned SDK's native llama.cpp provider when it builds the model list, validates a default model, or starts a session with extensions enabled (`llamaCppExtension` in `lib/pi-sdk-internals.ts`). The named built-in honors `-builtin:llama.cpp`. The router-management command `/llama` belongs to the CLI's interactive UI.
 
-Settings › Models › Add provider lists llama.cpp until it is configured (a stored credential or `LLAMA_BASE_URL`); then its row in the sidebar opens the same form. The router URL defaults to pi's `http://127.0.0.1:8080`. Saving the router URL and optional key uses the SDK's login to validate the router before storing its credential in `auth.json`. This user action also refreshes just the router's catalog. Ordinary reads restore the SDK's saved catalog offline. Refresh catalog stays available when the router has no selectable chat models.
+Settings › Models › Add provider lists llama.cpp until it is configured (a stored credential or `LLAMA_BASE_URL`); then its row in the sidebar opens the same form. The router URL defaults to pi's `http://127.0.0.1:9931`. Saving the router URL and optional key uses the SDK's login to validate the router before storing its credential in `auth.json`. This user action also refreshes just the router's catalog. Ordinary reads restore the SDK's saved catalog offline. Refresh catalog stays available when the router has no selectable chat models.
 
 ## Providers registered at `session_start`
 With no available models the send slot opens model settings, with a plain status below. A local command still gets its send button, so that settings action moves to the row below instead.

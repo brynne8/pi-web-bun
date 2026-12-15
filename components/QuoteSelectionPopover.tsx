@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { buildQuotedSelection } from "@/lib/quoted-selection";
+import { buildQuotedSelection, isQuoteKey } from "@/lib/quoted-selection";
 import { useI18n } from "@/hooks/useI18n";
 import type { ChatInputHandle } from "./ChatInput";
 
@@ -81,13 +81,29 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef }: Props) {
     };
   }, [quotedSelection]);
 
+  const quoteSelectionHere = useCallback(() => {
+    if (!quotedSelection) return;
+    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text));
+    // No `removeAllRanges()` here: inserting focuses the composer, and that
+    // focus already collapses the page's selection. Calling it afterwards also
+    // clears the composer's own selection and drops its caret to offset 0
+    // (#1319), so the quote would be typed in front of instead of after.
+    closeQuotedSelection();
+  }, [chatInputRef, quotedSelection, closeQuotedSelection]);
+
   useEffect(() => {
     if (!quotedSelection) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!quotePopoverRef.current?.contains(event.target as Node)) closeQuotedSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.isComposing) return;
+      if (isQuoteKey(event)) {
+        event.preventDefault();
+        quoteSelectionHere();
+        return;
+      }
+      if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
       closeQuotedSelection();
@@ -98,17 +114,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef }: Props) {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [quotedSelection, closeQuotedSelection]);
-
-  const quoteSelectionHere = useCallback(() => {
-    if (!quotedSelection) return;
-    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text));
-    // No `removeAllRanges()` here: inserting focuses the composer, and that
-    // focus already collapses the page's selection. Calling it afterwards also
-    // clears the composer's own selection and drops its caret to offset 0
-    // (#1319), so the quote would be typed in front of instead of after.
-    closeQuotedSelection();
-  }, [chatInputRef, quotedSelection, closeQuotedSelection]);
+  }, [quotedSelection, closeQuotedSelection, quoteSelectionHere]);
 
   if (!quotedSelection) return null;
   return createPortal(
@@ -138,8 +144,9 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef }: Props) {
       <button
         type="button"
         className="file-viewer-icon-button"
-        title={t("chat.quoteSelection")}
+        title={`${t("chat.quoteSelection")} (Q)`}
         aria-label={t("chat.quoteSelection")}
+        aria-keyshortcuts="Q"
         onPointerDown={(event) => event.preventDefault()}
         onClick={quoteSelectionHere}
         style={{ width: "auto", height: 35, flex: "0 0 auto", gap: 5, padding: "0 10px", border: "none", fontSize: 12, fontWeight: 500 }}

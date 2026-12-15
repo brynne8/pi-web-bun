@@ -680,11 +680,11 @@ const SessionRowView = memo(function SessionRowView({
     <>
       {forkTitle ? (
         <span className="session-tree-title has-fork-suffix">
-          <span className="session-tree-title-base">{forkTitle.base}</span>
+          <span className="session-tree-title-base" dir="auto">{forkTitle.base}</span>
           <span className="session-tree-title-suffix">{forkTitle.suffix}</span>
         </span>
       ) : (
-        <span className="session-tree-title" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
+        <span className="session-tree-title" dir="auto" aria-label={duplicatePrefix ? points.join("") : undefined}>{displayTitle}</span>
       )}
       {twoLines && (
         <span className="workspace-row-info">
@@ -826,6 +826,7 @@ function RenameInput({
     <input
       ref={inputRef}
       className="session-tree-rename"
+      dir="auto"
       value={value}
       aria-label={label}
       maxLength={maxLength}

@@ -309,6 +309,14 @@ const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
   "custom_ui_message",
 ]);
 
+/**
+ * True for a command that only reads or answers the page: it appends nothing to the session
+ * file and branches from nothing, so it cannot leave another process's entries behind.
+ */
+export function isReadOnlyCommand(type: string): boolean {
+  return COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
+}
+
 export interface RpcSessionStartOptions {
   toolNames?: string[];
   initialModel?: { provider: string; modelId: string };

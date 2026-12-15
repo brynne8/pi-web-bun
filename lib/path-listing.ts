@@ -1,6 +1,6 @@
 import { readdir } from "fs/promises";
-import { homedir } from "os";
 import path from "path";
+import { homeDir } from "./home-dir.ts";
 import { splitAtPath, type AtPathPrefix } from "./at-path.ts";
 import { resolveDirentIsDirectory } from "./file-dirent.ts";
 import { filterPathEntries, type FileIndexEntry, type PathListingResponse } from "./file-fuzzy.ts";
@@ -29,7 +29,7 @@ export function parseAtPath(cwd: string, raw: string): AtPath | null {
 
   const { displayBase, namePrefix } = prefix;
   const directory = displayBase.startsWith("~/")
-    ? path.resolve(homedir(), displayBase.slice(2))
+    ? path.resolve(homeDir(), displayBase.slice(2))
     : path.resolve(cwd, displayBase);
   return { displayBase, directory, namePrefix };
 }

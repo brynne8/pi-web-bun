@@ -111,6 +111,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   line-clamp: 4;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 .user:hover {

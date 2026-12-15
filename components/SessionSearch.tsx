@@ -90,10 +90,10 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               onSelectSession(session, entryId, blockIndex);
             }}
             aria-current={session.id === selectedSessionId ? "true" : undefined}
-            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-left hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
+            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-start hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate text-[13px] font-medium text-text">
+              <span className="min-w-0 truncate text-[13px] font-medium text-text" dir="auto">
                 {highlightTitle ? <>{before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}</> : title}
               </span>
               {archivedSessionIds?.has(session.id) && (
@@ -101,7 +101,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               )}
             </span>
             {sideHit && (
-              <span className="mt-1 block truncate text-[10px] text-text-dim" title={sideHit.parentTitle}>
+              <span className="mt-1 block truncate text-[10px] text-text-dim" dir="auto" title={sideHit.parentTitle}>
                 {sideHit.parentTitle ? t("sidebar.sideChatOf", { name: sideHit.parentTitle }) : t("agentSwitcher.sideChat")}
               </span>
             )}
@@ -109,7 +109,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               {isManagedWorkspace(session.cwd) ? (
                 <span className="min-w-0 flex-1 truncate text-text-muted">{t("sidebar.temporary")}</span>
               ) : (
-                <span className="min-w-0 flex-1 truncate" title={session.cwd}>
+                <span className="min-w-0 flex-1 truncate" dir="auto" title={session.cwd}>
                   <span className="font-medium text-text-muted">{projectLabelOf(session)}</span>
                   {session.cwd !== (session.projectRoot ?? session.cwd) && ` · ${session.cwd}`}
                 </span>
@@ -117,7 +117,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               <span className="shrink-0">{formatRelativeTime(session.modified, locale)}</span>
             </span>
             {!highlightTitle && (
-              <span className="mt-1 block text-xs leading-relaxed wrap-anywhere text-text-muted">
+              <span className="mt-1 block text-xs leading-relaxed wrap-anywhere text-text-muted [unicode-bidi:plaintext] text-start">
                 {before}<mark className="rounded-sm bg-accent/20 text-text">{match}</mark>{after}
               </span>
             )}

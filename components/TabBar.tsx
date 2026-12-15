@@ -348,6 +348,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               ) : getFileIcon(tab.label, 13)}
             </span>
             <span
+              dir="auto"
               style={{
                 overflow: "hidden",
                 textOverflow: "ellipsis",

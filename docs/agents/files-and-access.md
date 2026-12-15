@@ -18,6 +18,9 @@
 - Select and Go are disabled while they check, which drops focus to `<body>`, where Escape stops the running agent (`handleGlobalEscape()`) instead of closing the picker: a refusal puts focus back in the path field.
 - Never browse the field as it is typed (#461 declined, #1550 shrunk to the above): that sends a request and shows an error for every paused prefix (`/U`, `/Us`…), and its answers race the explicit moves.
 
+## The home folder in server code
+- Server code that builds a path from the home folder calls `homeDir()` (`lib/home-dir.ts`), not `os.homedir()` directly: `homeDir()` reads `$HOME` first and falls back to the OS user database, because Bun's `os.homedir()` ignores `$HOME`. That covers the agent directory, the default cwd, the browser's root, `~` in paths and the HTTP dispatcher's agent-directory timeouts. Upstream calls `homedir()` through `runtimeHome()` (#2083) to keep Next's file tracer from scanning the home folder; vinext/Vite has no such tracer, so this fork keeps one home lookup.
+
 ## File access allow-list
 - `/api/files` is not a general filesystem browser. Allowed roots: session cwds, their resolved project roots, and roots added with `allowFileRoot()`, which `/api/cwd/validate` and `/api/worktrees` call when they make a location browsable. For a chat outside a project, `/api/default-cwd` creates a private folder under the agent directory’s `workspaces`, and the sidebar selects it through `/api/cwd/validate`.
 - `isPathWithinRoots()` (`lib/path-security.ts`) is the single implementation behind `isFilePathAllowed()` and is the security boundary: keep it the only one. It re-resolves and case-folds both sides, so either path form authorizes; roots are stored slash-normalized only as a Set-key convention.

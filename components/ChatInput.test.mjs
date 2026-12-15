@@ -22,7 +22,7 @@ const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUAR
 const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
 const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
 const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
-const { cycleListIndex, getUpwardMenuMaxHeight } = await jiti.import("../lib/composer-menus.ts");
+const { cycleListIndex, getUpwardMenuMaxHeight, showCompletionMenu } = await jiti.import("../lib/composer-menus.ts");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
@@ -308,6 +308,58 @@ test("a plain-text paste the browser dropped is inserted from the event's own te
   });
   assert.deepEqual(paste({ text: "", html: "" }).inserted, []);
   assert.deepEqual(paste({ text: "gone", connected: false }).inserted, []);
+});
+
+test("slash and session menus hide a miss without waiting for whitespace", () => {
+  assert.equal(showCompletionMenu("usr/local/bin", 0), false);
+  assert.equal(showCompletionMenu("2090", 0), false);
+  assert.equal(showCompletionMenu("agent harness", 0, true), true);
+  assert.equal(showCompletionMenu("agent harness", 0), false);
+  assert.equal(showCompletionMenu("agent", 1), true);
+  assert.equal(showCompletionMenu("", 0), true);
+});
+
+test("an empty menu can be dismissed but leaves the caret keys alone; IME owns its arrows", () => {
+  const key = (name, state = {}, composing = false) => {
+    let action = "native";
+    handleComposerKeyDown({
+      key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
+      nativeEvent: { isComposing: composing, keyCode: 0 },
+      preventDefault() { action = "prevented"; },
+    }, {
+      isMobile: false, isStreaming: false, enterSendMode: "enter",
+      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 }, now: () => 1000,
+      extensionUiOpen: false,
+      historyMenuOpen: false, inputHistory: [], historyActiveIndex: 0,
+      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [], slashActiveIndex: 0,
+      argumentCompletions: [], argumentCompletionIndex: 0, applyArgumentCompletion() {},
+      textareaRef: { current: null },
+      atMenuOpen: false, atQuery: null, atMatches: [], atActiveIndex: 0,
+      hashMenuOpen: false, hashQuery: null, hashMatches: [], hashActiveIndex: 0,
+      applyHashCompletion() {}, setHashMenuOpen() { action = "closeHash"; }, setHashActiveIndex() {},
+      onSteer() {}, onFollowUp() {},
+      sendQueued() {}, handleSend() {},
+      applySlashCommand() { action = "slash"; },
+      submitsSlashCommandOnEnter() { return false; }, value: "",
+      setSlashMenuOpen() { action = "closeSlash"; }, setAtMenuOpen() { action = "closeAt"; },
+      setHistoryMenuOpen() {}, setHistoryActiveIndex() {}, setSlashActiveIndex() {}, setAtActiveIndex() {},
+      applyAtCompletion() {}, applyHistoryInput() {}, cycleListIndex,
+      getNextSlashIndex: () => 0,
+      ...state,
+    });
+    return action;
+  };
+  const slash = { value: "/usr/bin", slashMenuOpen: true, slashQuery: "usr/bin", displayedSlashCommands: [] };
+  const hash = { value: "see #2090", hashMenuOpen: true, hashQuery: { start: 4, query: "2090" } };
+  const commands = { value: "/", slashMenuOpen: true, slashQuery: "", displayedSlashCommands: [{ name: "help", source: "builtin" }] };
+  for (const name of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+    assert.equal(key(name, slash), "native");
+    assert.equal(key(name, hash), "native");
+  }
+  assert.equal(key("ArrowDown", commands), "prevented");
+  assert.equal(key("ArrowDown", commands, true), "native");
+  assert.equal(key("Escape", slash), "closeSlash");
+  assert.equal(key("Escape", hash), "closeHash");
 });
 
 test("file mention arrows wrap around the match list", () => {

@@ -36,7 +36,7 @@ export interface ComposerKeyDownDeps<SlashCommand = unknown, AtMatch = unknown, 
   slashQuery: string | null;
   displayedSlashCommands: SlashCommand[];
   slashActiveIndex: number;
-  setSlashActiveIndex: (index: number | ((index: number) => number)) => void;
+  setSlashActiveIndex: (index: number) => void;
   setSlashMenuOpen: (open: boolean) => void;
   getNextSlashIndex: (direction: "down" | "up" | "right" | "left") => number;
   applySlashCommand: (command: SlashCommand) => void;
@@ -55,7 +55,7 @@ export interface ComposerKeyDownDeps<SlashCommand = unknown, AtMatch = unknown, 
   hashQuery: unknown;
   hashMatches: HashMatch[];
   hashActiveIndex: number;
-  setHashActiveIndex: (index: number | ((index: number) => number)) => void;
+  setHashActiveIndex: (index: number) => void;
   setHashMenuOpen: (open: boolean) => void;
   applyHashCompletion: (session: HashMatch) => void;
   onAbort?: () => void;
@@ -160,23 +160,25 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
     }
   }
 
-  if (deps.slashMenuOpen && deps.slashQuery !== null && !deps.extensionUiOpen) {
-    if (e.key === "ArrowDown") {
+  // A loading menu can be dismissed, but cannot navigate until it has rows.
+  if (deps.slashMenuOpen && deps.slashQuery !== null && !deps.extensionUiOpen && !isComposing) {
+    const selectedCommand = deps.displayedSlashCommands[deps.slashActiveIndex];
+    if (e.key === "ArrowDown" && selectedCommand) {
       e.preventDefault();
       deps.setSlashActiveIndex(deps.getNextSlashIndex("down"));
       return;
     }
-    if (e.key === "ArrowUp") {
+    if (e.key === "ArrowUp" && selectedCommand) {
       e.preventDefault();
       deps.setSlashActiveIndex(deps.getNextSlashIndex("up"));
       return;
     }
-    if (e.key === "ArrowRight") {
+    if (e.key === "ArrowRight" && selectedCommand) {
       e.preventDefault();
       deps.setSlashActiveIndex(deps.getNextSlashIndex("right"));
       return;
     }
-    if (e.key === "ArrowLeft") {
+    if (e.key === "ArrowLeft" && selectedCommand) {
       e.preventDefault();
       deps.setSlashActiveIndex(deps.getNextSlashIndex("left"));
       return;
@@ -186,7 +188,6 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
       deps.setSlashMenuOpen(false);
       return;
     }
-    const selectedCommand = deps.displayedSlashCommands[deps.slashActiveIndex];
     if (e.key === "Tab" && selectedCommand) {
       e.preventDefault();
       deps.applySlashCommand(selectedCommand);
@@ -232,19 +233,19 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
 
   // # session menu — mirrors the @ file menu; skip while composing.
   if (deps.hashMenuOpen && deps.hashQuery !== null && !deps.extensionUiOpen && !isComposing) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      deps.setHashActiveIndex((i) => deps.cycleListIndex(i, deps.hashMatches.length, 1));
-      return;
-    }
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      deps.setHashActiveIndex((i) => deps.cycleListIndex(i, deps.hashMatches.length, -1));
-      return;
-    }
     if (e.key === "Escape") {
       e.preventDefault();
       deps.setHashMenuOpen(false);
+      return;
+    }
+    if (deps.hashMatches[deps.hashActiveIndex] && e.key === "ArrowDown") {
+      e.preventDefault();
+      deps.setHashActiveIndex(deps.cycleListIndex(deps.hashActiveIndex, deps.hashMatches.length, 1));
+      return;
+    }
+    if (deps.hashMatches[deps.hashActiveIndex] && e.key === "ArrowUp") {
+      e.preventDefault();
+      deps.setHashActiveIndex(deps.cycleListIndex(deps.hashActiveIndex, deps.hashMatches.length, -1));
       return;
     }
     if ((e.key === "Tab" || acceptShortcut) && deps.hashMatches[deps.hashActiveIndex]) {

@@ -7,7 +7,7 @@ import { llamaCppExtension } from "./pi-sdk-internals.ts";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope.ts";
 import { findDeferredModel, findDeferredStartupModel, rememberProviderModels } from "./deferred-provider-models.ts";
 import { createProjectCommandBashExtension, createProjectCommandPowerShellExtension, preferUserBashExtension, preferUserPowerShellExtension } from "./project-command-env.ts";
-import { cacheSessionPath, catalogFirstMessage, findSessionIdsByShortId, getLatestModelChange, invalidateSessionListCache, invalidateSessionPathCache, listAllSessions, resolveSessionPath } from "./session-reader.ts";
+import { cacheSessionPath, catalogFirstMessage, findSessionIdsByShortId, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, listAllSessions, resolveSessionPath } from "./session-reader.ts";
 import { appendSessionNameSource } from "./session-name-source.ts";
 import { realPathOrResolved } from "./paths.ts";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust.ts";
@@ -48,7 +48,7 @@ import { recordRuntimeDiagnostic } from "./runtime-diagnostics.ts";
 import { collectStartupIssues, limitStartupNotices } from "./startup-issues.ts";
 import { appendClearedSessionToolSelection, appendSessionToolSelection, readSessionToolSelection, validateSessionToolSelection } from "./session-tool-selection.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
-import { AgentSessionWrapper, chatOnlyExtensionModelError, SDK_DEFAULT_THINKING_LEVEL, SESSION_IDLE_TIMEOUT_MS, SESSION_SHUTDOWN_DEADLINE_MS, resolveActiveToolNames } from "./agent-session-wrapper.ts";
+import { AgentSessionWrapper, chatOnlyExtensionModelError, isReadOnlyCommand, SDK_DEFAULT_THINKING_LEVEL, SESSION_IDLE_TIMEOUT_MS, SESSION_SHUTDOWN_DEADLINE_MS, resolveActiveToolNames } from "./agent-session-wrapper.ts";
 import type { RpcSessionStartOptions } from "./agent-session-wrapper.ts";
 
 export { AgentSessionWrapper, MCP_WAIT_STOPPED_MESSAGE, SESSION_IDLE_TIMEOUT_MS, resolveActiveToolNames, resolveSessionIdleTimeoutMs, resolveSessionShutdownDeadlineMs } from "./agent-session-wrapper.ts";
@@ -121,7 +121,11 @@ function recordSessionStart(sessionId: string): void {
 function registerRpcWrapper(wrapper: AgentSessionWrapper): void {
   const registry = getRegistry();
   const sessionId = wrapper.sessionId;
-  if (wrapper.sessionFile) cacheSessionPath(sessionId, wrapper.sessionFile);
+  if (wrapper.sessionFile) {
+    cacheSessionPath(sessionId, wrapper.sessionFile);
+    // A history read can refill the preview while async startup is in progress.
+    invalidateSessionManagerCache(wrapper.sessionFile);
+  }
   // A closing wrapper reports itself dead while extensions shut down, so the
   // next request registers a replacement under the same id. Finishing later,
   // the closing wrapper must not unregister that replacement.
@@ -287,6 +291,20 @@ export function getRpcSession(sessionId: string): AgentSessionWrapper | undefine
 export function getLiveRpcSession(sessionId: string): AgentSessionWrapper | undefined {
   const rpc = getRpcSession(sessionId);
   return rpc?.isAlive() ? rpc : undefined;
+}
+
+/**
+ * The pi CLI and the page can hold the same session file. The page's reads come from the file
+ * (GET /api/sessions/[id]), while a live wrapper keeps the leaf this process last appended
+ * under: once the CLI pushes the session forward and quits, the wrapper is behind, and a
+ * command sent through it would hang off that stale leaf, making the CLI's turns a dead
+ * branch (the page then regresses to the point it last wrote, #2075). Drop it before a command
+ * that writes, as a ?force=1 read does, so the start that follows opens the file to its end.
+ * A read-only command appends nothing and keeps the wrapper it has.
+ */
+export function evictStaleRpcSession(sessionId: string, commandType: string): boolean {
+  if (isReadOnlyCommand(commandType)) return false;
+  return getLiveRpcSession(sessionId)?.evictIfDiskAhead() === true;
 }
 
 /**
@@ -781,6 +799,9 @@ export async function startRpcSession(
       invalidateSessionListCache();
       throw refusal("Session not found", 404);
     }
+    // Release the read-only preview before parsing a separate writable copy.
+    // Existing readers keep their snapshot until they finish.
+    invalidateSessionManagerCache(sessionFile);
     sessionManager = SessionManager.open(sessionFile, undefined);
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");

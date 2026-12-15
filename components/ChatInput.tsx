@@ -68,6 +68,8 @@ import { SidebarMenu } from "./SidebarMenu";
 import { MobileSkillPicker } from "./MobileSkillPicker";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { COMPOSER_MAX_HEIGHT, autoGrowTextarea } from "@/lib/composer-textarea";
+import { showCompletionMenu } from "@/lib/composer-menus";
+import { useTokenMenu } from "@/hooks/useTokenMenu";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -707,7 +709,7 @@ function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: s
       >
         {kind}
       </span>
-      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
+      <span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
     </div>
   );
 }
@@ -942,8 +944,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   useEffect(() => {
     if (!skillsAvailable) closeSkills();
   }, [skillsAvailable, closeSkills]);
-  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
-  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
   const argumentCompletionsRef = useRef(argumentCompletions);
   argumentCompletionsRef.current = argumentCompletions;
@@ -959,9 +959,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // reference token whose transcript the server quotes at send time
   // (lib/session-reference.ts).
   const [hashQuery, setHashQuery] = useState<HashQueryMatch | null>(null);
-  const [hashMenuOpen, setHashMenuOpen] = useState(false);
   const [hashMenuMaxHeight, setHashMenuMaxHeight] = useState<number | null>(null);
-  const [hashActiveIndex, setHashActiveIndex] = useState(0);
   const [hashSessions, setHashSessions] = useState<SessionInfo[] | null>(null);
   const [hashLoading, setHashLoading] = useState(false);
   const [imageWarningDismissed, setImageWarningDismissed] = useState(false);
@@ -1445,15 +1443,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (!ta) return;
     // Shift+Enter on desktop, Enter on mobile keyboards: every newline the
     // textarea inserts arrives here, while IME confirmations and sends do not.
+    // The new item and the numbers it shifts further down are one undoable edit.
     const continueList = (event: InputEvent) => {
-      if (event.inputType !== "insertLineBreak" || event.isComposing) return;
-      const edit = getMarkdownListContinuation(ta.value, ta.selectionStart, ta.selectionEnd);
+      if (event.inputType !== "insertLineBreak" || !event.cancelable || event.defaultPrevented) return;
+      if (event.isComposing || isComposingRef.current) return;
+      const { selectionStart, selectionEnd } = ta;
+      const edit = getMarkdownListContinuation(ta.value, selectionStart, selectionEnd);
       if (!edit) return;
-      event.preventDefault();
       ta.setSelectionRange(edit.start, edit.end);
-      // insertText keeps the edit on the native undo stack and fires the input
-      // event that updates the controlled value.
-      document.execCommand(edit.text ? "insertText" : "delete", false, edit.text);
+      if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) {
+        ta.setSelectionRange(selectionStart, selectionEnd);
+        return; // The browser can still perform the original edit.
+      }
+      event.preventDefault();
+      ta.setSelectionRange(edit.caret, edit.caret);
     };
     ta.addEventListener("beforeinput", continueList);
     return () => ta.removeEventListener("beforeinput", continueList);
@@ -1529,6 +1532,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     commands: displayedSlashCommands,
     groups: groupedSlashCommands,
   } = buildSlashCommandLayout(filteredSlashCommands, skillDormancy, slashQuery ?? "");
+  const {
+    open: slashTokenOpen, index: slashActiveIndex, select: setSlashActiveIndex, close: closeSlashMenu,
+  } = useTokenMenu(slashQuery, displayedSlashCommands.length);
+  const slashMenuOpen = slashTokenOpen && showCompletionMenu(slashQuery, displayedSlashCommands.length, slashCommandsLoading);
 
   const slashCommandCountLabel = filteredSlashCommands.length === 1
     ? t(slashQuery ? "chat.match" : "chat.command")
@@ -1678,25 +1685,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       : []
   ), [hashQuery, hashSessions, currentProjectRoot]);
 
-  // A query of several words that matches nothing is prose after a `#tag`, not
-  // a search: the menu closes rather than stay up (taking the arrow keys) for
-  // the rest of the line.
-  const hashGaveUp = hashQuery !== null && hashSessions !== null && hashMatches.length === 0 && /\s/.test(hashQuery.query);
-  const hashTokenKey = hashQuery === null || hashGaveUp ? null : `${hashQuery.start}:${hashQuery.query}`;
-  useEffect(() => {
-    if (hashTokenKey === null) {
-      setHashMenuOpen(false);
-      setHashActiveIndex(0);
-      return;
-    }
-    setHashMenuOpen(true);
-    setHashActiveIndex(0);
-  }, [hashTokenKey]);
+  const hashTokenKey = hashQuery === null ? null : `${hashQuery.start}:${hashQuery.query}`;
+  const {
+    open: hashTokenOpen, index: hashActiveIndex, select: setHashActiveIndex, close: closeHashMenu,
+  } = useTokenMenu(hashTokenKey, hashMatches.length);
+  const hashMenuOpen = hashTokenOpen && showCompletionMenu(hashQuery?.query ?? null, hashMatches.length, hashLoading);
 
-  // Fetch the session catalogue when the menu opens, once per component
-  // instance; the server caches its own scan.
+  // Load from the token, not the visible rows: a pasted #query needs the
+  // catalogue before it can have a match. Esc still dismisses that token.
   useEffect(() => {
-    if (!hashMenuOpen || hashSessions !== null || hashFetchingRef.current) return;
+    if (!hashTokenOpen || hashSessions !== null || hashFetchingRef.current) return;
     hashFetchingRef.current = true;
     setHashLoading(true);
     fetch("/api/sessions")
@@ -1712,7 +1710,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         hashFetchingRef.current = false;
         setHashLoading(false);
       });
-  }, [hashMenuOpen, hashSessions]);
+  }, [hashTokenOpen, hashSessions]);
 
   const applyHashCompletion = useCallback((session: SessionInfo) => {
     if (!hashQuery) return;
@@ -1728,21 +1726,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       ta.value = next;
       ta.setSelectionRange(hashQuery.start, hashQuery.start);
     }
-    setHashMenuOpen(false);
-    setHashActiveIndex(0);
+    closeHashMenu();
     addSessionReference({
       id: session.id,
       title: session.name || session.firstMessage || session.id,
       cwd: session.cwd,
       modified: session.modified,
     });
-  }, [hashQuery, addSessionReference, value]);
+  }, [hashQuery, addSessionReference, value, closeHashMenu]);
 
   useEffect(() => {
     if (hashActiveIndex >= hashMatches.length) {
       setHashActiveIndex(Math.max(0, hashMatches.length - 1));
     }
-  }, [hashMatches.length, hashActiveIndex]);
+  }, [hashMatches.length, hashActiveIndex, setHashActiveIndex]);
 
   useEffect(() => {
     hashItemRefs.current.length = hashMatches.length;
@@ -1937,8 +1934,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     const draft = preserveDraft ? textareaRef.current?.value ?? "" : "";
     const nextValue = `/${command.name} ${draft}`;
     setValue(nextValue);
-    setSlashMenuOpen(false);
-    setSlashActiveIndex(0);
+    closeSlashMenu();
     requestAnimationFrame(() => {
       const ta = textareaRef.current;
       if (!ta) return;
@@ -1946,7 +1942,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       ta.setSelectionRange(nextValue.length, nextValue.length);
       autoGrowTextarea(ta);
     });
-  }, []);
+  }, [closeSlashMenu]);
 
   const sendQueued = useCallback((mode: "steer" | "followup") => handleComposerSendQueued(mode, {
     value, attachedImages, isStreaming, onBuiltinCommand,
@@ -2036,16 +2032,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       historyMenuOpen, extensionUiOpen, inputHistory, historyActiveIndex,
       setHistoryActiveIndex, setHistoryMenuOpen, applyHistoryInput,
       slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex,
-      setSlashActiveIndex, setSlashMenuOpen, getNextSlashIndex, applySlashCommand,
+      setSlashActiveIndex, setSlashMenuOpen: closeSlashMenu, getNextSlashIndex, applySlashCommand,
       submitsSlashCommandOnEnter, value,
       argumentCompletion: argumentCompletionKeys,
       atMenuOpen, atQuery, atMatches, atActiveIndex, setAtActiveIndex, setAtMenuOpen,
       cycleListIndex, applyAtCompletion,
-      hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, setHashActiveIndex, setHashMenuOpen,
+      hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, setHashActiveIndex, setHashMenuOpen: closeHashMenu,
       applyHashCompletion,
       onAbort: extensionUiWaiting ? undefined : onAbort, onSteer, onFollowUp, sendQueued, handleSend,
     }),
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, closeSlashMenu, closeHashMenu, setSlashActiveIndex, setHashActiveIndex, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {
@@ -2073,13 +2069,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (slashQuery === null) {
-      setSlashMenuOpen(false);
-      setSlashActiveIndex(0);
       slashCommandsRequestedRef.current = false;
       return;
     }
-    setSlashMenuOpen(true);
-    setSlashActiveIndex(0);
     if (!slashCommandsRequestedRef.current && onLoadSlashCommands) {
       slashCommandsRequestedRef.current = true;
       Promise.resolve(onLoadSlashCommands()).catch(() => {
@@ -2092,7 +2084,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // palette opens, so toggles made in the skills panel are reflected on the
   // next open. Failures degrade silently to the unannotated palette.
   useEffect(() => {
-    if ((!slashMenuOpen && !skillAnchor) || !cwd) return;
+    if ((!slashTokenOpen && !skillAnchor) || !cwd) return;
     const requestCwd = cwd;
     let cancelled = false;
     setSkillDormancyState({ cwd: requestCwd, values: {} });
@@ -2113,13 +2105,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return () => {
       cancelled = true;
     };
-  }, [slashMenuOpen, skillAnchor, cwd]);
+  }, [slashTokenOpen, skillAnchor, cwd]);
 
   useEffect(() => {
     if (slashActiveIndex >= displayedSlashCommands.length) {
       setSlashActiveIndex(Math.max(0, displayedSlashCommands.length - 1));
     }
-  }, [displayedSlashCommands.length, slashActiveIndex]);
+  }, [displayedSlashCommands.length, slashActiveIndex, setSlashActiveIndex]);
 
   useEffect(() => {
     slashItemRefs.current.length = displayedSlashCommands.length;
@@ -2705,7 +2697,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-dim)", paddingTop: 1 }}>
                         {index + 1}
                       </span>
-                      <span style={{ minWidth: 0, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere" }}>
+                      <span style={{ minWidth: 0, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", unicodeBidi: "plaintext", textAlign: "start" }}>
                         {item}
                       </span>
                     </button>
@@ -2741,7 +2733,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : `min(72.8vh, 598px, ${slashMenuMaxHeight}px)`)}
             >
               <div style={paletteHeaderStyle()}>
-                 {cwd && onOpenSkillSettings && <button type="button" className="composer-manage-skills" onMouseDown={event => event.preventDefault()} onClick={() => { setSlashMenuOpen(false); onOpenSkillSettings(); }}>{t("chat.manageSkills")}</button>}
+                 {cwd && onOpenSkillSettings && <button type="button" className="composer-manage-skills" onMouseDown={event => event.preventDefault()} onClick={() => { closeSlashMenu(); onOpenSkillSettings(); }}>{t("chat.manageSkills")}</button>}
                  <span>{slashCommandsLoading ? t("chat.loadingCommands") : t("chat.slashCommands", { label: slashCommandCountLabel })}</span>
                  <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
               </div>
@@ -3379,10 +3371,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <button type="button" className="composer-skills" aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={!!skillAnchor}
                   title={t("chat.skills")} onClick={event => {
                     if (skillAnchor) { setSkillAnchor(null); return; }
-                    setSlashMenuOpen(false);
+                    closeSlashMenu();
                     if (isMobile) {
                       setAtMenuOpen(false);
-                      setHashMenuOpen(false);
+                      closeHashMenu();
                       setHistoryMenuOpen(false);
                     }
                     const opener = event.currentTarget;

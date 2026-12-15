@@ -1425,7 +1425,7 @@ test("labels an MCP call server/tool and indents a JSON result", (t) => {
 });
 
 function shellCommandText(html) {
-  const header = html.match(/<span class="shell-command"[^>]*>([\s\S]*?)<\/button>/)[1];
+  const header = html.match(/<span[^>]*class="shell-command"[^>]*>([\s\S]*?)<\/button>/)[1];
   return textOf(header).replace(/Running$/, "");
 }
 

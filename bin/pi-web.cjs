@@ -117,10 +117,14 @@ function startServer({ port, hostname, openBrowser }) {
   // and path-with-spaces problems on Windows when shell: true is used.
   // The IPC channel carries no messages: its closure tells the server that its
   // launcher is gone, even when the launcher was killed without running handlers.
+  // windowsHide: a launcher without a console (pm2, a Scheduled Task) would
+  // otherwise give the server a visible console window of its own, and closing
+  // it kills the server. Started from a terminal, the server still shares it.
   const child = spawn(process.execPath, getServerNodeArgs(vinextBin, ["start", "-p", port, "-H", hostname]), {
     cwd: pkgDir,
     stdio: ["inherit", "pipe", "inherit", "ipc"],
     env: { ...process.env, PI_WEB_HOSTNAME: hostname, PI_WEB_LAUNCHER_IPC: "1", PI_WEB_LAUNCHER_PID: String(process.pid) },
+    windowsHide: true,
   });
   wireChildProcessLifecycle(child);
 
