@@ -38,7 +38,7 @@
   --nd-warning: #8a5a00;
   --nd-code-bg: #fafafb;
   --nd-user-bg: #f2f3ef;
-  --nd-accent: #a35a00;
+  --nd-accent: #9f5700;
   --nd-accent-hover: #864b00;
   --nd-accent-contrast: #ffffff;
   --nd-edge: rgba(255, 255, 255, 0.9);
@@ -138,6 +138,12 @@ html.dark:root {
   --font-mono-default: var(--nd-mono);
 
   color-scheme: dark;
+}
+
+/* Zenburn keeps a lighter user bubble than the other dark palettes. */
+html.dark:root[data-theme="zenburn"] {
+  --nd-dim: #989991;
+  --nd-muted: #acaea7;
 }
 
 /* ANSI colours of command output (tool cards, task logs, extension widgets).

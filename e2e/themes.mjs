@@ -15,9 +15,9 @@ await mkdir(artifacts, { recursive: true });
 const browser = await launchBrowser();
 
 function contrast(a, b) {
-  const luminance = (hex) => {
-    const [red, green, blue] = channels(hex).map((part) => {
-      const value = parseInt(part, 16) / 255;
+  const luminance = (rgb) => {
+    const [red, green, blue] = rgb.map((part) => {
+      const value = part / 255;
       return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
     });
     return red * 0.2126 + green * 0.7152 + blue * 0.0722;
@@ -34,15 +34,6 @@ const SURFACES = ["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assis
 // hold 3.0, the floor WCAG sets for large text and for a UI mark. This is the promise the
 // palettes are built to; it is not AA for small text, which is why it is written down here.
 const CONTRAST_FLOORS = { text: 4.5, accent: 4.5, "text-muted": 3, "text-dim": 3 };
-// Three pairs miss their floor today, and moving a colour is a design decision rather than a
-// check's: the light palettes' accent on the selected tab (4.39 of 4.5) and zenburn's dim on its
-// own user bubble (2.28 of 3). Naming them keeps the run green on everything else while a NEW gap
-// still fails; the assertion below also fails when a pair here no longer misses, so it cannot rot.
-const KNOWN_GAPS = [
-  "auto: accent on bg-selected is 4.39, under 4.5",
-  "light: accent on bg-selected is 4.39, under 4.5",
-  "zenburn: text-dim on user-bg is 2.28, under 3",
-];
 try {
   for (const width of [1440, 390, 320]) {
     const context = await newTestContext(browser, { viewport: { width, height: 900 }, locale: "en-US", colorScheme: "light", reducedMotion: "reduce" });
@@ -92,10 +83,27 @@ try {
       // An absent key is the default, and choosing the default again writes nothing, so the
       // stored preference is read as the app reads it: `null` means System.
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-theme") ?? "auto"), theme);
-      const colors = await page.locator("html").evaluate((root) => {
+      const colors = await page.locator("html").evaluate((root, keys) => {
         const style = getComputedStyle(root);
-        return Object.fromEntries(["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assistant-bg", "tool-bg", "text", "text-muted", "text-dim", "accent", "accent-hover", "accent-contrast"].map((key) => [key, style.getPropertyValue(`--${key}`).trim()]));
-      });
+        // Let WebKit resolve CSS colours and composite translucent hover fills on the page.
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext("2d");
+        const paint = key => {
+          const color = style.getPropertyValue(`--${key}`).trim();
+          if (!CSS.supports("color", color)) throw new Error(`Invalid --${key}: ${color}`);
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+        };
+        return Object.fromEntries(keys.map(key => {
+          ctx.clearRect(0, 0, 1, 1);
+          paint("bg");
+          paint(key);
+          const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+          if (alpha !== 255) throw new Error(`No opaque surface under --${key}`);
+          return [key, [r, g, b]];
+        }));
+      }, [...SURFACES, ...Object.keys(CONTRAST_FLOORS), "accent-hover", "accent-contrast"]);
       // Collected, not asserted one pair at a time: a manual run has to say where the whole
       // palette stands, not stop at the first pair that misses its floor.
       for (const [foreground, floor] of Object.entries(CONTRAST_FLOORS)) {
@@ -185,8 +193,7 @@ try {
   // then say where the palette stands, not stop at the first pair that misses.
   const gaps = [...lowContrast];
   console.log(`palette below its floor: ${gaps.join(" | ") || "none"}`);
-  assert.deepEqual(gaps.filter((gap) => !KNOWN_GAPS.includes(gap)), [], "a pair below its floor that this file does not name");
-  assert.deepEqual(KNOWN_GAPS.filter((gap) => !gaps.includes(gap)), [], "a named gap no longer misses — take it off KNOWN_GAPS");
+  assert.deepEqual(gaps, [], "all palette pairs meet their contrast floors");
 } finally {
   await browser.close();
 }
