@@ -826,10 +826,22 @@ try {
     if (plan.suites.has("interactions")) {
       await checkFilePanel(page, previewFile);
       await checkLargeHtmlStorage(page, largeStorageFile);
-      await page.goto(`${base}/?session=e2e-extension-${viewport.width}`, { waitUntil: "domcontentloaded" });
-      await page.getByText("Ready for extension commands", { exact: true }).waitFor();
-      await checkExtensionDialogs(page, artifacts, viewport.width);
-      await checkExtensionDialogSizing(page, viewport.width);
+      // The resident agent may have no model even when the last assistant entry names one.
+      // Supply only the picker catalog; the real extension handles the submitted commands.
+      const catalog = /\/api\/models(?:\?|$)/;
+      const extensionModels = (route) => route.fulfill({ json: {
+        models: { "test:E2E Model": "E2E Model" },
+        modelList: [{ provider: "test", id: "E2E Model", name: "E2E Model" }],
+      } });
+      await page.route(catalog, extensionModels);
+      try {
+        await page.goto(`${base}/?session=e2e-extension-${viewport.width}`, { waitUntil: "domcontentloaded" });
+        await page.getByText("Ready for extension commands", { exact: true }).waitFor();
+        await checkExtensionDialogs(page, artifacts, viewport.width);
+        await checkExtensionDialogSizing(page, viewport.width);
+      } finally {
+        await page.unroute(catalog, extensionModels);
+      }
       await checkComposerFocus(page, { base, sessionId: RICH });
       if (viewport.width <= 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
       if (viewport.width > 600) {

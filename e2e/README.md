@@ -134,7 +134,9 @@ Coverage:
 - Text typed at full speed reaches the composer with no character lost
   (`composer-focus.mjs`).
 - A local extension uses a separate session per viewport so a previous agent or
-  result cannot satisfy the next assertion. It checks dialog keyboard navigation, Esc cancellation,
+  result cannot satisfy the next assertion. Only the model picker catalog is synthetic: the
+  composer submits the commands to the real extension even on a host with no models configured.
+  It checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
   inserts at the caret.
