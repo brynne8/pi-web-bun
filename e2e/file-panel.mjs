@@ -68,6 +68,10 @@ export async function checkFilePanel(page, filePath) {
     await collapse.hover();
     await hint.waitFor();
     assert.equal(await hint.textContent(), "Hide side panel");
+    assert.ok(await close.evaluate(button => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), "The rail hint leaves Close clickable");
     await close.hover();
     await hint.waitFor();
     assert.equal(await hint.textContent(), await close.getAttribute("aria-label"));

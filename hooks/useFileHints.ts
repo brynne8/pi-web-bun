@@ -29,9 +29,13 @@ export function useFileHints(activeId: string | null) {
       const rect = button.getBoundingClientRect();
       const { width, height } = hint.getBoundingClientRect();
       const left = Math.min(window.innerWidth - width - 8, rect.left + (rect.width - width) / 2);
-      const above = rect.bottom + height + 14 > window.innerHeight && rect.top >= height + 14;
+      // A rail-header hint must not intercept the file actions directly below it.
+      const toolbar = button.closest(".workspace-rail-head")?.parentElement
+        ?.querySelector<HTMLElement>(".file-viewer-toolbar");
+      const bottom = Math.max(rect.bottom, toolbar?.getBoundingClientRect().bottom ?? 0);
+      const above = bottom + height + 14 > window.innerHeight && rect.top >= height + 14;
       hint.style.left = `${Math.max(8, left)}px`;
-      hint.style.top = `${above ? rect.top - height - 6 : rect.bottom + 6}px`;
+      hint.style.top = `${above ? rect.top - height - 6 : bottom + 6}px`;
       hint.classList.toggle("is-above", above);
     }
 
