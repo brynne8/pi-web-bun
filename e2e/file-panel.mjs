@@ -41,21 +41,46 @@ document.documentElement.dataset.largeStorage = JSON.stringify({
 });
 </script><body><p>Large HTML preview ready</p><!--${"x".repeat(300 * 1024)}--></body></html>`;
 
-export async function checkFilePanel(page, filePath) {
+async function sidebarFile(page, filePath) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   if (await showSidebar.isVisible()) await showSidebar.click();
-  // The explorer lives in the sidebar's files: below the sessions, or its tab.
   await showSidebarFiles(page);
-  // The DOM title normalizes Windows paths to forward slashes
-  // (lib/file-paths.ts normalizeFilePathSlashes), so match in that form.
-  //
-  // A real pointer click at the row's own centre, because that point is the file's:
-  // the row's actions live in its right-click menu now (e2e/file-row-menu.mjs). They
-  // used to be two buttons drawn over the name on hover, which put the mention action
-  // under this very point and left the outcome to a pixel and to where the pointer
-  // happened to rest — see the file-row bullet in docs/agents/tests.md.
+  // Match the explorer's normalized Windows paths and click the row at its centre.
   const path = filePath.replace(/\\/g, "/");
-  await page.getByTitle(path, { exact: true }).click();
+  return page.locator("#session-sidebar-panel-files").getByTitle(path, { exact: true });
+}
+
+export async function checkCoreFile(page, filePath) {
+  const row = await sidebarFile(page, filePath);
+  await row.click();
+  const panel = page.locator("#file-panel.right-panel-open");
+  const content = panel.locator(".file-viewer-content:visible");
+  if (page.viewportSize().width <= 640) {
+    // The desktop pass may already have saved the shared fixture.
+    await content.filter({ hasText: /(?:original|edited) note/ }).waitFor();
+    await panel.getByRole("button", { name: "Hide side panel", exact: true }).click();
+    await page.locator(".chat-input-textarea").click({ trial: true });
+  } else {
+    await panel.getByRole("button", { name: "Edit", exact: true }).click();
+    const editor = panel.locator(".file-text-editor");
+    assert.equal(await editor.inputValue(), "original note\n");
+    await editor.fill("edited note\n");
+    await panel.getByRole("button", { name: "Save", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    const close = panel.locator(".file-viewer-close:visible");
+    await close.click();
+    await page.locator("#file-panel .file-viewer-content").waitFor({ state: "detached" });
+    await row.click();
+    await content.filter({ hasText: "edited note" }).waitFor();
+    await close.click();
+  }
+  console.log(`PASS: core file at ${page.viewportSize().width}px`);
+}
+
+export async function checkFilePanel(page, filePath) {
+  const path = filePath.replace(/\\/g, "/");
+  const row = await sidebarFile(page, filePath);
+  await row.click();
   const panel = page.locator("#file-panel");
   const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
@@ -178,14 +203,12 @@ export async function checkFilePanel(page, filePath) {
 }
 
 export async function checkLargeHtmlStorage(page, filePath) {
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await showSidebarFiles(page);
+  const row = await sidebarFile(page, filePath);
   const download = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.pathname.endsWith("/large-storage.html") && url.searchParams.get("type") === "download";
   });
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  await row.click();
   assert.equal((await download).status(), 200);
   const panel = page.locator("#file-panel");
   const iframe = panel.locator('iframe[sandbox="allow-scripts"]:visible');
