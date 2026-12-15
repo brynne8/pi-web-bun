@@ -75,6 +75,12 @@ Coverage:
 - Desktop and mobile scrolling load two consecutive older pages. Each response
   has the expected IDs, no gaps or duplicates, and the messages appear once in
   the chat. A smaller session checks the reading position on return after pagination.
+- The header's More menu keeps the usage and Activity buttons in place on desktop
+  and mobile. In interactions, `toolbar.mjs` opens a 2007 × 1147 window, drags the
+  right rail from 640 to 720 and 1047 CSS pixels and widens the window again.
+  Text ranges and hit testing check the numbers themselves, not just horizontal
+  overflow. The same session checks keyboard focus, nested Escape, outside clicks,
+  switching panels and the close button after scrolling long prompts and tool definitions.
 - Branch context follows the selected leaf and excludes the other branch. The
   leaf and root pages are a route test (`context-route.test.mjs`).
 - Markdown, code blocks, and real tool-call/tool-result blocks render.
