@@ -144,6 +144,7 @@ test("the phone disclosure groups the same actions as the desktop user row", () 
   const editing = renderMessage({ role: "user", content: "Hi" }, {
     entryId: "entry", onEditContent() {}, isEditing: true, onCancelEdit() {}, onFork() {}, forking: true,
   });
+  assert.match(editing, /class="chat-user-bubble" data-editing="true"/);
   assert.match(editing, /class="message-user-actions" data-pinned="true".*Copy message.*aria-label="Cancel".*disabled=""/);
 });
 

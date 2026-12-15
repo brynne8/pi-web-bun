@@ -24,7 +24,7 @@
   --nd-raised: #f7f7f9;
   --nd-hover: rgb(24 24 28 / 5.5%);
   --control-pressed: rgb(24 24 28 / 10%);
-  --row-current: color-mix(in srgb, var(--accent) 8%, transparent);
+  --row-current: color-mix(in srgb, var(--accent) 7%, transparent);
   --row-current-hover: color-mix(in srgb, var(--accent) 14%, transparent);
   --nd-selected: #ebebef;
   --nd-rule: #ececf0;
@@ -37,7 +37,10 @@
   --nd-negative: #b3261e;
   --nd-warning: #8a5a00;
   --nd-code-bg: #fafafb;
-  --nd-user-bg: #f2f3ef;
+  --nd-user-bg: color-mix(in srgb, var(--accent) 4%, var(--nd-surface));
+  --nd-user-start: color-mix(in srgb, var(--accent) 12%, var(--nd-surface));
+  --nd-user-edge: color-mix(in srgb, var(--accent) 19%, transparent);
+  --nd-user-shadow: color-mix(in srgb, var(--accent) 16%, transparent);
   --nd-accent: #9f5700;
   --nd-accent-hover: #864b00;
   --nd-accent-contrast: #ffffff;
@@ -99,7 +102,10 @@ html.dark:root {
   --nd-negative: #e5566f;
   --nd-warning: #d9a441;
   --nd-code-bg: #0c0c11;
-  --nd-user-bg: #24252a;
+  --nd-user-bg: color-mix(in srgb, var(--accent) 3%, var(--nd-surface));
+  --nd-user-start: color-mix(in srgb, var(--accent) 10%, var(--nd-surface));
+  --nd-user-edge: color-mix(in srgb, var(--accent) 18%, transparent);
+  --nd-user-shadow: color-mix(in srgb, var(--accent) 9%, transparent);
   --nd-accent: #ffb254;
   --nd-accent-hover: #ffc978;
   --nd-accent-contrast: #1a1206;
@@ -336,7 +342,12 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 .chat-heading, .chat-content, .right-panel-container.right-panel-open > .activity-panel {
   background: var(--bg);
 }
+.workspace-rail-head, .file-viewer-toolbar {
+  background: var(--nd-surface);
+  border-bottom-color: var(--nd-hairline);
+}
 .chat-heading > div:first-child {
+  border-bottom-color: var(--nd-hairline) !important;
   min-height: calc(50px + env(safe-area-inset-top));
   padding-inline: 6px;
   gap: 3px;
@@ -617,11 +628,11 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 }
 .session-tree-session.is-selected {
   background: var(--row-current);
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 2px 0 var(--accent);
 }
 .session-tree-session.is-selected .session-tree-title {
   color: var(--nd-text);
-  font-weight: 500;
+  font-weight: 600;
 }
 .session-tree .session-tree-session.is-selected:not(.is-confirming)::before { content: none; }
 .session-tree-session.is-confirming {
@@ -758,8 +769,37 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 
 /* ══ transcript ════════════════════════════════════════════════════════ */
 
-:is([data-theme="light"], [data-theme="dark"]) .chat-user-turn { --user-border: transparent; }
-.chat-user-turn img { border-radius: 8px; }
+.chat-user-measure {
+  display: flex;
+  max-width: min(88%, 72ch);
+}
+.chat-user-bubble {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 15px;
+  border-radius: 16px 16px 5px 16px;
+  background: var(--user-bg);
+  border: 1px solid var(--user-border, rgba(59, 130, 246, 0.2));
+  color: var(--text);
+  font-size: calc(15px + var(--chat-font-size-offset, 0px));
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+:root:is([data-theme="light"], [data-theme="dark"]) .chat-user-bubble:not([data-editing]) {
+  background: linear-gradient(155deg, var(--nd-user-start), var(--user-bg));
+  border: 0;
+  box-shadow: inset 0 1px var(--nd-user-edge), 0 5px 15px -9px var(--nd-user-shadow);
+}
+.chat-user-bubble[data-editing] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--user-bg));
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--user-bg));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.chat-user-bubble .markdown-user-message p:not(:last-child) { margin-bottom: 9px; }
+@media (max-width: 640px) {
+  .chat-user-measure { max-width: 94%; }
+  .chat-user-bubble { padding: 9px 13px; }
+}
 .chat-content .transcript-rows .markdown-body:not(.markdown-tool-result, .markdown-thinking) {
   font-size: calc(14px + var(--chat-font-size-offset, 0px));
   line-height: 1.75;
@@ -813,7 +853,7 @@ html.dark .markdown-body strong {
 .markdown-body blockquote {
   margin: 0 0 14px;
   padding-left: 12px;
-  border-left: 2px solid var(--border);
+  border-left: 2px solid color-mix(in srgb, var(--nd-muted) 38%, var(--bg));
   color: var(--text-muted);
   font: inherit;
 }
@@ -827,17 +867,19 @@ html.dark .markdown-body strong {
 
 .chat-file-path {
   display: inline;
-  padding: 4px 7px;
+  padding: 1px 2px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
-  font: 12.5px/1.7 var(--font-mono);
-  border-radius: 6px;
+  background: none;
+  font: 13px/1.7 var(--font-mono);
+  text-decoration: underline 1px color-mix(in srgb, var(--accent) 36%, transparent);
+  text-underline-offset: 3px;
+  border-radius: 3px;
   cursor: pointer;
   overflow-wrap: anywhere;
   text-align: start;
 }
-.chat-file-path svg { display: inline; vertical-align: -2px; margin-inline-end: 4px; }
-.chat-file-path:hover { text-decoration: underline; }
+.chat-file-path svg { display: inline; vertical-align: -2px; margin-inline-end: 3px; }
+.chat-file-path:hover { text-decoration-color: currentColor; }
 .markdown-body .markdown-inline-code {
   padding: 1px 5px;
   border: 1px solid var(--nd-hairline);
@@ -850,17 +892,17 @@ html.dark .markdown-body strong {
 .markdown-code-block {
   margin: 12px 0;
   border: 1px solid var(--nd-hairline);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border-radius: 10px;
+  background: var(--nd-code-bg);
 }
 .markdown-code-header {
   padding: 5px 11px;
   border-bottom: 1px solid var(--nd-hairline);
   border-radius: 10px 10px 0 0;
   background: transparent;
-  color: var(--nd-dim);
+  color: var(--nd-muted);
   font-family: var(--nd-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.02em;
 }
 .markdown-code-lang {
@@ -927,15 +969,19 @@ html.dark .markdown-body strong {
 /* a tool call is one line in the run's log, whatever state it is in */
 .chat-content [data-tool-state] {
   margin: 0 0 2px !important;
-  --nd-fill-a: color-mix(in srgb, var(--nd-raised) 60%, transparent);
-  background: var(--nd-glass) !important;
+  background: transparent !important;
   border: 1px solid transparent !important;
-  border-radius: 10px !important;
-  box-shadow: var(--nd-mat) !important;
+  border-radius: 6px !important;
+}
+.chat-content [data-tool-state]:has(> div > button[aria-expanded="true"]):not([data-tool-state] *) {
+  background: var(--nd-code-bg) !important;
+}
+.chat-content [data-tool-state="error"] {
+  border-color: color-mix(in srgb, var(--nd-negative) 35%, transparent) !important;
 }
 .chat-content [data-tool-state] > div > button[style*="gap: 7px"] {
   padding: 6px 11px 6px 10px !important;
-  border-radius: 9px !important;
+  border-radius: 5px !important;
   color: var(--nd-muted) !important;
   font-family: var(--nd-mono);
   font-size: 11.5px;
@@ -1064,10 +1110,10 @@ html.dark .markdown-body strong {
 .chat-write {
   position: relative;
   container: write / inline-size;
-  background: var(--bg);
-  border: 1px solid color-mix(in srgb, var(--text) 20%, var(--bg));
-  border-radius: 12px;
-  box-shadow: 0 3px 12px #24261909;
+  background: linear-gradient(168deg, color-mix(in srgb, var(--accent) 3%, var(--nd-surface)), var(--nd-surface) 67%);
+  border: 1px solid color-mix(in srgb, var(--nd-text) 15%, var(--nd-surface));
+  border-radius: 15px;
+  box-shadow: 0 3px 14px -6px color-mix(in srgb, var(--nd-text) 13%, transparent), inset 0 1px var(--nd-edge);
   padding: 10px;
 }
 .chat-write:focus-within, .chat-write[data-bash] { border-color: var(--accent); }

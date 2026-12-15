@@ -518,14 +518,14 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
       {imageBlocks.map((img, i) => {
         const src = imageSrc(img);
         return (
-          <ImagePreview key={i} src={src}>
+          <ImagePreview key={i} src={src} style={{ maxWidth: "100%" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={src}
               alt=""
               loading="lazy"
               decoding="async"
-              style={{ maxWidth: 240, maxHeight: 240, borderRadius: 6, objectFit: "contain", display: "block", border: "1px solid rgba(59,130,246,0.15)" }}
+              style={{ maxWidth: "min(240px, 100%)", maxHeight: 240, borderRadius: 8, objectFit: "contain", display: "block", border: "1px solid var(--nd-hairline)" }}
             />
           </ImagePreview>
         );
@@ -540,22 +540,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
       className="chat-user-turn"
       style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end" }}
     >
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, maxWidth: "90%" }}>
-        <div
-          style={{
-            flex: 1,
-            minWidth: 0,
-            background: isEditing ? "color-mix(in srgb, var(--accent) 14%, var(--user-bg))" : "var(--user-bg)",
-            border: isEditing ? "1px solid color-mix(in srgb, var(--accent) 62%, var(--user-bg))" : "1px solid var(--user-border, rgba(59,130,246,0.2))",
-            boxShadow: isEditing ? "0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
-            borderRadius: "14px 14px 3px 14px",
-            padding: "11px 16px",
-            fontSize: "calc(15px + var(--chat-font-size-offset, 0px))",
-            lineHeight: 1.75,
-            color: "var(--text)",
-            wordBreak: "break-word",
-          }}
-        >
+      <div className="chat-user-measure">
+        <div className="chat-user-bubble" data-editing={isEditing || undefined}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
             {imageBlocksNode}
             {skill && (
@@ -573,7 +559,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             ))}
           </div>
         </div>
-
       </div>
 
       {/* Bottom row: action buttons + timestamp */}
