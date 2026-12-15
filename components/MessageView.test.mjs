@@ -133,14 +133,38 @@ test("updates a reused message when its written files change", () => {
   assert.equal(MessageView.compare({ ...props, isTurnPart: true }, props), false);
 });
 
-test("on a narrow phone a message's actions drop their labels and keep their titles", () => {
+test("the phone disclosure groups the same actions as the desktop user row", () => {
   const html = renderMessage({ role: "user", content: "Hi", timestamp: 1 }, { entryId: "entry", onFork: () => {}, onEditContent: () => {} });
   assert.equal(html.match(/class="message-action-label"/g)?.length, 3);
   for (const title of ["Copy message", "Edit from here — branches within this session", "New session — creates an independent copy from here"]) {
     assert.ok(html.includes(`title="${title}"`), title);
   }
+  assert.match(html, /class="message-more" aria-label="More actions" aria-expanded="false"/);
+  assert.match(html, /class="message-user-actions"[^>]*>.*class="message-copy".*Edit from here.*New session/);
+  const editing = renderMessage({ role: "user", content: "Hi" }, {
+    entryId: "entry", onEditContent() {}, isEditing: true, onCancelEdit() {}, onFork() {}, forking: true,
+  });
+  assert.match(editing, /class="message-user-actions" data-pinned="true".*Copy message.*aria-label="Cancel".*disabled=""/);
+});
+
+test("focus reveals desktop actions and touch exposes reply Copy without hover", () => {
+  const reply = renderMessage({ role: "assistant", content: [{ type: "text", text: "Done" }] });
+  assert.match(reply, /style="margin-bottom:16px" class="message-action-host".*class="message-copy"/);
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 380px\) \{\s*\.message-action-label \{\s*display: none;\s*\}\s*\}/);
+  assert.match(css, /\.message-user-actions:is\(:focus-within,[^{]+\.message-action-host \.message-copy:focus \{\s*opacity: 1;\s*pointer-events: auto;/);
+  assert.match(css, /@media [^{]*\(pointer: coarse\)[^{]*\{\s*\.message-action-host \.message-copy,\s*\.message-user-actions \{\s*opacity: 1;\s*pointer-events: auto;/);
+  assert.match(css, /\.message-more,\s*\.message-copy,\s*\.message-user-actions button \{\s*min-width: 44px;\s*min-height: 44px;/);
+  assert.match(css, /\.message-user-actions\[data-side\] \{ display: flex;/);
+});
+
+test("code Copy reads like the language label and gets a larger touch target", () => {
+  const reply = renderMessage({ role: "assistant", content: [{ type: "text", text: "~~~ts\nconst n = 1;\n~~~" }] });
+  assert.match(reply, /class="markdown-code-action markdown-code-copy">Copy</);
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const design = readFileSync(new URL("../app/new_design.css", import.meta.url), "utf8");
+  assert.match(design, /\.markdown-code-action\.markdown-code-copy \{\s*color: var\(--nd-muted\);\s*opacity: 1;/);
+  assert.match(css, /\.markdown-code-copy \{\s*min-width: 44px;\s*min-height: 28px;/);
+  assert.match(css, /@media [^{]*\(pointer: coarse\)[^{]*\{\s*\.markdown-code-copy \{ min-height: 44px;/);
 });
 
 test("a prompt sent during the run offers New session from the entry the wrapper named, not Edit (#1746)", () => {
@@ -976,7 +1000,7 @@ test("renders a complete SDK skill expansion as a collapsed skill block, as pi's
   assert.match(html, /Skill: /);
   assert.match(html, />review</);
   assert.match(html, /<p>src\/main\.ts<\/p>/);
-  assert.match(html, /aria-expanded="false"/);
+  assert.match(html.split('class="message-user-footer"')[0], /aria-expanded="false"/);
   assert.doesNotMatch(html, /Review the supplied files/);
   assert.doesNotMatch(html, /&lt;skill/);
 });
@@ -992,7 +1016,7 @@ test("a session quoted in a skill's arguments shows as its own block", () => {
 
   assert.match(html, /<p>src\/main\.ts<\/p>/);
   assert.match(html, />甲</);
-  assert.equal(html.split('aria-expanded="false"').length, 3);
+  assert.equal(html.split('class="message-user-footer"')[0].match(/aria-expanded="false"/g)?.length, 2);
   assert.doesNotMatch(html, /session-reference/);
   assert.doesNotMatch(html, /User: hi/);
 });
@@ -1004,7 +1028,7 @@ test("does not collapse incomplete skill-looking user text", () => {
   });
 
   assert.match(html, /ordinary user text/);
-  assert.doesNotMatch(html, /aria-expanded/);
+  assert.doesNotMatch(html.split('class="message-user-footer"')[0], /aria-expanded/);
 });
 
 test("shows every line of pasted plain text in a user message (#680)", () => {
@@ -1717,7 +1741,7 @@ test("the turn's footer collects its copy, its files and its numbers", async () 
   // it renders nothing at all.
   const wordsOnly = renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(TurnFooter, { text: "Just words." })));
-  assert.match(wordsOnly, /Copy message/);
+  assert.match(wordsOnly, /class="message-action-host".*Copy message.*class="message-copy"/);
   assert.doesNotMatch(wordsOnly, /214k/);
   // A time of its own is no footer.
   const empty = renderToStaticMarkup(React.createElement(I18nProvider, null,

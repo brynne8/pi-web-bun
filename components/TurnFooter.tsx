@@ -1,11 +1,10 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { copyText } from "@/lib/clipboard";
+import { Fragment } from "react";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { useI18n } from "@/hooks/useI18n";
 import { formatTurnDuration } from "@/lib/turn-duration";
-import { formatTime, formatUsage, UsagePart, type StatPart } from "./MessageView";
+import { formatTime, formatUsage, MessageCopyButton, UsagePart, type StatPart } from "./MessageView";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import type { AssistantMessage } from "@/lib/types";
@@ -34,8 +33,6 @@ export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = 
   onOpenChanges?: (filePath: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const usageParts: StatPart[] = usage ? formatUsage(usage) : [];
   const stopText = aborted ? t("chat.operationAborted") : "";
   const durationText = durationMs !== undefined ? t("chat.turnDuration", { time: formatTurnDuration(durationMs, locale) }) : "";
@@ -43,17 +40,9 @@ export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = 
   // A time on its own is no footer: a turn with nothing else about it shows nothing.
   if (usageParts.length === 0 && !stopText && !durationText && !text && writtenFiles.length === 0) return null;
 
-  const copy = () => {
-    copyText(text ?? "").then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
   return (
     <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="message-action-host"
       style={{
         // Tucked under the block that precedes it rather than sitting a full block
         // gap below: it describes the turn above, not a new one.
@@ -76,35 +65,7 @@ export function TurnFooter({ usage, timestamp, durationMs, text, writtenFiles = 
         {durationText && (
           <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{durationText}</div>
         )}
-        {text && (
-          <button
-            type="button"
-            onClick={copy}
-            title={t("i18n.copyMessage")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "3px 8px",
-              height: 22,
-              background: "none",
-              border: "none",
-              borderRadius: 5,
-              color: copied ? "var(--accent)" : "var(--text-dim)",
-              cursor: "pointer",
-              fontSize: 11,
-              fontWeight: 400,
-              whiteSpace: "nowrap",
-              // As under a message: the affordance is for the reader who wants it,
-              // not a permanent label on every turn.
-              opacity: hovered ? 1 : 0,
-              pointerEvents: hovered ? "auto" : "none",
-              transition: "opacity 0.12s, color 0.12s",
-            }}
-          >
-            {copied ? t("i18n.copied") : t("i18n.copy")}
-          </button>
-        )}
+        {text && <MessageCopyButton text={text} />}
         {timeText && (
           <span style={{ fontSize: 10, color: "var(--text-dim)", marginLeft: "auto" }}>{timeText}</span>
         )}

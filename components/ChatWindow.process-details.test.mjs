@@ -181,7 +181,7 @@ test("a process group sits in the same vertical rhythm as a message", () => {
   // read larger than the one below, like a stray blank line. The ref is the element
   // the fold measures, so it is on that same div and not inside it.
   assert.match(source, /<div ref=\{attachFolding\} style=\{\{ marginBottom: 16 \}\}>/);
-  assert.match(messageSource, /marginBottom: 16 }}\n\s+onMouseEnter/);
+  // MessageView.test.mjs checks the matching 16px gap on the rendered reply.
 });
 
 test("the memoized MessageView notices a part that gained or lost the turn", () => {

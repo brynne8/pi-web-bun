@@ -445,7 +445,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
           {headerAction}
           <button
             onClick={copy}
-            className="markdown-code-action"
+            className="markdown-code-action markdown-code-copy"
           >
             {copied ? t("i18n.copied") : t("i18n.copy")}
           </button>

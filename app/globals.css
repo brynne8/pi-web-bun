@@ -1995,6 +1995,13 @@ pre, code {
   font-size: 11px;
   line-height: 1.25;
 }
+.markdown-code-copy {
+  min-width: 44px;
+  min-height: 28px;
+}
+@media (max-width: 640px), (pointer: coarse), (hover: none) {
+  .markdown-code-copy { min-height: 44px; }
+}
 .markdown-code-action:hover:not(:disabled) {
   color: var(--text);
   border-color: color-mix(in srgb, var(--border) 70%, var(--text-muted));
@@ -2502,12 +2509,75 @@ pre, code {
   pointer-events: auto;
 }
 
-/* Below about 370px the labels of a message's actions push its timestamp onto a
-   second line, and its Copy button past the left edge. Every button keeps its title. */
-@media (max-width: 380px) {
-  .message-action-label {
-    display: none;
+.message-user-footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.message-more { display: none; }
+.message-user-actions {
+  display: flex;
+  gap: 3px;
+}
+.message-user-actions,
+.message-action-host .message-copy {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-hover-out) ease-out;
+}
+.chat-user-turn:hover .message-user-actions,
+.message-user-actions:is(:focus-within, [data-pinned="true"]),
+.message-action-host:hover .message-copy,
+.message-action-host .message-copy:focus {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 0s;
+}
+
+@media (max-width: 640px), (pointer: coarse), (hover: none) {
+  .message-action-host .message-copy,
+  .message-user-actions {
+    opacity: 1;
+    pointer-events: auto;
   }
+  .message-more,
+  .message-copy,
+  .message-user-actions button {
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+  .message-more {
+    order: 1;
+    display: block;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .message-more[aria-expanded="true"] { background: var(--bg-selected); }
+  .message-user-actions {
+    display: none;
+    position: absolute;
+    right: 0;
+    z-index: 5;
+    max-height: var(--menu-space);
+    overflow-y: auto;
+    flex-direction: column;
+    gap: 0;
+    padding: 4px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+  .message-user-actions[data-side] { display: flex; }
+  .message-user-actions[data-side="above"] { bottom: 100%; }
+  .message-user-actions[data-side="below"] { top: 100%; }
+  .message-user-actions .message-action-label { font-size: 14px; }
 }
 
 .chat-scroll-to-bottom {

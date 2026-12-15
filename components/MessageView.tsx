@@ -321,7 +321,7 @@ const MESSAGE_ACTION_STYLE: React.CSSProperties = {
 };
 
 /** A message's Copy action, the same on user, assistant and extension messages. */
-function MessageCopyButton({ text, visible = true }: { text: string; visible?: boolean }) {
+export function MessageCopyButton({ text }: { text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -337,12 +337,10 @@ function MessageCopyButton({ text, visible = true }: { text: string; visible?: b
       type="button"
       onClick={copy}
       title={t("i18n.copyMessage")}
+      className="message-copy"
       style={{
         ...MESSAGE_ACTION_STYLE,
         color: copied ? "var(--accent)" : "var(--text-dim)",
-        opacity: visible ? 1 : 0,
-        pointerEvents: visible ? "auto" : "none",
-        transition: "opacity 0.12s",
       }}
       onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
       onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
@@ -455,7 +453,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   isEditing?: boolean;
 }) {
   const { t } = useI18n();
-  const [hovered, setHovered] = useState(false);
 
   // Session files can hold `\r\n` or lone `\r` line endings (#680). Chrome renders
   // a lone `\r` as a space even in the pre-wrap raw-text view.
@@ -487,7 +484,29 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
   const time = formatTime(message.timestamp);
   const canFork = !!forkEntryId && !!onFork;
-  const [actionFocused, setActionFocused] = useState(false);
+  const [menuSide, setMenuSide] = useState<"above" | "below" | null>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuSide) return;
+    const dismiss = (event: Event) => {
+      if (!actionsRef.current?.contains(event.target as Node)) setMenuSide(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setMenuSide(null);
+      moreRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [menuSide]);
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
 
@@ -517,10 +536,6 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
     <div
       className="chat-user-turn"
       style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end" }}
-      onFocus={() => setActionFocused(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActionFocused(false); }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
     >
       <div style={{ display: "flex", alignItems: "flex-end", gap: 6, maxWidth: "90%" }}>
         <div
@@ -559,98 +574,83 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
       </div>
 
       {/* Bottom row: action buttons + timestamp */}
-      {(time || canFork || canEdit || true) && (
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "flex-end",
-          gap: 6, marginTop: 3,
-        }}>
-          <MessageCopyButton text={copyTarget} visible={hovered} />
-          {(canFork || canEdit || canCancelEdit) && (
-            <div style={{
-              display: "flex", gap: 3,
-              opacity: (hovered || actionFocused || forking || canCancelEdit) ? 1 : 0,
-              pointerEvents: (hovered || actionFocused || forking || canCancelEdit) ? "auto" : "none",
-              transition: "opacity 0.12s",
-            }}>
-              {canEdit && !canCancelEdit && (
-                <button
-                  onClick={() => onEditContent!(editTarget, entryId!)}
-                   title={t("i18n.editFromHereTitle")}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 4,
-                    padding: "3px 8px", height: 22,
-                    background: "none", border: "none",
-                    borderRadius: 5,
-                    color: "var(--text-dim)",
-                    cursor: "pointer",
-                    fontSize: 11, fontWeight: 400,
-                    whiteSpace: "nowrap",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-dim)"; }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="15 10 20 15 15 20" />
-                    <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-                  </svg>
-                   <span className="message-action-label">{t("i18n.editFromHere")}</span>
-                </button>
-              )}
-              {canCancelEdit && (
-                <button
-                  type="button"
-                  onClick={onCancelEdit}
-                  title={t("i18n.cancel")}
-                  aria-label={t("i18n.cancel")}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 4,
-                    padding: "3px 8px", height: 22,
-                    background: "none", border: "none",
-                    borderRadius: 5,
-                    color: "var(--accent)",
-                    cursor: "pointer",
-                    fontSize: 11, fontWeight: 500,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                  <span className="message-action-label">{t("i18n.cancel")}</span>
-                </button>
-              )}
-              {canFork && (
-                <button
-                  onClick={() => { onFork!(forkEntryId!, editTarget); }}
-                  disabled={forking}
-                   title={forking ? t("i18n.creatingSession") : t("i18n.newSessionTitle")}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 4,
-                    padding: "3px 8px", height: 22,
-                    background: "none", border: "none",
-                    borderRadius: 5,
-                    color: forking ? "var(--accent)" : "var(--text-dim)",
-                    cursor: forking ? "not-allowed" : "pointer",
-                    fontSize: 11, fontWeight: 400,
-                    whiteSpace: "nowrap",
-                  }}
-                  onMouseEnter={(e) => { if (!forking) e.currentTarget.style.color = "var(--accent)"; }}
-                  onMouseLeave={(e) => { if (!forking) e.currentTarget.style.color = "var(--text-dim)"; }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="6" y1="3" x2="6" y2="15" />
-                    <circle cx="18" cy="6" r="3" />
-                    <circle cx="6" cy="18" r="3" />
-                    <path d="M18 9a9 9 0 0 1-9 9" />
-                  </svg>
-                   <span className="message-action-label">{forking ? t("i18n.creating") : t("i18n.newSession")}</span>
-                </button>
-              )}
-            </div>
+      <div className="message-user-footer" ref={actionsRef}>
+        <button
+          type="button"
+          ref={moreRef}
+          className="message-more"
+          aria-label={t("sidebar.moreActions")}
+          aria-expanded={!!menuSide}
+          onClick={(event) => {
+            if (menuSide) return setMenuSide(null);
+            // The transcript ends above the composer, not at the viewport edge.
+            const trigger = event.currentTarget;
+            const bounds = trigger.closest(".overflow-y-auto")?.getBoundingClientRect();
+            const rect = trigger.getBoundingClientRect();
+            const above = rect.top - (bounds?.top ?? 0);
+            const below = (bounds?.bottom ?? window.innerHeight) - rect.bottom;
+            actionsRef.current?.style.setProperty("--menu-space", Math.max(above, below) + "px");
+            setMenuSide(above > below ? "above" : "below");
+          }}
+        >
+          <span aria-hidden="true">•••</span>
+        </button>
+        <div className="message-user-actions" data-side={menuSide} data-pinned={!!forking || canCancelEdit}>
+          <MessageCopyButton text={copyTarget} />
+          {canEdit && !canCancelEdit && (
+            <button
+              onClick={() => { setMenuSide(null); onEditContent!(editTarget, entryId!); }}
+              title={t("i18n.editFromHereTitle")}
+              style={MESSAGE_ACTION_STYLE}
+              onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-dim)"; }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="15 10 20 15 15 20" />
+                <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+              </svg>
+              <span className="message-action-label">{t("i18n.editFromHere")}</span>
+            </button>
           )}
-          {time && <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{time}</span>}
+          {canCancelEdit && (
+            <button
+              type="button"
+              onClick={() => { setMenuSide(null); onCancelEdit!(); }}
+              title={t("i18n.cancel")}
+              aria-label={t("i18n.cancel")}
+              style={{ ...MESSAGE_ACTION_STYLE, color: "var(--accent)", fontWeight: 500 }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+              <span className="message-action-label">{t("i18n.cancel")}</span>
+            </button>
+          )}
+          {canFork && (
+            <button
+              onClick={() => { setMenuSide(null); onFork!(forkEntryId!, editTarget); }}
+              disabled={forking}
+              title={forking ? t("i18n.creatingSession") : t("i18n.newSessionTitle")}
+              style={{
+                ...MESSAGE_ACTION_STYLE,
+                color: forking ? "var(--accent)" : "var(--text-dim)",
+                cursor: forking ? "not-allowed" : "pointer",
+              }}
+              onMouseEnter={(e) => { if (!forking) e.currentTarget.style.color = "var(--accent)"; }}
+              onMouseLeave={(e) => { if (!forking) e.currentTarget.style.color = "var(--text-dim)"; }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="6" y1="3" x2="6" y2="15" />
+                <circle cx="18" cy="6" r="3" />
+                <circle cx="6" cy="18" r="3" />
+                <path d="M18 9a9 9 0 0 1-9 9" />
+              </svg>
+              <span className="message-action-label">{forking ? t("i18n.creating") : t("i18n.newSession")}</span>
+            </button>
+          )}
         </div>
-      )}
+        {time && <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{time}</span>}
+      </div>
     </div>
   );
 }
@@ -824,7 +824,6 @@ function AssistantMessageView({
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const aborted = isAssistantAborted(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
-  const [hovered, setHovered] = useState(false);
   const streamStartRef = useRef<StreamRateStart | null>(null);
   const rateKey = streamRateKey(message);
   const streamRateKeyRef = useRef(rateKey);
@@ -956,8 +955,7 @@ function AssistantMessageView({
       data-message-role="assistant"
       data-entry-id={entryId}
       style={{ marginBottom: 16 }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="message-action-host"
     >
       {/* Model label: one row per turn, on its last part. A part is not the turn, so the
           label a part used to repeat for every block run of the same entry belongs here. */}
@@ -999,7 +997,7 @@ function AssistantMessageView({
           </div>
         )}
         {textContent && showsTurnFooter && !isStreaming && (
-          <MessageCopyButton text={stripAnsi(textContent)} visible={hovered} />
+          <MessageCopyButton text={stripAnsi(textContent)} />
         )}
         {time && !isStreaming && (
           <span style={{ fontSize: 10, color: "var(--text-dim)", marginLeft: "auto", whiteSpace: "nowrap" }}>{time}</span>
@@ -2284,7 +2282,6 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const text = getMessageText(message.content);
   const images = getMessageImages(message.content);
   const hasDetails = message.details !== undefined;
@@ -2339,8 +2336,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
   return (
     <div
       style={{ marginBottom: 16 }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="message-action-host"
     >
       <div
         style={{
@@ -2453,7 +2449,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
 
       {/* The row under an assistant reply: Copy on hover, the time at the end. */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
-        {copyTarget && <MessageCopyButton text={copyTarget} visible={hovered} />}
+        {copyTarget && <MessageCopyButton text={copyTarget} />}
         {hasDetails && contentExpanded && (
           <button
             type="button"
