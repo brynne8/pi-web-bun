@@ -36,6 +36,40 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
   return { id, root, worktree, empty, note };
 }
 
+const projectGroup = (page, key) => page.locator(`[data-row-key=${JSON.stringify(`group:${key}`)}]`);
+
+export async function showNavigationSessions(page) {
+  const show = page.getByRole("button", { name: "Show sidebar", exact: true });
+  if (await show.isVisible()) await show.click();
+  await showSidebarSessions(page);
+}
+
+async function clickProjectNew(page, key) {
+  const group = projectGroup(page, key);
+  await group.hover();
+  await group.getByRole("button", { name: /^New session in / }).click();
+}
+
+async function expectNewComposer(tab, cwd) {
+  await tab.locator(".new-session-hero").waitFor({ state: "visible" });
+  await tab.waitForFunction((expected) => {
+    const open = JSON.parse(sessionStorage.getItem("pi-web:tab-open-session") || "null");
+    return open?.kind === "new" && open.cwd === expected && new URLSearchParams(location.search).get("cwd") === expected;
+  }, cwd);
+  const url = new URL(tab.url());
+  assert.deepEqual([...url.searchParams.entries()], [["cwd", cwd]]);
+  assert.equal(url.hash, "");
+  assert.equal(await tab.locator("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']").count(), 0, "no remembered session selected");
+  assert.equal(await tab.locator("textarea.chat-input-textarea").inputValue(), "");
+}
+
+export async function checkCoreProjectNavigation(page, fixture) {
+  await page.locator(".sidebar-list-mode-select").selectOption("projects");
+  // From another project, + targets the main checkout, not the seeded worktree.
+  await clickProjectNew(page, fixture.root);
+  await expectNewComposer(page, fixture.root);
+}
+
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {
   const initialSessions = (await api("/api/sessions")).sessions;
   const initialIds = initialSessions.map((session) => session.id).sort();
@@ -76,13 +110,9 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
       const page = await context.newPage();
       page.setDefaultTimeout(30_000);
       const input = page.locator("textarea.chat-input-textarea");
-      const group = (key) => page.locator(`[data-row-key=${JSON.stringify(`group:${key}`)}]`);
+      const group = (key) => projectGroup(page, key);
       const selected = (target) => target.locator("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']");
-      const showSessions = async () => {
-        const show = page.getByRole("button", { name: "Show sidebar", exact: true });
-        if (await show.isVisible()) await show.click();
-        await showSidebarSessions(page);
-      };
+      const showSessions = () => showNavigationSessions(page);
       const openMenu = async (key) => {
         await showSessions();
         const row = group(key);
@@ -107,16 +137,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         return tab;
       };
       const expectComposer = async (tab, cwd) => {
-        await tab.locator(".new-session-hero").waitFor({ state: "visible" });
-        await tab.waitForFunction((expected) => {
-          const open = JSON.parse(sessionStorage.getItem("pi-web:tab-open-session") || "null");
-          return open?.kind === "new" && open.cwd === expected;
-        }, cwd);
-        const url = new URL(tab.url());
-        assert.deepEqual([...url.searchParams.entries()], [["cwd", cwd]]);
-        assert.equal(url.hash, "");
-        assert.equal(await selected(tab).count(), 0, "no remembered session selected");
-        assert.equal(await tab.locator("textarea.chat-input-textarea").inputValue(), "");
+        await expectNewComposer(tab, cwd);
         assert.equal(await tab.evaluate(() => window.opener), null);
       };
       try {
@@ -184,8 +205,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         }
         // + still means New here, not another tab, and chooses the same worktree.
         await showSessions();
-        await group(current.projectKey).hover();
-        await group(current.projectKey).getByRole("button", { name: /^New session in / }).click();
+        await clickProjectNew(page, current.projectKey);
         await page.locator(".new-session-hero").waitFor({ state: "visible" });
         await page.waitForURL((url) => url.searchParams.get("cwd") === current.cwd);
         assert.equal(context.pages().length, 1);

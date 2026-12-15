@@ -5,8 +5,39 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { newTestContext, noteBrowserError } from "./browser.mjs";
+import { checkCoreProjectNavigation, showNavigationSessions } from "./project-navigation.mjs";
 
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
+
+const panel = (target) => target.locator("#session-sidebar-panel-sessions");
+const row = (target, id, where = "recent") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
+const control = (target, id, where = "recent") => row(target, id, where).locator("button.session-tree-main");
+
+async function expectSelected(target, id) {
+  await panel(target).locator(`[data-row-key$=":${id}"] button.session-tree-main[aria-current="true"]`).waitFor();
+  assert.equal(await panel(target).locator('.session-tree-main[aria-current="true"]').count(), 1, "one selected row");
+}
+
+export async function checkCoreNavigation(page, { base, a, b, fixture }) {
+  await page.goto(`${base}/?session=${encodeURIComponent(a)}`, { waitUntil: "domcontentloaded" });
+  await page.locator("textarea.chat-input-textarea").waitFor();
+  await showNavigationSessions(page);
+  await page.locator(".sidebar-list-mode-select").selectOption("recent");
+  const expectOpen = async (id) => {
+    await page.waitForFunction((expected) => {
+      const open = JSON.parse(sessionStorage.getItem("pi-web:tab-open-session") || "null");
+      return open?.sessionId === expected && new URLSearchParams(location.search).get("session") === expected;
+    }, id);
+    await expectSelected(page, id);
+  };
+  await expectOpen(a);
+  // The fixed-date fixtures can be in a collapsed Earlier section.
+  const earlier = panel(page).locator('[data-row-key="recent:earlier"] button[aria-expanded="false"]');
+  if (await earlier.isVisible()) await earlier.click();
+  await panel(page).locator(`button.session-tree-main[data-session-id="${b}"]`).click();
+  await expectOpen(b);
+  await checkCoreProjectNavigation(page, fixture);
+}
 
 export async function checkSessionNavigation({ browser, base, artifacts, a, b, api, deleteSession }) {
   const context = await newTestContext(browser, { viewport: { width: 1280, height: 800 }, locale: "en-US" });
@@ -45,9 +76,6 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   const sessionIds = async () => (await api("/api/sessions")).sessions.map((session) => session.id).sort();
   const initialIds = await sessionIds();
 
-  const panel = (target) => target.locator("#session-sidebar-panel-sessions");
-  const row = (target, id, where = "recent") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
-  const control = (target, id, where = "recent") => row(target, id, where).locator("button.session-tree-main");
   // The archive footer is virtualized too. More fixture sessions can put it
   // outside the mounted window even after the archive request completes.
   const archiveFooter = async target => {
@@ -66,10 +94,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   // view is closed in a new tab), so only its URL and message are checked.
   const expectShows = async (target, id, { archived = false } = {}) => {
     await target.waitForFunction((expected) => new URLSearchParams(location.search).get("session") === expected, id);
-    if (!archived) {
-      await panel(target).locator(`[data-row-key$=":${id}"] button.session-tree-main[aria-current="true"]`).waitFor();
-      assert.equal(await panel(target).locator('.session-tree-main[aria-current="true"]').count(), 1, "one selected row");
-    }
+    if (!archived) await expectSelected(target, id);
     await content[id](target).waitFor({ state: "visible" });
   };
   const newTab = async (open) => {
