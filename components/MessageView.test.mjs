@@ -1462,7 +1462,7 @@ test("a shell card's header is its command, not the tool name", (t) => {
 
   // Expanded, the command is coloured in place — the tokens themselves, not a
   // code block.
-  assert.match(html, /<span style="color:var\(--syntax-command\);font-weight:600">git<\/span>/);
+  assert.match(html, /<span class="shell-executable" style="color:var\(--syntax-command\);font-weight:600">git<\/span>/);
   assert.match(html, /<span style="color:var\(--syntax-string\)">&quot;fix: <\/span><span style="color:var\(--syntax-variable\)">\$HOME<\/span><span style="color:var\(--syntax-string\)">&quot;<\/span>/);
   assert.match(html, /<span style="color:var\(--syntax-flag\)">--amend<\/span>/);
   // Expanded: the command itself, not the input JSON, and its timeout kept.
@@ -1490,6 +1490,9 @@ test("a multiline shell command unfolds once above its independently copyable ou
   const open = render("first\nsecond");
   assert.match(open, /class="shell-command"[^>]*white-space:pre-wrap/);
   assert.equal(textOf(open).split(command).length, 2);
+  for (const html of [collapsed, open]) {
+    assert.deepEqual([...html.matchAll(/<span class="shell-executable"[^>]*>([^<]+)<\/span>/g)].map(m => m[1]), ["echo", "echo"]);
+  }
   assert.deepEqual([...open.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].map(m => textOf(m[1])), ["first\nsecond"]);
   assert.deepEqual([...open.matchAll(/aria-label="(Copy [^"]+)"/g)].map(m => m[1]), ["Copy Command", "Copy Output"]);
   assert.match(open, /data-tool-state="done"[^>]*border:1px solid var\(--border\)/);

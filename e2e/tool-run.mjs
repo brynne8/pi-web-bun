@@ -35,14 +35,19 @@ export async function checkToolRunIndentation(page) {
         const s = getComputedStyle(el, "::before");
         return [s.content, s.width, s.height, s.backgroundColor, s.marginRight];
       };
-      const executable = getComputedStyle(command.firstElementChild);
+      const [first, second] = command.querySelectorAll(".shell-executable");
+      const executable = getComputedStyle(first);
       return {
         marker: marker(command), reference: marker(label), color: executable.color,
+        first: marker(first), second: marker(second), secondColor: getComputedStyle(second).color,
         text: getComputedStyle(label).color, weight: executable.fontWeight,
       };
     });
     assert.equal(style.marker[0], '""', "the command starts with the tool status square");
     assert.deepEqual(style.marker, style.reference);
+    assert.equal(style.first[0], "none", "the first command already has the card marker");
+    assert.deepEqual(style.second, style.reference, "the next pipeline command gets its own square");
+    assert.equal(style.secondColor, style.text);
     assert.equal(style.color, style.text, "the executable uses the same foreground as tool names");
     assert.ok(Number(style.weight) >= 600, "the executable stays bold");
   };

@@ -950,7 +950,8 @@ html.dark .markdown-body strong {
   font-weight: 500;
 }
 .chat-content [data-tool-state] .tool-call-name::before,
-.chat-content [data-tool-state] .shell-command::before {
+.chat-content [data-tool-state] .shell-command::before,
+.chat-content .shell-command > .shell-executable ~ .shell-executable::before {
   content: "";
   display: inline-block;
   width: 5px;

@@ -25,7 +25,7 @@ export const BashCommand = memo(function BashCommand({ command }: { command: str
       {tokens.map((token, index) =>
         token.kind === "plain"
           ? token.text
-          : <span key={index} style={TOKEN_STYLE[token.kind]}>{token.text}</span>,
+          : <span key={index} className={token.kind === "command" ? "shell-executable" : undefined} style={TOKEN_STYLE[token.kind]}>{token.text}</span>,
       )}
     </>
   );

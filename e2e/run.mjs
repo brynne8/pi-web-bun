@@ -283,7 +283,7 @@ try {
   ];
   for (let i = 0; i < 48; i++) {
     compactedEntries.push(message(`call${i}`, compactedEntries.at(-1).id, "assistant", [
-      { type: "toolCall", id: `t${i}`, name: "bash", arguments: { command: `echo step${i}` } },
+      { type: "toolCall", id: `t${i}`, name: "bash", arguments: { command: i === 0 ? "echo step0 | cat" : `echo step${i}` } },
     ]));
     const result = message(`result${i}`, `call${i}`, "toolResult", [{ type: "text", text: `step${i}` }]);
     Object.assign(result.message, { toolCallId: `t${i}`, toolName: "bash", isError: false });
