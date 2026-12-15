@@ -1,12 +1,16 @@
 /* the Tools panel (components/ToolDefinitionsPanel.tsx) */
 .tool-definitions-panel {
-  display: grid;
-  grid-template-columns: clamp(112px, 26%, 220px) minmax(0, 1fr);
-  height: min(600px, 75dvh);
-  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  container: tool-panel / inline-size;
+  min-height: 0;
   overflow: hidden;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+}
+.tool-definitions-layout {
+  display: grid;
+  grid-template-columns: clamp(150px, 21%, 230px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
 .tool-definitions-sidebar,
 .tool-definition-detail {
@@ -22,8 +26,13 @@
 .tool-definitions-list,
 .tool-definition-scroll {
   min-height: 0;
-  flex: 1;
+  flex: 1 1 auto;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.tool-definitions-list {
+  padding: 7px;
 }
 .tool-definitions-item {
   display: flex;
@@ -32,7 +41,7 @@
   align-items: center;
   padding: 8px 12px;
   border: none;
-  border-bottom: 1px solid var(--border);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -50,12 +59,18 @@
 .tool-definitions-item code {
   max-width: 100%;
   color: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .tool-definition-scroll {
-  padding: 14px 16px 20px;
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.tool-definition-title {
+  display: block;
+  margin-bottom: 12px;
+  font: 600 14px var(--font-mono);
+  color: var(--text);
 }
 .tool-definition-section + .tool-definition-section {
   margin-top: 18px;
@@ -76,8 +91,9 @@
 }
 .tool-definition-description {
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 13px;
+  max-width: 85ch;
+  line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -139,19 +155,36 @@
   font-size: 11px;
   line-height: 1.5;
 }
+.system-prompt-empty,
 .tool-definitions-empty {
   padding: 14px 12px;
   color: var(--text-muted);
   font-size: 12px;
-  font-style: italic;
+  overflow: auto;
   overflow-wrap: anywhere;
 }
-@media (max-width: 640px) {
-  .tool-definitions-panel {
-    grid-template-columns: 112px minmax(0, 1fr);
+@container tool-panel (max-width: 559px) {
+  .tool-definitions-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content minmax(0, 1fr);
+  }
+  .tool-definitions-sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .tool-definitions-list {
+    display: flex;
+    gap: 2px;
+    overflow-y: hidden;
   }
   .tool-definitions-item {
+    width: auto;
+    flex: none;
+    white-space: nowrap;
     padding: 8px 10px;
+  }
+  .tool-definitions-item.selected {
+    box-shadow: inset 0 -2px var(--accent);
   }
   .tool-definition-scroll {
     padding: 12px;
@@ -162,32 +195,116 @@
   }
 }
 
-/* the System panel (components/SystemPromptPanel.tsx) */
 .system-prompt-panel {
   display: flex;
-  height: min(600px, 75dvh);
-  min-height: 220px;
-  flex-direction: column;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-}
-.system-prompt-scroll {
+  container: prompt-panel / inline-size;
   min-height: 0;
-  flex: 1;
+  flex-direction: column;
+}
+.system-prompt-scroll,
+.branch-navigator-content {
+  min-height: 0;
   overflow: auto;
-  padding: 12px 16px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .system-prompt-text {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
+  max-width: 92ch;
+  padding: 16px 20px 22px;
+  color: var(--text);
+  font: 13px/1.78 var(--font-mono);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.system-prompt-empty {
-  padding: 10px 0;
-  color: var(--text-muted);
+.system-prompt-empty textarea {
+  display: block;
+  width: 100%;
+  color: var(--text);
+  background: var(--bg);
+  resize: none;
+}
+.system-prompt-text mark {
+  color: #312000;
+  background: #f9d9a2;
+}
+.system-prompt-text mark[aria-current] {
+  outline: 2px solid var(--accent);
+}
+.prompt-actions,
+.prompt-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.prompt-search {
+  padding: 8px 12px;
+  gap: 7px;
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
-  font-style: italic;
+  font-variant-numeric: tabular-nums;
+}
+.prompt-search input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+.prompt-actions button,
+.prompt-search button,
+.system-prompt-empty button,
+.tool-definitions-empty button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.prompt-search button:disabled { opacity: .5; cursor: default; }
+.prompt-actions button:hover,
+.prompt-search button:enabled:hover,
+.branch-navigator-row:enabled:hover { background: var(--bg-hover); }
+.prompt-copy-status {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+@container prompt-panel (max-width: 559px) {
+  .system-prompt-text { padding: 14px; }
+  .prompt-search input { font-size: 16px; }
+  .prompt-search { gap: 3px; padding-inline: 6px; }
+}
+.branch-navigator-content {
+  padding: 6px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.branch-navigator-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+.branch-navigator-row[aria-current] {
+  color: var(--accent);
+  background: var(--bg-selected);
+}
+.branch-navigator-row small {
+  margin-left: 8px;
+  flex: none;
 }

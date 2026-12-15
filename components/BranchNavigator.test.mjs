@@ -211,6 +211,22 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
   assert.equal((locked.match(/cursor:default/g) ?? []).length, 2);
 });
 
+test("the embedded tree marks just the current compressed row, including while locked", () => {
+  const leaf = { ...node(msg("a2", "assistant", "current answer")), compressedEntryIds: ["u2"] };
+  const tree = [node(msg("u1", "user", "parent"), [leaf, node(msg("u3", "user", "other"))]),
+    node(msg("u4", "user", "another root"))];
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(BranchNavigator, {
+      tree, activeLeafId: "u2", embedded: true, hasSession: true, locked: true, onLeafChange() {},
+    }),
+  ));
+  assert.equal(html.match(/aria-current="true"/g).length, 1);
+  assert.equal(html.match(/<button /g).length, 4);
+  assert.equal(html.match(/disabled=""/g).length, 4);
+  assert.match(html, /aria-current="true"[^>]*title="current answer"/);
+  assert.ok(html.includes("<small>Current</small>"));
+});
+
 test("a branch label cut at 40 characters never cuts an emoji in half", () => {
   // 39 letters, then an emoji whose two UTF-16 halves straddle the 40th place.
   const long = `${"x".repeat(39)}\u{1F680} and more`;

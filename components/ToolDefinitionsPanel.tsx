@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { usePanelScroll, type ReadingProps } from "./panel-reading";
 import type { ToolEntry } from "@/lib/tool-presets";
 import type { Translate } from "@/lib/i18n/types";
 
-interface Props {
+interface Props extends ReadingProps {
   loading: boolean;
   tools: ToolEntry[] | null;
   translate: Translate;
@@ -90,60 +91,88 @@ export function getToolParameterFields(parameters?: Record<string, unknown>): Pa
   });
 }
 
-function EmptyState({ children }: { children: string }) {
-  return <div className="tool-definitions-empty">{children}</div>;
-}
-
-export function ToolDefinitionsPanel({ loading, tools, translate }: Props) {
+export function ToolDefinitionsPanel({ loading, tools, translate, error, onRetry, readingRef }: Props) {
   // What the model is sent: under codemode's "only" mode the active built-in tools are reached
   // from scripts, and codemode's description lists them.
   const declaredTools = useMemo(
     () => tools?.filter((tool) => tool.active && !tool.declarationHidden) ?? null,
     [tools],
   );
-  const [selectedToolName, setSelectedToolName] = useState<string | null>(null);
+  if (!declaredTools?.length || error) {
+    return (
+      <div role="status" className="tool-definitions-empty">
+        {error ? translate("system.readError") : declaredTools ? translate("tools.noTools")
+          : loading ? translate("tools.loading") : translate("tools.load")}
+        {error && onRetry && <button type="button" onClick={onRetry}>{translate("system.retry")}</button>}
+      </div>
+    );
+  }
+  return <ToolReader tools={declaredTools} translate={translate} readingRef={readingRef} />;
+}
 
-  useEffect(() => {
-    setSelectedToolName((current) => (
-      declaredTools?.some((tool) => tool.name === current)
-        ? current
-        : declaredTools?.[0]?.name ?? null
-    ));
-  }, [declaredTools]);
+function ToolReader({ tools, translate, readingRef }: Pick<Props, "translate" | "readingRef"> & { tools: ToolEntry[] }) {
+  const [selectedName, setSelectedName] = useState(() => readingRef?.current.toolName);
+  const selectedTool = tools.find((tool) => tool.name === selectedName) ?? tools[0];
+  const fields = getToolParameterFields(selectedTool.parameters);
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const scroll = usePanelScroll(readingRef, "toolTop");
 
-  const selectedTool = declaredTools?.find((tool) => tool.name === selectedToolName)
-    ?? declaredTools?.[0]
-    ?? null;
-  const fields = selectedTool ? getToolParameterFields(selectedTool.parameters) : [];
+  useLayoutEffect(() => {
+    const state = readingRef?.current;
+    if (state && state.toolName !== selectedTool.name) {
+      state.toolName = selectedTool.name;
+      state.toolTop = 0;
+      if (scroll.current) scroll.current.scrollTop = 0;
+    }
+  }, [selectedTool.name, readingRef, scroll]);
+
+  // Reveal the selection after opening and when the list changes axis at 560px.
+  useLayoutEffect(() => {
+    const button = selectedButton.current;
+    const list = button?.parentElement;
+    if (!button || !list) return;
+    const reveal = () => {
+      const item = button.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      if (item.left < box.left || item.right > box.right) list.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
+      if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - (box.height - item.height) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [selectedTool.name, tools]);
 
   return (
     <div className="tool-definitions-panel">
-      <nav className="tool-definitions-sidebar" aria-label={translate("tools.title")}>
-        <div className="tool-definitions-list">
-          {declaredTools && declaredTools.length > 0 ? declaredTools.map((tool) => {
-            const selected = tool.name === selectedTool?.name;
-            return (
-              <button
-                key={tool.name}
-                type="button"
-                className={`tool-definitions-item${selected ? " selected" : ""}`}
-                aria-pressed={selected}
-                onClick={() => setSelectedToolName(tool.name)}
-              >
-                <code>{tool.name}</code>
-              </button>
-            );
-          }) : declaredTools ? (
-            <EmptyState>{translate("tools.noTools")}</EmptyState>
-          ) : (
-            <EmptyState>{loading ? translate("tools.loading") : translate("tools.load")}</EmptyState>
-          )}
-        </div>
-      </nav>
+      <div className="tool-definitions-layout">
+        <nav className="tool-definitions-sidebar" aria-label={translate("tools.title")}>
+          <div className="tool-definitions-list">
+            {tools.map((tool) => {
+              const selected = tool.name === selectedTool.name;
+              return (
+                <button
+                  key={tool.name}
+                  type="button"
+                  ref={selected ? selectedButton : null}
+                  className={`tool-definitions-item${selected ? " selected" : ""}`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    if (selected) return;
+                    setSelectedName(tool.name);
+                    if (scroll.current) scroll.current.scrollTop = 0;
+                  }}
+                >
+                  <code>{tool.name}</code>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
-      <section className="tool-definition-detail" aria-label={translate("tools.details")}>
-        {selectedTool ? (
-          <div className="tool-definition-scroll">
+        <section className="tool-definition-detail" aria-label={translate("tools.details")}>
+          <div className="tool-definition-scroll" ref={scroll} tabIndex={0}>
+            <strong className="tool-definition-title">{selectedTool.name}</strong>
             {selectedTool.description && (
               <section className="tool-definition-section">
                 <div className="tool-definition-section-label">{translate("tools.description")}</div>
@@ -199,17 +228,8 @@ export function ToolDefinitionsPanel({ loading, tools, translate }: Props) {
               </section>
             )}
           </div>
-        ) : (
-          <EmptyState>
-            {declaredTools
-              ? translate("tools.noTools")
-              : loading
-                ? translate("tools.loading")
-                : translate("tools.load")}
-          </EmptyState>
-        )}
-      </section>
-
+        </section>
+      </div>
     </div>
   );
 }
