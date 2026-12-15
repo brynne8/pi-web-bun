@@ -645,7 +645,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const [showIgnoredFiles, setShowIgnoredFiles] = useState(false);
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
   const [fileManager, setFileManager] = useState<FileManagerAvailability | null>(null);
-  const [residentIds, setResidentIds] = useState<Set<string>>(() => new Set());
+  const [workIds, setWorkIds] = useState<Set<string>>(() => new Set());
   const [visits, setVisits] = useState(() => loadSidebarVisits());
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
@@ -936,7 +936,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         sessions: SessionInfo[];
         sessionListVersion: number;
         runningSessionIds?: string[];
-        residentSessionIds?: string[];
+        workSessionIds?: string[];
         awaitingInputSessionIds?: string[];
         completionNotificationSuppressedSessionIds?: string[];
       };
@@ -957,7 +957,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         );
         runningObservedAtRef.current = { latest: Date.now(), before: runningObservedAtRef.current.latest };
         setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
-        setResidentIds((previous) => sameIdsOr(previous, data.residentSessionIds ?? []));
+        setWorkIds((previous) => sameIdsOr(previous, data.workSessionIds ?? []));
         setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
       }
       // Drop markers for deleted sessions and for hidden family members
@@ -1189,7 +1189,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         const data = await res.json() as {
           sessionListVersion: number;
           runningSessionIds?: string[];
-          residentSessionIds?: string[];
+          workSessionIds?: string[];
           awaitingInputSessionIds?: string[];
           completionNotificationSuppressedSessionIds?: string[];
           subagentsActiveSessionIds?: string[];
@@ -1214,7 +1214,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
           if (applied || stopped || controller !== current) return;
           applied = true;
           setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
-          setResidentIds((previous) => sameIdsOr(previous, data.residentSessionIds ?? []));
+          setWorkIds((previous) => sameIdsOr(previous, data.workSessionIds ?? []));
           setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
           setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
         };
@@ -1862,10 +1862,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const today = useLocalDayStart();
   const [workOrder, setWorkOrder] = useState<ReadonlyMap<string, number>>(() => new Map());
   const recentList = useMemo<RecentListInput>(
-    () => ({ today, collapsed: new Set(recentCollapsed), residentIds,
+    () => ({ today, collapsed: new Set(recentCollapsed), workIds,
       workOrder,
     }),
-    [today, recentCollapsed, residentIds, workOrder],
+    [today, recentCollapsed, workIds, workOrder],
   );
   const model = useMemo(() => buildSessionTree({
     projectDock: stacked,
@@ -2407,7 +2407,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     const focus = openRevealFocusRef.current;
     openRevealFocusRef.current = null;
     const location = locateSessionRow({
-      selectedSessionId,
       sessions: allSessions,
       uiState,
       runningIds: runningSessionIds,

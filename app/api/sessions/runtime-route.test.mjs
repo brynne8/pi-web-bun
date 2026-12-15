@@ -12,6 +12,7 @@ const jiti = createJiti(import.meta.url, {
   moduleCache: false,
 });
 const { DELETE: deleteSession, GET: getSessionDetail, PATCH: renameSession } = await jiti.import("./[id]/route.ts");
+const { AgentSessionWrapper } = await jiti.import("../../../lib/rpc-manager.ts");
 const { GET: getSessionList } = await jiti.import("./route.ts");
 const { GET: getRunningSessions } = await jiti.import("../agent/running/route.ts");
 const { GET: getSessionState } = await jiti.import("./[id]/state/route.ts");
@@ -66,6 +67,7 @@ test("list versions expose idle session creation, rename and deletion to other w
   assert.deepEqual(poll.runningSessionIds, []);
   assert.deepEqual(poll.residentSessionIds, created.residentSessionIds);
   assert.deepEqual(created.residentSessionIds, []);
+  assert.deepEqual(created.workSessionIds, []);
   assert.deepEqual(poll.awaitingInputSessionIds, [], "the sidebar's awaiting-input badge reads the same poll");
   assert.ok(poll.sessionListVersion > created.sessionListVersion);
   const updated = await list();
@@ -78,6 +80,63 @@ test("list versions expose idle session creation, rename and deletion to other w
   assert.ok(deleted.sessionListVersion > updated.sessionListVersion);
   assert.deepEqual(deleted.sessions, []);
   assert.equal((await (await getRunningSessions()).json()).sessionListVersion, deleted.sessionListVersion);
+});
+
+test("work survives a fast prompt, reload and other readers but not wrapper replacement", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-web-current-work-"));
+  const previousDir = process.env.PI_CODING_AGENT_DIR;
+  const registry = globalThis.__piSessions;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  globalThis.__piSessions = new Map();
+  invalidateSessionListCache();
+  const wrappers = [];
+  t.after(async () => {
+    for (const wrapper of wrappers) wrapper.destroy();
+    globalThis.__piSessions = registry;
+    if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousDir;
+    invalidateSessionListCache();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const open = (sessionId) => {
+    const wrapper = new AgentSessionWrapper({
+      sessionId, sessionManager: SessionManager.inMemory(dir),
+      isStreaming: false, isCompacting: false, isBashRunning: false,
+      prompt: async (message, options) => {
+        if (message === "refused") throw new Error("No model");
+        options.preflightResult(message === "/local" ? "handled" : "started");
+      },
+      dispose() {},
+    });
+    wrappers.push(wrapper);
+    globalThis.__piSessions.set(sessionId, wrapper);
+    return wrapper;
+  };
+  const poll = async () => (await getRunningSessions()).json();
+  const list = async () => (await getSessionList(new Request("http://localhost/api/sessions"))).json();
+  const reader = open("read");
+  const sender = open("send");
+  await assert.rejects(reader.send({ type: "prompt", message: "refused" }), /No model/);
+  await reader.send({ type: "prompt", message: "/local" });
+  assert.deepEqual((await poll()).residentSessionIds, ["read", "send"]);
+  assert.deepEqual((await list()).workSessionIds, []);
+  await sender.send({ type: "prompt", message: "hello" });
+  assert.deepEqual((await poll()).runningSessionIds, []);
+  assert.deepEqual((await poll()).workSessionIds, ["send"]);
+  await reader.send({ type: "prompt", message: "next" });
+  await sender.send({ type: "prompt", message: "again" });
+  assert.deepEqual((await list()).workSessionIds, ["send", "read"]);
+  assert.deepEqual((await poll()).workSessionIds, ["send", "read"]);
+  globalThis.__piSessions.delete("send");
+  assert.deepEqual((await poll()).workSessionIds, ["read"]);
+  const replacement = open("send");
+  assert.deepEqual((await list()).workSessionIds, ["read"]);
+  let emit;
+  replacement.inner.subscribe = (listener) => { emit = listener; return () => {}; };
+  replacement.start();
+  emit({ type: "agent_start" });
+  emit({ type: "agent_end" });
+  assert.deepEqual((await poll()).workSessionIds, ["read", "send"], "a run can start without an RPC prompt");
 });
 
 test("the running poll carries the sidebar state revision and deleting a session forgets its pins", async (t) => {

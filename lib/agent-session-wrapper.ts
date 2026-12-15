@@ -417,6 +417,7 @@ export class AgentSessionWrapper {
   private extensionFramesResetting = false;
   private readonly extensionBranchChangeCallbacks = new Set<() => void>();
   private pendingPromptCount = 0;
+  private firstWorkAt?: number;
   /** Prompts that reached send() and wait on the extensions or their admission, not counted yet. */
   private arrivingPromptCount = 0;
   // Prompts waiting for the running compaction to finish (ParkedPrompt above).
@@ -635,6 +636,14 @@ export class AgentSessionWrapper {
     return this.inner.isBashRunning || this.userBashPending;
   }
 
+  get workStartedAt(): number | undefined {
+    return this.firstWorkAt;
+  }
+
+  private markWork(): void {
+    this.firstWorkAt ??= performance.now();
+  }
+
   isRunning(): boolean {
     return this._alive && (this.pendingPromptCount > 0 || this.inner.isStreaming || this.inner.isCompacting
       || this.manualCompactionWork.size > 0 || this.shellRunning);
@@ -775,6 +784,7 @@ export class AgentSessionWrapper {
       this.lastEventType = typeof event.type === "string" ? event.type : null;
       this.lastEventAt = Date.now();
       this.scheduleExtensionFrameRender();
+      if (event.type === "agent_start" || event.type === "compaction_start") this.markWork();
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
@@ -1460,9 +1470,9 @@ export class AgentSessionWrapper {
     }
     if (
       event.type === "extension_ui_request"
-      && this.blockingUiWaiters.size > 0
       && isBlockingExtensionUiRequest(event as unknown as ExtensionUiRequest)
     ) {
+      if (this.isRunning()) this.markWork();
       for (const release of this.blockingUiWaiters) release();
     }
     for (const listener of this.listeners) {
@@ -1870,6 +1880,7 @@ export class AgentSessionWrapper {
             ...(streamingBehavior ? { streamingBehavior } : {}),
             source: "rpc",
             preflightResult: (disposition) => {
+              if (disposition === "started" || disposition === "queued") this.markWork();
               if (disposition === "started") this.recordModelOnBranch();
               accept(disposition);
             },
@@ -2435,6 +2446,7 @@ export class AgentSessionWrapper {
         const excludeFromContext = command.excludeFromContext === true;
         // pi counts a command as running only once executeBash starts; the hook comes first.
         this.userBashPending = true;
+        this.markWork();
         const liveOutput = this.createBashOutputSnapshots(bashCommand);
         try {
           // pi's TUI and RPC mode ask `user_bash` handlers first: one may run the

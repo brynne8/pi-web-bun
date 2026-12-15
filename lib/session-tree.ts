@@ -126,7 +126,7 @@ export interface SessionTreeInput {
  */
 export interface RecentListInput {
   today: number;
-  residentIds?: ReadonlySet<string>;
+  workIds?: ReadonlySet<string>;
   workOrder?: ReadonlyMap<string, number>;
   /** Sections folded to their header. */
   collapsed: ReadonlySet<RecentSection>;
@@ -475,10 +475,10 @@ function localDaysBefore(dayStart: number, days: number): number {
 /** Unpinned live families belong to current work or exactly one local calendar section. */
 export function recentSectionOf(
   family: SessionFamily, runningIds: ReadonlySet<string>, today: number, awaitingIds?: ReadonlySet<string>,
-  residentIds?: ReadonlySet<string>, selectedId?: string | null,
+  workIds?: ReadonlySet<string>,
 ): RecentSection {
   if ((awaitingIds && anyMemberIn(family, awaitingIds)) || anyMemberIn(family, runningIds)
-    || (residentIds && anyMemberIn(family, residentIds)) || isMember(family, selectedId ?? null)) return "work";
+    || (workIds && anyMemberIn(family, workIds))) return "work";
   const time = timeOf(family.latestModified);
   if (time >= today) return "today";
   if (time >= localDaysBefore(today, 1)) return "yesterday";
@@ -657,7 +657,7 @@ function pushRecentRows(
 ): { shown: boolean; workOrder: ReadonlyMap<string, number> } {
   const bySection = new Map<RecentSection, SessionFamily[]>();
   for (const family of families) {
-    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.residentIds, input.selectedSessionId);
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.workIds);
     const list = bySection.get(section);
     if (list) list.push(family);
     else bySection.set(section, [family]);
@@ -667,7 +667,9 @@ function pushRecentRows(
   // Only membership changes allocate new slots. Newcomers follow existing families.
   let workOrder = previous;
   if (previous.size !== work.length || work.some(family => !previous.has(family.root.id))) {
-    const slot = (family: SessionFamily) => previous.get(family.root.id) ?? previous.size;
+    const arrivals = new Map(Array.from(recent.workIds ?? [], (id, i) => [id, i] as const));
+    const slot = (family: SessionFamily) => previous.get(family.root.id)
+      ?? previous.size + Math.min(...familyIds(family).map(id => arrivals.get(id) ?? arrivals.size));
     work.sort((a, b) => slot(a) - slot(b)
       || compareDesc(timeOf(a.root.created), timeOf(b.root.created)) || a.root.id.localeCompare(b.root.id));
     workOrder = new Map(work.map((family, index) => [family.root.id, index]));
@@ -1111,7 +1113,7 @@ export interface SessionRowLocation {
  * no row for it: not in the list (a fresh session not saved yet) or archived.
  */
 export function locateSessionRow(
-  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent"> & { selectedSessionId?: string | null },
+  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent">,
   sessionId: string,
 ): SessionRowLocation | null {
   const family = getSessionFamily(input.sessions, sessionId);
@@ -1122,7 +1124,7 @@ export function locateSessionRow(
   }
   const recent = input.listMode === "recent" ? input.recent : undefined;
   if (recent) {
-    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.residentIds, input.selectedSessionId);
+    const section = recentSectionOf(family, input.runningIds, recent.today, input.awaitingIds, recent.workIds);
     return { rowKey: `session:recent:${family.root.id}`, projectKey, unfoldPinned: false, unfoldGroup: false, unfoldRecent: recent.collapsed.has(section) ? section : null };
   }
   const unfoldGroup = Object.hasOwn(input.groupExpansion, projectKey) && input.groupExpansion[projectKey] === false;

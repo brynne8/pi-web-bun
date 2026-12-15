@@ -4,6 +4,7 @@ import {
   getAwaitingInputRpcSessionIds,
   getCompletionNotificationSuppressedRpcSessionIds,
   getResidentRpcSessionIds,
+  getWorkRpcSessionIds,
   getRunningRpcSessionIds,
 } from "@/lib/rpc-manager";
 import { getSessionUiStateRevision } from "@/lib/session-ui-state";
@@ -23,6 +24,7 @@ export async function GET() {
     {
       sessionListVersion: getSessionListVersion(),
       residentSessionIds: getResidentRpcSessionIds(),
+      workSessionIds: getWorkRpcSessionIds(),
       runningSessionIds: getRunningRpcSessionIds(),
       awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
       completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),

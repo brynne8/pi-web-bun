@@ -564,6 +564,16 @@ export function getResidentRpcSessionIds(): string[] {
   return [...new Set(Array.from(getRegistry(), ([key, session]) => session.sessionId || key))];
 }
 
+/** Ordered by first work in this residency, not by when a reader opened the wrapper. */
+export function getWorkRpcSessionIds(): string[] {
+  const work = new Map<string, number>();
+  for (const [key, session] of getRegistry()) {
+    const started = session.workStartedAt;
+    if (started !== undefined) work.set(session.sessionId || key, started);
+  }
+  return [...work].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+}
+
 export function getRunningRpcSessionIds(): string[] {
   const ids = new Set<string>();
   for (const [sessionId, session] of getRegistry()) {
