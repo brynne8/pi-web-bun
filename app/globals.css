@@ -2329,7 +2329,10 @@ pre, code {
   background: transparent; white-space: nowrap;
 }
 .file-viewer-toolbar .file-viewer-actions button { color: var(--text-muted); }
-.file-viewer-toolbar .file-viewer-controls button:is(:hover,[aria-expanded=true]) { background: var(--bg-hover); }
+.file-viewer-toolbar .file-viewer-controls button[aria-expanded=true] { background: var(--bg-hover); }
+@media (hover: hover) {
+  .file-viewer-toolbar .file-viewer-controls button:not(:disabled):hover { background: var(--bg-hover); }
+}
 .file-viewer-toolbar .file-viewer-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (pointer: coarse), (max-width: 640px) {
   .file-viewer-toolbar .file-viewer-controls button { min-width: 40px; height: 40px; }
@@ -2346,7 +2349,7 @@ pre, code {
 .file-picker-trigger bdi span, .file-picker-row small span { direction: ltr; unicode-bidi: isolate; }
 .file-picker-dirty { color: var(--accent); font-size: 9px; }
 .file-picker-list { overflow-y: auto; overscroll-behavior: contain; }
-.file-picker-row { display: flex; align-items: center; border-radius: 6px; }
+.file-picker-row { display: flex; align-items: center; border-radius: 6px; transition: background-color var(--motion-feedback) ease-out; }
 .file-picker-row.is-current { background: var(--row-current); }
 .file-picker-row button {
   display: flex; align-items: center; justify-content: center; gap: 6px;
@@ -2516,6 +2519,9 @@ pre, code {
   gap: 6px;
   margin-top: 3px;
 }
+.message-copy .message-action-label { display: grid; }
+.message-copy .message-action-label > span { grid-area: 1 / 1; }
+.message-copy .message-action-label [aria-hidden=true] { visibility: hidden; }
 .message-more { display: none; }
 .message-user-actions {
   display: flex;
@@ -2525,7 +2531,7 @@ pre, code {
 .message-action-host .message-copy {
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion-hover-out) ease-out;
+  transition: opacity var(--motion-feedback) ease-out;
 }
 .chat-user-turn:hover .message-user-actions,
 .message-user-actions:is(:focus-within, [data-pinned="true"]),
@@ -2551,7 +2557,9 @@ pre, code {
   }
   .message-more {
     order: 1;
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: none;
     border-radius: 8px;
     background: transparent;
@@ -3068,9 +3076,11 @@ pre, code {
   text-decoration: none;
 }
 
-.file-viewer-icon-button:hover {
-  background: var(--bg-hover) !important;
-  color: var(--text);
+@media (hover: hover) {
+  .file-viewer-icon-button:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
 }
 
 .file-viewer-icon-button:disabled,

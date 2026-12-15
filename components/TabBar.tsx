@@ -6,7 +6,7 @@ import { workspaceDisplayPath } from "@/lib/project-groups";
 import { createContext, useContext, useRef, useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { hasUnsavedFileDraft, isFileDraftDirty, useFileDraft } from "@/lib/file-drafts";
-import { CheckIcon, ChevronIcon, CloseIcon } from "./SidebarIcons";
+import { CheckIcon, ChevronIcon } from "./SidebarIcons";
 import { SidebarMenu } from "./SidebarMenu";
 import { getFileIcon } from "./FileIcons";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
@@ -175,7 +175,7 @@ export function FilePickerRows({ tabs, activeTabId, onSelectTab, onCloseTab, onR
           </span>
         </button>
         <button type="button" disabled={tab.closing} title={close} aria-label={close + " " + (tab.kind ? itemName : path)}
-          onClick={() => onCloseTab(tab.id)}><CloseIcon size={14} /></button>
+          onClick={() => onCloseTab(tab.id)}><ActionIcon name="close" /></button>
       </div>
     );
   });

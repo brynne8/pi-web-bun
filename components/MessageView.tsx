@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionIcon } from "./ActionIcon";
+import { MoreIcon } from "./SidebarIcons";
 import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
@@ -347,13 +348,16 @@ export function MessageCopyButton({ text }: { text: string }) {
       onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
     >
       {copied ? (
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <polyline points="20 6 9 17 4 12" />
         </svg>
       ) : (
         <ActionIcon name="copy" />
       )}
-      <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
+      <span className="message-action-label" aria-live="polite">
+        <span aria-hidden={copied}>{t("i18n.copy")}</span>
+        <span aria-hidden={!copied}>{t("i18n.copied")}</span>
+      </span>
     </button>
   );
 }
@@ -591,7 +595,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             setMenuSide(above > below ? "above" : "below");
           }}
         >
-          <span aria-hidden="true">•••</span>
+          <MoreIcon size={18} />
         </button>
         <div className="message-user-actions" data-side={menuSide} data-pinned={!!forking || canCancelEdit}>
           <MessageCopyButton text={copyTarget} />

@@ -938,9 +938,11 @@ html.dark .markdown-body strong {
   font-size: 10px;
   color: var(--nd-dim) !important;
 }
-.chat-content button[style*="padding: 3px 8px"]:hover {
-  background: var(--nd-hover);
-  color: var(--nd-text) !important;
+@media (hover: hover) {
+  .chat-content button[style*="padding: 3px 8px"]:not(:disabled):hover {
+    background-color: var(--bg-hover) !important;
+    color: var(--text) !important;
+  }
 }
 .chat-content button[style*="padding: 2px 8px"] {
   --nd-fill-a: color-mix(in srgb, var(--nd-raised) 78%, transparent);
@@ -1224,10 +1226,6 @@ html.dark .markdown-body strong {
 .file-viewer-icon-button {
   border-radius: 6px;
   color: var(--nd-muted);
-}
-.file-viewer-icon-button:hover {
-  background: var(--nd-hover);
-  color: var(--nd-text);
 }
 .file-panel-expand-button {
   border-radius: 6px;
@@ -1756,7 +1754,8 @@ html.dark :is(button, summary, [role="button"], [role="tab"], [role="menuitem"],
 }
 :is(.workspace-settings, .sidebar-tool-button, .sidebar-menu-item:not(.is-danger), .session-tree-action,
     .workspace-rail-head button, .chat-heading button, .chat-input-controls button, .file-viewer-icon-button,
-    .config-button-ghost, .debug-resident-summary, .activity-disclosure):not(:disabled, [aria-disabled="true"]):active {
+    .config-button-ghost, .debug-resident-summary, .activity-disclosure, .message-copy, .message-more,
+    .message-user-actions button, .file-viewer-controls button:not([style])):not(:disabled, [aria-disabled="true"]):active {
   background-color: var(--control-pressed) !important;
 }
 
