@@ -76,6 +76,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
           <div
             key={tab.id}
             role="tab"
+            title={workspaceDisplayPath(tab.filePath)}
             data-kind={tab.kind ?? "file"}
             aria-label={tab.kind === "terminal" ? t("terminal.tabLabel", { name: tab.label }) : tab.kind === "agent" ? t("subagent.tabLabel", { name: tab.label }) : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: tab.label }) : tab.kind === "side" ? t("sideChat.tabLabel") : label}
             aria-selected={isActive}
@@ -181,7 +182,6 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                 flex: 1,
                 fontWeight: isActive ? 500 : 400,
               }}
-              title={workspaceDisplayPath(tab.filePath)}
             >
               {directory ? (
                 <>

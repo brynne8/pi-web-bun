@@ -54,10 +54,21 @@ export async function checkFilePanel(page, filePath) {
   // used to be two buttons drawn over the name on hover, which put the mention action
   // under this very point and left the outcome to a pixel and to where the pointer
   // happened to rest — see the file-row bullet in docs/agents/tests.md.
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  const path = filePath.replace(/\\/g, "/");
+  await page.getByTitle(path, { exact: true }).click();
   const panel = page.locator("#file-panel");
   const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
+  assert.equal(await panel.getByRole("tab", { selected: true }).getAttribute("title"), path);
+  const toolbar = panel.locator(".file-viewer-toolbar:visible");
+  assert.equal(await toolbar.evaluate(el => el.firstElementChild.className), "file-viewer-controls");
+  await toolbar.getByRole("button", { name: "More actions" }).click();
+  const menuPath = page.locator(".file-menu-path");
+  await menuPath.waitFor();
+  assert.equal(await menuPath.textContent(), path);
+  assert.ok(await menuPath.evaluate(el => el.scrollWidth <= el.clientWidth), "long paths wrap without hover");
+  await page.keyboard.press("Escape");
+  await menuPath.waitFor({ state: "hidden" });
   let frame = await (await iframe.elementHandle()).contentFrame();
   await frame.locator("#notes").waitFor();
   assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");

@@ -2353,18 +2353,11 @@ pre, code {
 .composer-no-model { padding-inline: 5px; color: var(--text-muted); font-size: 12px; }
 .composer-configure-model { min-width: 0; min-height: 32px; padding-inline: 5px; color: var(--accent); font-size: 12px; text-align: start; }
 .file-viewer-shell { container: file-viewer / inline-size; }
-.file-viewer-path {
-  min-width: 0;
-  height: 21px;
-  padding-inline: 6px;
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
+.sidebar-menu-header.file-menu-path {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
-.file-viewer-path bdi { overflow: hidden; text-overflow: ellipsis; }
-.file-viewer-path bdi:first-child { color: var(--text-muted); direction: rtl; }
-.file-viewer-path bdi:last-child { flex: none; max-width: 72%; }
-.file-viewer-path bdi:only-child { max-width: 100%; }
 
 .file-viewer-controls {
   display: flex;

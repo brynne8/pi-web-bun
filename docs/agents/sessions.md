@@ -62,6 +62,10 @@ The copy then gets a name of its own, so the tree tells it from its source: the 
 
 The answer carries the copy's catalogue row (`readSessionInfo()` once the name is written, the list's own shape, plus `relation: { kind: "fork", originSessionId }`), so the sidebar shows it, named, before the next list load and the row does not move when that load replaces it.
 
+## Chat heading actions
+
+In a branched session the desktop More popover supplies its own Branches trigger. The hidden-trigger navigator outside the popover uses `display: contents`: a zero-width flex item would still add a 3px gap every time More closes. The fixed dropdown stays available after selecting Branches. Narrow phones keep the subject and action buttons mounted and open a horizontally scrollable strip below them. The WebKit branch fixture checks the button positions on open and close.
+
 ## In-session branching waits for the run
 pi's `navigateTree()` refuses while streaming or compacting: the file has one leaf pointer that the run appends under, and navigating swaps the agent's context. So "Edit from here" is hidden while busy, the BranchNavigator renders read-only (`locked`) with a note, and `handleLeafChange` refuses (switching only the view would show the live run under another branch). To branch from a running session, fork it.
 

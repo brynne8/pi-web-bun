@@ -33,6 +33,29 @@ import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 
+async function checkHeadingActions(page) {
+  const heading = page.locator(".chat-heading");
+  await heading.getByTitle("Branches", { exact: true }).waitFor({ state: "attached" });
+  const more = heading.locator(".chat-heading-actions > button, [data-mobile-toolbar-more]");
+  const buttons = heading.locator(".chat-heading-actions > button, [data-top-bar-group] > button, [data-mobile-toolbar] > button");
+  const positions = () => buttons.evaluateAll(nodes => nodes.map(node => {
+    const { x, y } = node.getBoundingClientRect();
+    return [x, y, getComputedStyle(node).visibility];
+  }));
+  const closed = await positions();
+  assert.ok(closed.length === 3 || (page.viewportSize().width <= 480 && closed.length === 2),
+    "only a narrow phone without a context reading puts session usage inside More");
+  for (const expanded of [true, false]) {
+    await more.click();
+    assert.equal(await more.getAttribute("aria-expanded"), String(expanded));
+    await heading.locator(".chat-heading-popover, [data-mobile-toolbar-actions]").waitFor({ state: expanded ? "visible" : "hidden" });
+    assert.deepEqual(await positions(), closed, "More, session usage and Activity stay in place");
+  }
+  await more.click();
+  await heading.getByRole("button", { name: "Branches", exact: true }).click();
+  await heading.getByText("Inactive branch answer", { exact: true }).waitFor();
+}
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 const { findVinextCli } = require("../bin/vinext-cli.cjs");
@@ -618,6 +641,7 @@ try {
       await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
       await page.getByText("Active branch answer", { exact: true }).waitFor();
       assert.equal(await page.getByText("Inactive branch answer", { exact: true }).count(), 0);
+      await checkHeadingActions(page);
       await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
       await page.locator("strong").filter({ hasText: "E2E markdown" }).waitFor();
       await page.locator("pre").filter({ hasText: "console.log('E2E code');" }).waitFor();

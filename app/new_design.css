@@ -1186,11 +1186,6 @@ html.dark .markdown-body strong {
   .panel-tab-compact small { font-size: 11px; font-weight: 400; color: var(--nd-dim); }
 }
 
-.file-viewer-path {
-  font-family: var(--nd-mono);
-  font-size: 11.5px;
-  color: var(--nd-text);
-}
 .file-viewer-mode-switch {
   border: 1px solid var(--nd-hairline);
   border-radius: 7px;

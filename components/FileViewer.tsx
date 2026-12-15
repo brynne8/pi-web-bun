@@ -547,7 +547,7 @@ function useWatchRecovery(): [number, (es: EventSource) => () => void] {
   return [attempt, supervise];
 }
 
-interface FileBarProps extends Pick<Props, "filePath" | "cwd" | "sourceSessionId" | "onLocate"> {
+interface FileBarProps extends Pick<Props, "filePath" | "sourceSessionId" | "onLocate"> {
   metadata: string;
   watching: boolean;
   deleted?: boolean;
@@ -560,14 +560,11 @@ interface FileBarProps extends Pick<Props, "filePath" | "cwd" | "sourceSessionId
   children?: ReactNode;
 }
 
-function FileBar({ filePath, cwd, sourceSessionId, metadata, watching, deleted, onLocate,
+function FileBar({ filePath, sourceSessionId, metadata, watching, deleted, onLocate,
   onReference, referenceTitle, wrapLines, onWrap, modes, editActions, children }: FileBarProps) {
   const { t } = useI18n();
   const mobile = useIsMobile();
   const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
-  const relative = getRelativeFilePath(filePath, cwd);
-  const name = getFileName(relative);
-  const prefix = relative.slice(0, -name.length);
   const label = t("sidebar.moreActions");
   const download = () => {
     const link = document.createElement("a");
@@ -577,10 +574,6 @@ function FileBar({ filePath, cwd, sourceSessionId, metadata, watching, deleted, 
   };
   return (
     <div className="file-viewer-toolbar">
-      <div className="file-viewer-path" title={workspaceDisplayPath(filePath)}>
-        {prefix && <bdi><span dir="ltr">{prefix}</span></bdi>}
-        <bdi>{name}</bdi>
-      </div>
       <div className="file-viewer-controls">
         {!deleted && onLocate && (
           <button type="button" onClick={onLocate} title={t("files.locateInTree")} aria-label={t("files.locateInTree")}>
@@ -611,6 +604,9 @@ function FileBar({ filePath, cwd, sourceSessionId, metadata, watching, deleted, 
         anchor={{ kind: "rect", rect: opener.getBoundingClientRect(), align: "end" }}
         returnFocusTo={opener} onClose={() => setOpener(null)} cancelLabel={t("sidebar.cancel")}
         items={[
+          { type: "custom", id: "path", content: (
+            <div className="sidebar-menu-header file-menu-path" dir="auto">{workspaceDisplayPath(filePath)}</div>
+          ) },
           { type: "header", id: "meta", label: metadata },
           ...(!deleted ? [{ type: "header" as const, id: "sync", label: t(watching ? "i18n.liveSync" : "i18n.notWatching") }] : []),
           ...(onWrap ? [{ type: "item" as const, id: "wrap", checked: wrapLines,
@@ -1137,7 +1133,7 @@ function ImageViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+      <FileBar filePath={filePath} sourceSessionId={sourceSessionId} watching={watching}
         onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
         metadata={[ext || "image", naturalSize && `${naturalSize.w} × ${naturalSize.h}`, formatSizeStr].filter(Boolean).join(" · ")} />
 
@@ -1285,7 +1281,7 @@ function AudioViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+      <FileBar filePath={filePath} sourceSessionId={sourceSessionId} watching={watching}
         onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
         metadata={[ext || "audio", duration != null && formatDuration(duration), size != null && formatSize(size)].filter(Boolean).join(" · ")} />
 
@@ -1416,7 +1412,7 @@ function VideoViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+      <FileBar filePath={filePath} sourceSessionId={sourceSessionId} watching={watching}
         onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
         metadata={[ext || "video", duration != null && formatDuration(duration), size != null && formatSize(size)].filter(Boolean).join(" · ")} />
 
@@ -1580,7 +1576,7 @@ function DocumentViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId,
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watching={watching}
+      <FileBar filePath={filePath} sourceSessionId={sourceSessionId} watching={watching}
         onLocate={onLocate} onReference={onAtMention && (() => onAtMention(getRelativeFilePath(filePath, cwd), false))}
         metadata={[ext === "docx" ? "docx preview" : "pdf", size != null && formatSize(size)].filter(Boolean).join(" · ")} />
 
@@ -2586,7 +2582,7 @@ function TextFileViewer({
       onPointerLeave={() => { pointerInsideRef.current = false; }}
       style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}
     >
-      <FileBar filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId}
+      <FileBar filePath={filePath} sourceSessionId={sourceSessionId}
         metadata={metadata} watching={watching} deleted={isDeletedDiff} onLocate={onLocate}
         referenceTitle={selectedLineRange && onMentionLines
           ? `${t("i18n.mentionSelectedLines")} (L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? "-L" + selectedLineRange.endLine : ""})`

@@ -37,6 +37,7 @@ test("duplicate file tabs keep their distinct labels when the directory moves be
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(TabBar, { tabs, activeTabId: tabs[0].id, onSelectTab() {}, onCloseTab() {} })));
   for (const folder of ["catalog", "checkout"]) {
+    assert.ok(html.includes('title="/p/src/' + folder + '/cart.ts"'));
     assert.ok(html.includes('aria-label="' + folder + '/cart.ts"'));
     assert.ok(html.includes('cart.ts<small>' + folder + '</small>'));
   }

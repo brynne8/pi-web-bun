@@ -521,12 +521,11 @@ export function AppShell() {
 
   const toggleTopPanel = useCallback((
     panel: "branches" | "system" | "tools" | "session",
-    keepMobileToolbarOpen = false,
   ) => {
     if (isMobile) setSidebarOpen(false);
     setActiveTopPanel((cur) => cur === panel ? null : panel);
-    if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
-  }, [isMobile, isNarrowMobile]);
+    setMobileToolbarMoreOpen(false);
+  }, [isMobile]);
 
   // Read once, by whichever panel needs it: the System and Tools panels above the
   // chat, and Settings › Tools' list of the session's tools.
@@ -536,10 +535,9 @@ export function AppShell() {
 
   const handleSystemInfoToggle = useCallback((
     panel: "system" | "tools",
-    keepMobileToolbarOpen = false,
   ) => {
     const opening = activeTopPanel !== panel;
-    toggleTopPanel(panel, keepMobileToolbarOpen);
+    toggleTopPanel(panel);
     if (!opening || systemInfoLoading) return;
     requestSystemInfo();
   }, [activeTopPanel, requestSystemInfo, systemInfoLoading, toggleTopPanel]);
@@ -2242,7 +2240,7 @@ export function AppShell() {
         {sessionHasBranches && (mobile ? (
           <button
             type="button"
-            onClick={() => toggleTopPanel("branches", true)}
+            onClick={() => toggleTopPanel("branches")}
             title={translate("i18n.branches")}
             aria-label={translate("i18n.branches")}
             aria-pressed={activeTopPanel === "branches"}
@@ -2281,7 +2279,7 @@ export function AppShell() {
         <button
           ref={systemBtnRef}
           type="button"
-          onClick={() => handleSystemInfoToggle("system", mobile)}
+          onClick={() => handleSystemInfoToggle("system")}
           disabled={mobile && !showChat}
           title={translate("system.prompt")}
           aria-label={translate("system.prompt")}
@@ -2318,7 +2316,7 @@ export function AppShell() {
         </button>
         <button
           type="button"
-          onClick={() => handleSystemInfoToggle("tools", mobile)}
+          onClick={() => handleSystemInfoToggle("tools")}
           disabled={mobile && !showChat}
           title={translate("tools.title")}
           aria-label={translate("tools.title")}
@@ -2378,7 +2376,6 @@ export function AppShell() {
     }
     if (contextReading) tooltipParts.push(`${translate("session.context")}: ${contextReading}`);
     const tooltip = tooltipParts.join("  |  ");
-    const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     const hasMobileValues = Boolean(
       (tokens && (tokens.input > 0 || tokens.output > 0))
       || costText
@@ -2389,13 +2386,11 @@ export function AppShell() {
       <button
         type="button"
         onClick={() => toggleTopPanel("session")}
-        disabled={!showChat || covered}
-        tabIndex={covered ? -1 : undefined}
+        disabled={!showChat}
         title={tooltip || translate("session.title")}
         aria-label={contextReading ? `${translate("session.title")} · ${translate("session.context")}: ${contextReading}` : translate("session.title")}
         data-context={contextReading ? "true" : undefined}
         aria-pressed={activeTopPanel === "session"}
-        aria-hidden={covered ? true : undefined}
         className={mobile ? "mobile-session-stats" : "chat-session-info"}
         data-mobile-toolbar-stats={mobile ? "true" : undefined}
         style={{
@@ -2407,8 +2402,6 @@ export function AppShell() {
           paddingRight: mobile ? 6 : 12,
           height: "100%",
           overflow: "hidden",
-          visibility: covered ? "hidden" : "visible",
-          pointerEvents: covered ? "none" : "auto",
           background: activeTopPanel === "session" ? "var(--bg-selected)" : "none",
           border: "none",
           borderTop: activeTopPanel === "session" ? "2px solid var(--accent)" : "2px solid transparent",
@@ -2417,7 +2410,7 @@ export function AppShell() {
           fontVariantNumeric: "tabular-nums",
         }}
         onMouseEnter={(event) => {
-          if (showChat && !covered) event.currentTarget.style.color = "var(--text)";
+          if (showChat) event.currentTarget.style.color = "var(--text)";
         }}
         onMouseLeave={(event) => {
           event.currentTarget.style.color = activeTopPanel === "session" ? "var(--text)" : "var(--text-muted)";
@@ -2476,7 +2469,6 @@ export function AppShell() {
   }, [isMobile, activeBgTasksTab]);
 
   const renderMainFileToggle = (mobile: boolean) => {
-    const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     // The badge's number in words: the button's name says what it counts, not only that it is lit.
     const panelLabel = [
       rightPanelOpen && activeBgTasksTab ? translate("files.hidePanel") : translate("activity.tab"),
@@ -2486,11 +2478,8 @@ export function AppShell() {
       <button
         type="button"
         onClick={handleRightPanelToggle}
-        disabled={covered}
-        tabIndex={covered ? -1 : undefined}
         aria-controls="file-panel"
         aria-expanded={rightPanelOpen && activeBgTasksTab}
-        aria-hidden={covered ? true : undefined}
         title={panelLabel}
         aria-label={panelLabel}
         className="chat-activity-toggle"
@@ -2499,14 +2488,12 @@ export function AppShell() {
           display: "flex", alignItems: "center", justifyContent: "center",
           position: "relative",
           width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
-          visibility: covered ? "hidden" : "visible",
-          pointerEvents: covered ? "none" : "auto",
           background: rightPanelOpen ? "var(--bg-selected)" : "none",
           border: "none", borderLeft: "1px solid var(--border)",
           color: rightPanelOpen ? "var(--text)" : "var(--text-muted)",
           cursor: "pointer", flexShrink: 0,
         }}
-        onMouseEnter={(event) => { if (!covered) event.currentTarget.style.color = "var(--text)"; }}
+        onMouseEnter={(event) => { event.currentTarget.style.color = "var(--text)"; }}
         onMouseLeave={(event) => { event.currentTarget.style.color = rightPanelOpen ? "var(--text)" : "var(--text-muted)"; }}
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2689,7 +2676,7 @@ export function AppShell() {
             )}
           </button>
           {!sidebarOpen && settingsButton}
-          {(!isMobile || (isNarrowMobile && !mobileToolbarMoreOpen)) && (
+          {(!isMobile || isNarrowMobile) && (
             <span className="chat-subject" title={selectedSession ? sessionRowTitle(selectedSession) : undefined}>
               {selectedSession ? sessionRowTitle(selectedSession) : translate("sidebar.newChat")}
             </span>
@@ -2699,7 +2686,6 @@ export function AppShell() {
               ref={mobileToolbarRef}
               data-mobile-toolbar="true"
               style={{
-                position: "relative",
                 display: "flex",
                 alignItems: "center",
                 flex: 1,
@@ -2749,10 +2735,10 @@ export function AppShell() {
                   data-mobile-toolbar-actions="true"
                   style={{
                     position: "absolute",
-                    top: 0,
+                    top: "100%",
                     right: 0,
-                    bottom: 0,
-                    left: TOP_BAR_ICON_BUTTON_SIZE,
+                    left: 0,
+                    height: TOP_BAR_ICON_BUTTON_SIZE,
                     zIndex: 20,
                     display: "flex",
                     alignItems: "stretch",

@@ -37,7 +37,7 @@
 
 ## Locate a preview in the file tree
 
-The preview toolbar groups Locate and Reference opposite Find, Edit and More. The latter holds metadata, sync status, wrapping when available, and download. Media viewers share the toolbar. Display modes only appear when there is a choice.
+The tab identifies the file. Its hover title and the wrapping path in More both use `workspaceDisplayPath`, so touch users can read the same path without a permanent second heading. Same-name tabs retain their distinguishing directory. The preview toolbar groups Locate and Reference opposite Find, Edit and More. More also holds metadata, sync status, wrapping when available, and download. Media viewers share the toolbar. Display modes only appear when there is a choice.
 
 Locate enters the file drawer or Files tab, exits search and changes, and opens the exact branch within the current cwd. It never changes project or asks the operating system to open a folder. Fresh listings expose only the requested hidden branch and stop at unapproved outside links. The virtual tree scrolls before focusing the file. Reopening the same file on mobile returns to its preview. Merely switching preview tabs does not move the tree.
 
