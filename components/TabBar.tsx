@@ -2,7 +2,11 @@
 
 import { workspaceDisplayPath } from "@/lib/project-groups";
 
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { hasUnsavedFileDraft, isFileDraftDirty, useFileDraft } from "@/lib/file-drafts";
+import { CheckIcon, ChevronIcon, CloseIcon } from "./SidebarIcons";
+import { SidebarMenu } from "./SidebarMenu";
 import { getFileIcon } from "./FileIcons";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
 import { useI18n } from "@/hooks/useI18n";
@@ -26,7 +30,7 @@ export interface Tab {
   viewerRevision?: number;
 }
 
-interface Props {
+export interface TabBarProps {
   tabs: Tab[];
   activeTabId: string;
   onSelectTab: (id: string) => void;
@@ -34,7 +38,149 @@ interface Props {
   onReorderTab?: (source: string, target: string, after: boolean) => void;
 }
 
-export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTab }: Props) {
+// Only the active viewer owns navigation. Kept viewers must not leave a
+// portaled menu or keyboard handler behind when another tab takes over.
+export const FileTabsContext = createContext<TabBarProps | null>(null);
+
+export function fileTabLabel(tab: Tab, tabs: Tab[]): string {
+  const label = workspaceDisplayPath(tab.label);
+  if (tab.kind) return label;
+  const parts = (path: string) => path.split(/[\\/]+/).filter(Boolean);
+  const siblings = tabs.filter(other => !other.kind && other.id !== tab.id && other.label === tab.label);
+  if (!siblings.length) return label;
+  const displayPath = workspaceDisplayPath(tab.filePath);
+  const path = parts(displayPath);
+  const others = siblings.map(other => parts(workspaceDisplayPath(other.filePath)));
+  for (let count = 2; count <= path.length; count++) {
+    const suffix = path.slice(-count).join("/");
+    if (!others.some(other => other.slice(-count).join("/") === suffix)) return suffix;
+  }
+  return displayPath;
+}
+
+export function FilePickerFallback() {
+  const tabs = useContext(FileTabsContext);
+  if (!tabs) return null;
+  return (
+    <div className="file-viewer-toolbar">
+      <div className="file-viewer-controls"><FilePicker {...tabs} /></div>
+    </div>
+  );
+}
+
+export function FilePicker({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTab, mode }: TabBarProps & { mode?: string }) {
+  const { t } = useI18n();
+  const mobile = useIsMobile();
+  const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
+  const active = tabs.find(tab => tab.id === activeTabId)!;
+  const dirty = isFileDraftDirty(useFileDraft(active.filePath));
+  const name = fileTabLabel(active, tabs);
+  const basename = workspaceDisplayPath(active.label);
+  const directory = name === basename ? "" : name.slice(0, -basename.length - 1);
+  const detail = [directory, mode].filter(Boolean).join(" · ");
+  const label = t("activity.openTabs") + " · " + tabs.length;
+  const rect = opener?.getBoundingClientRect();
+  const activate = (id: string, close = false) => {
+    setOpener(null);
+    if (close) onCloseTab(id);
+    else onSelectTab(id);
+    // The next viewer has its own trigger; the old one is now hidden.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('#file-panel .file-picker-trigger, #file-panel [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      }
+    });
+  };
+  return (
+    <>
+      <button type="button" className="file-picker-trigger" aria-haspopup="dialog" aria-expanded={!!opener}
+        title={workspaceDisplayPath(active.filePath)} aria-label={label + ": " + name + (mode ? " · " + mode : "")}
+        onClick={event => setOpener(event.currentTarget)}
+        onKeyDown={event => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpener(event.currentTarget);
+          }
+        }}
+        onAuxClick={event => { if (event.button === 1) activate(activeTabId, true); }}>
+        <span className="file-picker-text">
+          <bdi><span>{basename}</span></bdi>
+          {detail && <small>{detail}</small>}
+        </span>
+        {dirty && <span className="file-picker-dirty">●</span>}
+        <span style={{ transform: "rotate(90deg)" }}><ChevronIcon size={14} /></span>
+      </button>
+      {opener && rect && (
+        <SidebarMenu open sheet={mobile} title={label} ariaLabel={label} cancelLabel={t("sidebar.cancel")}
+          width={Math.min(420, opener.parentElement?.clientWidth ?? 300)}
+          anchor={{ kind: "rect", rect, align: "start" }} returnFocusTo={opener} onClose={() => setOpener(null)}>
+          <div className="file-picker-list" style={mobile ? undefined : { maxHeight: Math.min(400, window.innerHeight - rect.bottom - 24) }}>
+            {!mobile && <div className="sidebar-menu-header">{label}</div>}
+            <FilePickerRows tabs={tabs} activeTabId={activeTabId} onReorderTab={onReorderTab}
+              onSelectTab={activate} onCloseTab={id => activate(id, true)} />
+          </div>
+        </SidebarMenu>
+      )}
+    </>
+  );
+}
+
+export function FilePickerRows({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTab }: TabBarProps) {
+  const { t } = useI18n();
+  const dragging = useRef<string | null>(null);
+  return tabs.map(tab => {
+    const current = tab.id === activeTabId;
+    const path = workspaceDisplayPath(tab.filePath);
+    const itemName = workspaceDisplayPath(tab.label);
+    const folder = path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+    const description = tab.kind === "terminal" ? t("terminal.tabLabel", { name: itemName })
+      : tab.kind === "agent" ? t("subagent.tabLabel", { name: itemName })
+      : tab.kind === "side" ? t("sideChat.tabLabel")
+      : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: itemName })
+      : tab.kind === "turn-changes" ? t("i18n.diff")
+      : tab.kind === "extension" ? t("chat.extensionPanel")
+      : tab.kind ? t("activity.tab") : folder;
+    const accessibleName = !tab.kind ? path
+      : ["terminal", "agent", "read-snapshot"].includes(tab.kind) ? description
+      : description + ": " + itemName;
+    const close = t(tab.kind === "terminal" ? "terminal.close" : "i18n.close");
+    return (
+      <div key={tab.id} className={current ? "file-picker-row is-current" : "file-picker-row"} data-kind={tab.kind ?? "file"}
+        draggable={!!onReorderTab} onDragStart={event => {
+          dragging.current = tab.id;
+          event.dataTransfer.setData("text/plain", path);
+          event.dataTransfer.effectAllowed = "move";
+        }} onDragEnd={() => { dragging.current = null; }}
+        onDragOver={event => { if (dragging.current) event.preventDefault(); }}
+        onDrop={event => {
+          if (!dragging.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const box = event.currentTarget.getBoundingClientRect();
+          onReorderTab?.(dragging.current, tab.id, event.clientY >= box.top + box.height / 2);
+          dragging.current = null;
+        }}>
+        <button type="button" data-sidebar-menu-item="" data-sidebar-menu-autofocus={current ? "" : undefined}
+          aria-current={current || undefined} title={path} aria-label={accessibleName}
+          onFocus={event => event.currentTarget.scrollIntoView({ block: "nearest" })}
+          onClick={() => onSelectTab(tab.id)}
+          onAuxClick={event => { if (event.button === 1 && !tab.closing) onCloseTab(tab.id); }}
+          onKeyDown={event => {
+            if (event.key === "Delete" && !tab.closing) { event.preventDefault(); onCloseTab(tab.id); }
+          }}>
+          <span>{current && <CheckIcon size={14} />}</span>
+          <span className="file-picker-text"><bdi>{itemName}{!tab.kind && hasUnsavedFileDraft(tab.filePath) && " •"}</bdi>
+            {description && <small><span>{description}</span></small>}
+          </span>
+        </button>
+        <button type="button" disabled={tab.closing} title={close} aria-label={close + " " + (tab.kind ? itemName : path)}
+          onClick={() => onCloseTab(tab.id)}><CloseIcon size={14} /></button>
+      </div>
+    );
+  });
+}
+
+export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTab }: TabBarProps) {
   const { t } = useI18n();
   const [hoveredClose, setHoveredClose] = useState<string | null>(null);
   // The strip has no scrollbar (globals.css): a vertical wheel scrolls it
@@ -62,16 +208,8 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
-        const siblings = !tab.kind && tabs.filter((other) => other !== tab && !other.kind && other.label === tab.label);
-        const parts = tab.filePath.split(/[\/]+/).filter(Boolean);
-        let label = tab.label;
-        if (siblings && siblings.length > 0) {
-          for (let count = 2; count <= parts.length; count++) {
-            label = parts.slice(-count).join("/");
-            if (!siblings.some((other) => other.filePath.split(/[\/]+/).filter(Boolean).slice(-count).join("/") === label)) break;
-          }
-        }
-        const directory = label === tab.label ? "" : label.slice(0, label.lastIndexOf("/"));
+        const label = fileTabLabel(tab, tabs);
+        const directory = label === workspaceDisplayPath(tab.label) ? "" : label.slice(0, label.lastIndexOf("/"));
         return (
           <div
             key={tab.id}
@@ -85,7 +223,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               if (!onReorderTab) return;
               draggedId.current = tab.id;
               event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", tab.id);
+              event.dataTransfer.setData("text/plain", workspaceDisplayPath(tab.filePath));
             }}
             onDragOver={(event) => {
               if (!draggedId.current || draggedId.current === tab.id) return;
@@ -186,7 +324,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               {directory ? (
                 <>
                   <span className="panel-tab-wide">{label}</span>
-                  <span className="panel-tab-compact">{tab.label}<small>{directory}</small></span>
+                  <span className="panel-tab-compact">{workspaceDisplayPath(tab.label)}<small>{directory}</small></span>
                 </>
               ) : label}
             </span>

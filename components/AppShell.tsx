@@ -12,7 +12,7 @@ import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolb
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import { TopBarRightGroup } from "./TopBarRightGroup";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
-import { TabBar, type Tab } from "./TabBar";
+import { FileTabsContext, FilePickerFallback, TabBar, type Tab, type TabBarProps } from "./TabBar";
 import { sidebarOpenForBreakpoint, toggleSidebar } from "@/lib/sidebar-breakpoint";
 import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
@@ -1926,6 +1926,13 @@ export function AppShell() {
   // last preview by id, not by position (tabs can be reordered or closed).
   const preview = panelTabs.find((tab) => tab.id === activeFileTabId);
   const previewId = preview?.id;
+  const previewTabs: TabBarProps | null = preview ? {
+    tabs: panelTabs,
+    activeTabId: preview.id,
+    onSelectTab: setActiveFileTabId,
+    onCloseTab: handleCloseFileTab,
+    onReorderTab: (source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after)),
+  } : null;
   const activeBgTasksTab = !preview;
   const [lastPreviewId, setLastPreviewId] = useState<string | null>(null);
   useEffect(() => {
@@ -3225,15 +3232,7 @@ export function AppShell() {
           </button>
         </div>
 
-        {preview && (
-          <TabBar
-            tabs={panelTabs}
-            activeTabId={preview.id}
-            onSelectTab={setActiveFileTabId}
-            onCloseTab={handleCloseFileTab}
-            onReorderTab={(source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after))}
-          />
-        )}
+        {preview?.kind && previewTabs && <TabBar {...previewTabs} />}
         {/* Keep up to 3 recent file viewers mounted (hidden when inactive) so switching
             tabs is instant and preserves iframe state; inactive tabs disable file watches
             and global selection/keyboard listeners. */}
@@ -3248,39 +3247,41 @@ export function AppShell() {
                 hidden={!isActive}
                 style={{ width: "100%", height: "100%" }}
               >
-                <Suspense fallback={null}>
-                  <FileViewer
-                    filePath={tab.filePath!}
-                    cwd={activeCwd ?? undefined}
-                    sourceSessionId={tab.sourceSessionId}
-                    gitRefreshKey={explorerRefreshKey}
-                    initialDisplayMode={tab.initialDisplayMode}
-                    initialPage={tab.page}
-                    initialLines={tab.lines}
-                    initialState={tab.viewerState}
-                    watchEnabled={activeAndOpen}
-                    onStateChange={(viewerState) => handleFileViewerStateChange(
-                      fileWorkspaceGeneration,
-                      tab.id,
-                      tabRevision,
-                      viewerState,
-                    )}
-                    onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
-                    onLocate={() => {
-                      setRightPanelExpanded(false);
-                      if (isMobile) setRightPanelOpen(false);
-                      else desktopSidebarOpenRef.current = true;
-                      setSidebarOpen(true);
-                      sidebarControlRef.current?.locateFile(tab.filePath!);
-                    }}
-                    onAtMention={handleAtMention}
-                    onOpenFile={(filePath, target) => handleOpenFile(
-                      filePath,
-                      getFileName(filePath),
-                      { sourceSessionId: tab.sourceSessionId, target },
-                    )}
-                  />
-                </Suspense>
+                <FileTabsContext.Provider value={activeAndOpen ? previewTabs : null}>
+                  <Suspense fallback={<FilePickerFallback />}>
+                    <FileViewer
+                      filePath={tab.filePath!}
+                      cwd={activeCwd ?? undefined}
+                      sourceSessionId={tab.sourceSessionId}
+                      gitRefreshKey={explorerRefreshKey}
+                      initialDisplayMode={tab.initialDisplayMode}
+                      initialPage={tab.page}
+                      initialLines={tab.lines}
+                      initialState={tab.viewerState}
+                      watchEnabled={activeAndOpen}
+                      onStateChange={(viewerState) => handleFileViewerStateChange(
+                        fileWorkspaceGeneration,
+                        tab.id,
+                        tabRevision,
+                        viewerState,
+                      )}
+                      onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
+                      onLocate={() => {
+                        setRightPanelExpanded(false);
+                        if (isMobile) setRightPanelOpen(false);
+                        else desktopSidebarOpenRef.current = true;
+                        setSidebarOpen(true);
+                        sidebarControlRef.current?.locateFile(tab.filePath!);
+                      }}
+                      onAtMention={handleAtMention}
+                      onOpenFile={(filePath, target) => handleOpenFile(
+                        filePath,
+                        getFileName(filePath),
+                        { sourceSessionId: tab.sourceSessionId, target },
+                      )}
+                    />
+                  </Suspense>
+                </FileTabsContext.Provider>
               </div>
             );
           })}

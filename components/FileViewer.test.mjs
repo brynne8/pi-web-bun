@@ -114,10 +114,26 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   // The wrap control is offered for the diff as well as the source, never for a
   // rendered preview (markdown, HTML, table), where there are no lines to wrap.
   assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
-  assert.match(source, /<DisplayModeSwitch\n\s*modes=\{displayModes\}/);
+  assert.match(source, /modes=\{editing \? undefined : displayModes\}/);
+  assert.match(source, /modes\.map\(value => \(\{[\s\S]*?checked: value === mode[\s\S]*?onSelect: \(\) => onMode\(value\)/);
+  assert.doesNotMatch(source, /<DisplayModeSwitch\b/);
   assert.match(source, /export function DisplayModeSwitch/);
   assert.match(source, /export function WrapToggleButton/);
   assert.match(source, /export function SourceCodeRenderer/);
+});
+
+test("all viewer types use the compact file bar; only public paths reach More and the clipboard", () => {
+  const bar = declarations("FileBar");
+  assert.equal(source.match(/<FileBar filePath=/g).length, 5);
+  assert.match(bar, /<FilePicker /);
+  assert.match(bar, /!editActions && !deleted && onLocate/);
+  assert.match(bar, /!editActions && onReference/);
+  assert.match(bar, /const displayPath = workspaceDisplayPath\(filePath\)/);
+  assert.match(bar, /file-menu-path" dir="auto">\{displayPath\}/);
+  assert.match(bar, /copyText\(displayPath\)/);
+  assert.match(bar, /tabs.onCloseTab\(tabs.activeTabId\)/);
+  assert.match(source, /!editing && !isBinary && showingSource && \(/);
+  assert.match(source, /<FilePickerFallback \/>/);
 });
 
 test("one diff request runs per path at a time", () => {

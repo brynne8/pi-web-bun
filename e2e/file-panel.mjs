@@ -59,7 +59,22 @@ export async function checkFilePanel(page, filePath) {
   const panel = page.locator("#file-panel");
   const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
-  assert.equal(await panel.getByRole("tab", { selected: true }).getAttribute("title"), path);
+  const picker = panel.locator(".file-picker-trigger:visible");
+  assert.equal(await picker.getAttribute("title"), path);
+  assert.equal(await panel.getByRole("tablist").count(), 0);
+  await picker.press("ArrowDown");
+  const current = page.locator('.file-picker-row [aria-current="true"]');
+  await current.waitFor();
+  assert.equal(await current.getAttribute("title"), path);
+  assert.ok(await current.evaluate(el => el === document.activeElement));
+  if (page.viewportSize().width > 640) {
+    const menu = await page.locator(".sidebar-menu:has(.file-picker-list)").boundingBox();
+    const anchor = await picker.boundingBox();
+    assert.ok(menu.y >= anchor.y + anchor.height - 1, "the file list opens below the picker");
+  }
+  await page.keyboard.press("Escape");
+  await current.waitFor({ state: "hidden" });
+  assert.ok(await picker.evaluate(el => el === document.activeElement));
   const toolbar = panel.locator(".file-viewer-toolbar:visible");
   assert.equal(await toolbar.evaluate(el => el.firstElementChild.className), "file-viewer-controls");
   await toolbar.getByRole("button", { name: "More actions" }).click();
@@ -79,11 +94,13 @@ export async function checkFilePanel(page, filePath) {
     { local: "42", parentDenied: true, origin: "null" },
     "the preview's first script must use both isolated storage objects without reaching its parent");
   await frame.evaluate(() => localStorage.setItem("ephemeral", "preview only"));
-  await panel.getByRole("button", { name: "Source", exact: true }).click();
+  await toolbar.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitemradio", { name: "Source", exact: true }).click();
   const source = await panel.locator(".file-viewer-content:visible").innerText();
   assert.ok(source.includes('localStorage.setItem("number", 42)'));
   assert.ok(!source.includes("data-pi-web-polyfill"), "the source view must remain unchanged");
-  await panel.getByRole("button", { name: "Preview", exact: true }).click();
+  await toolbar.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitemradio", { name: "Preview", exact: true }).click();
   await iframe.waitFor();
   frame = await (await iframe.elementHandle()).contentFrame();
   await frame.locator("#notes").waitFor();

@@ -729,7 +729,8 @@ test("the activity view is one panel: faults, results, commands, agents, session
   const tabs = between(shellSource, "const panelTabs: Tab[]", "], panelTabOrder)");
   assert.doesNotMatch(tabs, /bg-tasks/);
   assert.match(shellSource, /activeBgTasksTab \? resumePreview.id : "bg-tasks"/);
-  assert.match(shellSource, /\{preview && \(\s*<TabBar/);
+  assert.match(shellSource, /\{preview\?\.kind && previewTabs && <TabBar/);
+  assert.match(shellSource, /<FileTabsContext\.Provider value=\{activeAndOpen \? previewTabs : null\}/);
   assert.match(shellSource, /openSessionInPage\(id\)/);
   // Its count, and the button's badge, say what runs inside: the session's commands and its subagents.
   assert.match(shellSource, /const runningSubagents = activeSessionFamily\n\s*\? countRunningSubagents\(activeSessionFamily\.subagents, runningSessionIds\)/);

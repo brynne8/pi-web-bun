@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
-import { setFileDraftText, type FileDraft } from "@/lib/file-drafts";
+import { useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { getFileDraftRevision, setFileDraftScroll, setFileDraftText, type FileDraft } from "@/lib/file-drafts";
 import { detectIndentUnit, indentEdit, type TextareaEdit } from "@/lib/text-editor";
 
 interface Props {
@@ -41,6 +41,14 @@ export function FileTextEditor({ filePath, draft, label, wrapLines, focusOnMount
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tabReleasedRef = useRef(false);
   const indentUnit = useMemo(() => detectIndentUnit(draft.original), [draft.original]);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    const scroll = getFileDraftRevision(filePath, draft.revision)?.editorScroll;
+    if (!textarea || !scroll) return;
+    textarea.scrollTop = scroll.top;
+    textarea.scrollLeft = scroll.left;
+  }, [filePath, draft.revision]);
 
   useEffect(() => {
     if (!focusOnMount) return;
@@ -84,6 +92,7 @@ export function FileTextEditor({ filePath, draft, label, wrapLines, focusOnMount
       autoComplete="off"
       onFocus={() => { tabReleasedRef.current = false; }}
       onInput={(event) => setFileDraftText(filePath, event.currentTarget.value)}
+      onScroll={({ currentTarget }) => setFileDraftScroll(filePath, draft.revision, currentTarget.scrollTop, currentTarget.scrollLeft)}
       onKeyDown={handleKeyDown}
     />
   );

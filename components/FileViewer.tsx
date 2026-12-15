@@ -1,8 +1,9 @@
 "use client";
 
 import { workspaceDisplayPath } from "@/lib/project-groups";
+import { FilePicker, FilePickerFallback, FileTabsContext } from "./TabBar";
 
-import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
@@ -555,16 +556,21 @@ interface FileBarProps extends Pick<Props, "filePath" | "sourceSessionId" | "onL
   referenceTitle?: string;
   onWrap?: () => void;
   wrapLines?: boolean;
-  modes?: ReactNode;
+  modes?: DisplayMode[];
+  mode?: DisplayMode;
+  onMode?: (mode: DisplayMode) => void;
   editActions?: ReactNode;
   children?: ReactNode;
 }
 
 function FileBar({ filePath, sourceSessionId, metadata, watching, deleted, onLocate,
-  onReference, referenceTitle, wrapLines, onWrap, modes, editActions, children }: FileBarProps) {
+  onReference, referenceTitle, wrapLines, onWrap, modes, mode, onMode, editActions, children }: FileBarProps) {
+  const tabs = useContext(FileTabsContext);
+  const displayPath = workspaceDisplayPath(filePath);
   const { t } = useI18n();
   const mobile = useIsMobile();
   const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => { if (!tabs) setOpener(null); }, [tabs]);
   const label = t("sidebar.moreActions");
   const download = () => {
     const link = document.createElement("a");
@@ -575,21 +581,20 @@ function FileBar({ filePath, sourceSessionId, metadata, watching, deleted, onLoc
   return (
     <div className="file-viewer-toolbar">
       <div className="file-viewer-controls">
-        {!deleted && onLocate && (
+        {tabs && <FilePicker {...tabs} mode={mode && mode !== "source" ? t(`i18n.${mode}`) : undefined} />}
+        {!editActions && !deleted && onLocate && (
           <button type="button" onClick={onLocate} title={t("files.locateInTree")} aria-label={t("files.locateInTree")}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <circle cx="12" cy="12" r="7" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.01" />
             </svg>
-            {t("files.locate")}
           </button>
         )}
-        {onReference && (
+        {!editActions && onReference && (
           <button type="button" onPointerDown={event => event.preventDefault()} onClick={onReference}
             title={referenceTitle ?? t("files.insertPath")} aria-label={referenceTitle ?? t("files.insertPath")}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <path d="M9 13a5 5 0 0 0 7.5.5l4-4a5 5 0 0 0-7-7l-2 2M15 11a5 5 0 0 0-7.5-.5l-4 4a5 5 0 0 0 7 7l2-2" />
             </svg>
-            {t("files.reference")}
           </button>
         )}
         {editActions}
@@ -599,20 +604,27 @@ function FileBar({ filePath, sourceSessionId, metadata, watching, deleted, onLoc
             onClick={event => setOpener(event.currentTarget)}><MoreIcon size={16} /></button>
         </div>
       </div>
-      {modes}
-      {opener && <SidebarMenu open sheet={mobile} title={label} ariaLabel={label} width={260}
+      {opener && tabs && <SidebarMenu open sheet={mobile} title={label} ariaLabel={label} width={260}
         anchor={{ kind: "rect", rect: opener.getBoundingClientRect(), align: "end" }}
         returnFocusTo={opener} onClose={() => setOpener(null)} cancelLabel={t("sidebar.cancel")}
         items={[
           { type: "custom", id: "path", content: (
-            <div className="sidebar-menu-header file-menu-path" dir="auto">{workspaceDisplayPath(filePath)}</div>
+            <div className="sidebar-menu-header file-menu-path" dir="auto">{displayPath}</div>
           ) },
           { type: "header", id: "meta", label: metadata },
           ...(!deleted ? [{ type: "header" as const, id: "sync", label: t(watching ? "i18n.liveSync" : "i18n.notWatching") }] : []),
+          { type: "item", id: "copy", label: t("session.copyFile"), onSelect: () => { void copyText(displayPath).catch(() => {}); } },
+          ...(editActions && !deleted && onLocate ? [{ type: "item" as const, id: "locate", label: t("files.locateInTree"), onSelect: onLocate }] : []),
+          ...(editActions && onReference ? [{ type: "item" as const, id: "reference", label: t("files.insertPath"), onSelect: onReference }] : []),
+          ...(modes && modes.length > 1 && onMode ? modes.map(value => ({
+            type: "item" as const, id: value, checked: value === mode, label: t(`i18n.${value}`),
+            title: value === "diff" ? t("i18n.compareHead") : undefined, onSelect: () => onMode(value),
+          })) : []),
           ...(onWrap ? [{ type: "item" as const, id: "wrap", checked: wrapLines,
             label: t(wrapLines ? "i18n.disableWrap" : "i18n.enableWrap"), onSelect: onWrap }] : []),
           ...(!deleted ? [{ type: "item" as const, id: "download", icon: <DownloadIcon size={16} />,
             label: t("i18n.downloadFile"), onSelect: download }] : []),
+          { type: "item", id: "close", label: t("i18n.close") + " " + getFileName(displayPath), onSelect: () => tabs.onCloseTab(tabs.activeTabId) },
         ]} />}
     </div>
   );
@@ -2266,12 +2278,13 @@ function TextFileViewer({
   }, [findResult]);
 
   useEffect(() => {
+    if (!watchEnabled || editing) return;
     const inside = (node: Node | null | undefined) => (
       !!node && !!shellRef.current && shellRef.current.contains(node)
     );
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
-        if (!showingSource) return;
+        if (!showingSource || isBinary) return;
         const active = document.activeElement;
         if (!pointerInsideRef.current && !inside(event.target as Node) && !inside(active) && !inside(window.getSelection()?.anchorNode)) return;
         event.preventDefault();
@@ -2294,11 +2307,11 @@ function TextFileViewer({
     // shortcut does.
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [findOpen, showingSource]);
+  }, [editing, findOpen, isBinary, showingSource, watchEnabled]);
 
   useEffect(() => {
-    if (!showingSource) setFindOpen(false);
-  }, [showingSource]);
+    if (editing || !showingSource) setFindOpen(false);
+  }, [editing, showingSource]);
 
   // Paint the matches: the CSS Custom Highlight API keeps Prism's token spans
   // untouched; a browser without it gets a row tint.
@@ -2537,23 +2550,17 @@ function TextFileViewer({
     };
   }, [cwd, filePath, hasOpenFile, sourceSessionId]);
 
-  if (loading || (requestedInitialDisplayMode === "diff" && gitDiffLoading && !data)) {
+  const pending = loading || (requestedInitialDisplayMode === "diff" && gitDiffLoading && !data);
+  if (pending || ((!data || error) && !isDeletedDiff && !editing)) {
     return (
-      <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 13 }}>
-        {t("i18n.loading")}
+      <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+        <FilePickerFallback />
+        <div style={{ flex: 1, display: "grid", placeItems: "center", color: pending ? "var(--text-muted)" : "var(--danger)", fontSize: 13 }}>
+          {pending ? t("i18n.loading") : error}
+        </div>
       </div>
     );
   }
-
-  if (error && !isDeletedDiff && !editing) {
-    return (
-      <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--danger)", fontSize: 13 }}>
-        {error}
-      </div>
-    );
-  }
-
-  if (!data && !isDeletedDiff && !editing) return null;
 
   const content = viewerContent;
   const lines = sourceLines;
@@ -2587,8 +2594,8 @@ function TextFileViewer({
         referenceTitle={selectedLineRange && onMentionLines
           ? `${t("i18n.mentionSelectedLines")} (L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? "-L" + selectedLineRange.endLine : ""})`
           : undefined}
-        onReference={!editing && (onAtMention || (selectedLineRange && onMentionLines)) ? () => {
-          if (selectedLineRange && onMentionLines) mentionLineRange(selectedLineRange);
+        onReference={onAtMention || (!editing && selectedLineRange && onMentionLines) ? () => {
+          if (!editing && selectedLineRange && onMentionLines) mentionLineRange(selectedLineRange);
           else onAtMention?.(getRelativeFilePath(filePath, cwd), false);
         } : undefined}
         wrapLines={wrapLines}
@@ -2619,15 +2626,11 @@ function TextFileViewer({
             </button>
           </>
         )}
-        modes={!editing && (
-          <DisplayModeSwitch
-            modes={displayModes}
-            active={effectiveDisplayMode}
-            onSelect={updateDisplayMode}
-          />
-        )}
+        modes={editing ? undefined : displayModes}
+        mode={editing ? undefined : effectiveDisplayMode}
+        onMode={updateDisplayMode}
       >
-        {showingSource && (
+        {!editing && !isBinary && showingSource && (
           <button
             type="button"
             className="file-viewer-icon-button"
@@ -2658,7 +2661,7 @@ function TextFileViewer({
         )}
       </FileBar>
 
-      {findOpen && showingSource && (
+      {!editing && findOpen && showingSource && (
         <div className="file-find" role="search">
           <input
             ref={findInputRef}

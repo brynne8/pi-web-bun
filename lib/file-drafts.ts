@@ -20,6 +20,8 @@ export interface FileDraft {
   base: string;
   /** The view to return to once editing ends. */
   returnMode: FileViewerDisplayMode;
+  /** The textarea scrolls independently of the source view. Survives viewer eviction. */
+  editorScroll?: { top: number; left: number };
   /** Bumped when the draft is replaced, so an uncontrolled textarea remounts. */
   revision: number;
   /** The last save found the file changed on disk. */
@@ -62,6 +64,12 @@ export function startFileDraft(
 
 export function endFileDraft(filePath: string): void {
   if (drafts.delete(filePath)) notify();
+}
+
+/** Like typing, scrolling needs no render. Ignore late events from a replaced editor. */
+export function setFileDraftScroll(filePath: string, revision: number, top: number, left: number): void {
+  const draft = getFileDraftRevision(filePath, revision);
+  if (draft) draft.editorScroll = { top, left };
 }
 
 /** The textarea's new text: listeners hear of it only when the draft turns dirty or clean. */

@@ -10,7 +10,52 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { TabBar } = await jiti.import("./TabBar.tsx");
+const { TabBar, FilePicker, FilePickerRows, fileTabLabel } = await jiti.import("./TabBar.tsx");
+const { startFileDraft, setFileDraftText, endFileDraft } = await jiti.import("@/lib/file-drafts");
+
+function renderPicker(component, tabs, mode) {
+  return renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(component, { tabs, activeTabId: tabs[0].id, mode, onSelectTab() {}, onCloseTab() {}, onReorderTab() {} })));
+}
+
+test("the compact trigger uses the shortest distinct path, including repeated parent names and Windows paths", () => {
+  const tabs = ["C:\\p\\a\\src\\cart.ts", "/p/b/src/cart.ts", "/p/c/cart.ts"].map((filePath) => ({
+    id: filePath, label: "cart.ts", filePath,
+  }));
+  assert.deepEqual(tabs.map(tab => fileTabLabel(tab, tabs)), ["a/src/cart.ts", "b/src/cart.ts", "c/cart.ts"]);
+  const html = renderPicker(FilePicker, tabs, "Diff");
+  assert.match(html, /aria-haspopup="dialog" aria-expanded="false"/);
+  assert.match(html, /<small>a\/src · Diff<\/small>/);
+  assert.equal(html.match(/<button/g).length, 1);
+  assert.doesNotMatch(html, /role="tablist"/);
+  assert.equal(fileTabLabel(tabs[0], [tabs[0], { ...tabs[1], kind: "read-snapshot" }]), "cart.ts");
+});
+
+test("the file list shows drafts, keeps mixed tabs and never exposes a managed root in labels, titles or close actions", () => {
+  const root = "/private/workspaces/pi-web-deadbeef/";
+  const tabs = ["src/cart.ts", "other/cart.ts", "/project/cart.ts"].map(path => ({
+    id: path, label: "cart.ts", filePath: path.startsWith("/") ? path : root + path,
+  }));
+  tabs.push({ id: "term", kind: "terminal", label: "shell", filePath: root, closing: true });
+  const path = tabs[0].filePath;
+  startFileDraft(path, { text: "old", base: "base", returnMode: "source" });
+  try {
+    setFileDraftText(path, "changed");
+    const trigger = renderPicker(FilePicker, tabs);
+    const rows = renderPicker(FilePickerRows, tabs);
+    assert.doesNotMatch(trigger + rows + renderPicker(TabBar, tabs), /private|pi-web-deadbeef/);
+    assert.ok(trigger.includes('title="src/cart.ts"'));
+    assert.match(rows, /data-sidebar-menu-autofocus="" aria-current="true" title="src\/cart.ts"/);
+    assert.match(rows, /cart.ts •/);
+    assert.match(rows, /aria-label="Close other\/cart.ts"/);
+    assert.match(rows, /aria-label="\/project\/cart.ts"/);
+    assert.match(rows, /aria-label="Terminal: shell"/);
+    assert.match(rows, /disabled="" title="Terminate terminal"/);
+    assert.equal(rows.match(/data-sidebar-menu-item=/g).length, tabs.length);
+  } finally {
+    endFileDraft(path);
+  }
+});
 
 function renderTabBar(count, onReorderTab) {
   const tabs = Array.from({ length: count }, (_, index) => ({ id: `t${index}`, label: `file-${index}.ts`, filePath: `/p/file-${index}.ts` }));

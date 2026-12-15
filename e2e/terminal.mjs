@@ -152,7 +152,8 @@ try {
       await page.getByText("File viewer fixture", { exact: true }).waitFor();
       assert.equal(await page.locator(".terminal-panel").count(), 1);
       assert.equal(await page.locator(".terminal-panel").isVisible(), false);
-      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await page.locator("#file-panel .file-picker-trigger:visible").click();
+      await page.getByRole("button", { name: "Terminal: workspace-a", exact: true }).click();
       await ready();
       await hidePanel();
       await showSidebar();
