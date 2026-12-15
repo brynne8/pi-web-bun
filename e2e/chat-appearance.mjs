@@ -37,6 +37,67 @@ export async function checkChatAppearanceReset(page) {
   assert.equal(await resetFontSize.isDisabled(), true);
 }
 
+// The rich fixture has a short prompt. Exercise wrapping without replacing its Markdown nodes.
+async function bubbleWidthShare(bubble) {
+  const layout = await bubble.evaluate((el) => {
+    const extra = document.createTextNode(" A longer message should wrap naturally.".repeat(8));
+    el.querySelector(".markdown-user-message p").append(extra);
+    const row = el.closest(".chat-user-turn");
+    // Keep the desktop reading-length cap from masking a missing phone override.
+    const previous = row.style.maxWidth;
+    row.style.maxWidth = "320px";
+    try {
+      const turn = row.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        share: box.width / turn.width,
+        fits: box.left >= 0 && box.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1,
+      };
+    } finally {
+      row.style.maxWidth = previous;
+      extra.remove();
+    }
+  });
+  assert.ok(layout.fits && layout.share > 0 && layout.share < 1, `Bubble must wrap with a gutter: ${JSON.stringify(layout)}`);
+  return layout.share;
+}
+
+async function checkBubbleContrast(bubble, theme) {
+  // Sample the actual WebKit paint, not --user-bg or a reconstruction of the gradient stops.
+  const png = await bubble.screenshot({ style: ".chat-user-bubble > * { visibility: hidden !important; }" });
+  const { background, samples } = await bubble.evaluate(async (el, data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    ctx.fillStyle = getComputedStyle(el.querySelector(".markdown-user-message p")).color;
+    const luminance = ([r, g, b]) => {
+      const linear = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+    };
+    const samples = [0.15, 0.5, 0.85].map((position) => {
+      const x = Math.floor(position * canvas.width);
+      const y = Math.floor(position * canvas.height);
+      const pixel = () => [...ctx.getImageData(x, y, 1, 1).data];
+      const color = pixel();
+      ctx.fillRect(x, y, 1, 1); // Composite even translucent ink on this part of the bubble.
+      const a = luminance(color) + 0.05;
+      const b = luminance(pixel()) + 0.05;
+      return { position, color, ratio: Math.max(a, b) / Math.min(a, b) };
+    });
+    return { background: getComputedStyle(el).backgroundImage, samples };
+  }, png.toString("base64"));
+  assert.match(background, /^linear-gradient\(/, theme);
+  assert.notDeepEqual(samples[0].color, samples.at(-1).color, `${theme}: gradient must vary across the bubble`);
+  for (const { position, ratio } of samples) {
+    assert.ok(ratio >= 4.5, `${theme}: bubble text contrast at ${position * 100}% is ${ratio.toFixed(2)}:1`);
+  }
+}
+
 export async function checkChatAppearance(page) {
   await page.setViewportSize({ width: 2560, height: 1100 });
   const textarea = page.locator(".chat-input-textarea");
@@ -58,6 +119,35 @@ export async function checkChatAppearance(page) {
     }, shrinkBelow);
     return textarea.evaluate((el) => el.clientHeight);
   };
+
+  const bubble = page.locator(".chat-user-bubble");
+  const desktopShare = await bubbleWidthShare(bubble);
+  // A view transition can still be painting the previous palette after the DOM switches.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const name of ["Light", "Dark", "Mist", "Pine", "System"]) {
+    await openSettings();
+    await page.getByRole("radio", { name, exact: true }).locator("..").click();
+    await closeSettings();
+    if (name === "System") break;
+    const theme = name.toLowerCase();
+    await page.locator(`html[data-theme="${theme}"]:not(.theme-switching)`).waitFor();
+    if (theme === "light" || theme === "dark") {
+      await checkBubbleContrast(bubble, theme);
+    } else {
+      const fill = await bubble.evaluate((el) => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "var(--user-bg)";
+        document.body.append(probe);
+        const expected = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const style = getComputedStyle(el);
+        return { expected, color: style.backgroundColor, image: style.backgroundImage };
+      });
+      assert.equal(fill.image, "none", `${theme} keeps its own solid bubble`);
+      assert.equal(fill.color, fill.expected, `${theme} bubble uses its palette's --user-bg`);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: null });
 
   await openSettings();
   assert.equal(await width.inputValue(), "820");
@@ -106,6 +196,7 @@ export async function checkChatAppearance(page) {
   await fontSize.press("Home");
   await closeSettings();
   assert.equal(await font(textarea), "16px", "Mobile inputs retain the focus-zoom minimum");
+  assert.ok(await bubbleWidthShare(bubble) > desktopShare, "Phone bubbles should use more of the available row");
   await textarea.fill("A mobile draft wraps and resizes within the available space.");
   await fittedHeight();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
