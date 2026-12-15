@@ -52,7 +52,6 @@
   --nd-bloom-b: rgba(40, 70, 140, 0.06);
   --nd-vignette: rgba(22, 22, 44, 0.028);
 
-  --nd-syntax-command: #0b6bcb;
   --nd-syntax-flag: #96600a;
   --nd-syntax-string: #177f3a;
   --nd-syntax-variable: #0d7185;
@@ -115,7 +114,6 @@ html.dark:root {
   --nd-bloom-b: rgba(60, 90, 190, 0.12);
   --nd-vignette: rgba(0, 0, 0, 0.34);
 
-  --nd-syntax-command: #6cb6ff;
   --nd-syntax-flag: #e0a45e;
   --nd-syntax-string: #7bd88f;
   --nd-syntax-variable: #56d4dd;
@@ -186,7 +184,6 @@ html:root[style*="--font-ui"] {
   --accent-hover: var(--nd-accent-hover);
   --accent-contrast: var(--nd-accent-contrast);
   --user-bg: var(--nd-user-bg);
-  --syntax-command: var(--nd-syntax-command);
   --syntax-flag: var(--nd-syntax-flag);
   --syntax-string: var(--nd-syntax-string);
   --syntax-variable: var(--nd-syntax-variable);
@@ -202,7 +199,6 @@ html.dark:root[data-theme="dark"] {
   --accent-hover: var(--nd-accent-hover);
   --accent-contrast: var(--nd-accent-contrast);
   --user-bg: var(--nd-user-bg);
-  --syntax-command: var(--nd-syntax-command);
   --syntax-flag: var(--nd-syntax-flag);
   --syntax-string: var(--nd-syntax-string);
   --syntax-variable: var(--nd-syntax-variable);
@@ -953,7 +949,8 @@ html.dark .markdown-body strong {
   color: var(--nd-text) !important;
   font-weight: 500;
 }
-.chat-content [data-tool-state] .tool-call-name::before {
+.chat-content [data-tool-state] .tool-call-name::before,
+.chat-content [data-tool-state] .shell-command::before {
   content: "";
   display: inline-block;
   width: 5px;
@@ -963,10 +960,7 @@ html.dark .markdown-body strong {
   border-radius: 1px;
   background: var(--nd-dim);
 }
-.chat-content [data-tool-state="pending"] .tool-call-name::before {
-  background: var(--nd-dim);
-}
-.chat-content [data-tool-state="error"] .tool-call-name::before {
+.chat-content [data-tool-state="error"] :is(.tool-call-name, .shell-command)::before {
   background: var(--nd-negative);
 }
 .chat-content div[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],

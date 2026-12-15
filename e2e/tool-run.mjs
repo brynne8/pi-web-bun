@@ -28,10 +28,34 @@ export async function checkToolRunIndentation(page) {
     };
   });
   assert.equal(members.length, count, "the header counts the calls it reveals");
+  const checkCommand = async () => {
+    const style = await calls.first().locator(".shell-command").evaluate(command => {
+      const label = command.closest(".chat-content").querySelector(".tool-call-name");
+      const marker = el => {
+        const s = getComputedStyle(el, "::before");
+        return [s.content, s.width, s.height, s.backgroundColor, s.marginRight];
+      };
+      const executable = getComputedStyle(command.firstElementChild);
+      return {
+        marker: marker(command), reference: marker(label), color: executable.color,
+        text: getComputedStyle(label).color, weight: executable.fontWeight,
+      };
+    });
+    assert.equal(style.marker[0], '""', "the command starts with the tool status square");
+    assert.deepEqual(style.marker, style.reference);
+    assert.equal(style.color, style.text, "the executable uses the same foreground as tool names");
+    assert.ok(Number(style.weight) >= 600, "the executable stays bold");
+  };
+  await checkCommand();
   const [first] = members;
   assert.ok(first[0] > header[0], `calls start inside the header: ${first} vs ${header}`);
   assert.equal(first[1], header[1], "calls share the header's right edge");
   for (const edges of members) assert.deepEqual(edges, first, "every call aligns with its peers");
   assert.equal(await left(), before, "expanding the run must not indent the answer after it");
+  const command = calls.first().locator("button:has(.shell-command)");
+  await command.click();
+  assert.equal(await command.getAttribute("aria-expanded"), "true");
+  await checkCommand();
+  await command.click();
   console.log(`PASS: ${count} calls align inside their Bash run without moving the answer's left edge`);
 }

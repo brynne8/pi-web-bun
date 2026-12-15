@@ -48,7 +48,7 @@
   /* Shell-command tokens (lib/bash-highlight.ts). Every theme sets its palette
      on the root element, so these derive from whichever one is active and stay
      legible in light and dark alike. */
-  --syntax-command: var(--accent);
+  --syntax-command: var(--text);
   --syntax-flag: color-mix(in srgb, #7c3aed 72%, var(--text));
   --syntax-string: color-mix(in srgb, #d97706 78%, var(--text));
   --syntax-variable: color-mix(in srgb, #0d9488 76%, var(--text));
