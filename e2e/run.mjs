@@ -32,10 +32,13 @@ import { checkProjectNavigation, createProjectNavigationFixtures } from "./proje
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
+import { checkToolbar, toolbarUsage } from "./toolbar.mjs";
 
 async function checkHeadingActions(page) {
   const heading = page.locator(".chat-heading");
-  await heading.getByTitle("Branches", { exact: true }).waitFor({ state: "attached" });
+  const menu = heading.locator('.chat-heading-popover[role="menu"]');
+  const branches = menu.getByRole("menuitem", { name: "Branches", exact: true });
+  await heading.locator(".chat-session-info").waitFor();
   const more = heading.locator(".chat-heading-actions > button, [data-mobile-toolbar-more]");
   const buttons = heading.locator(".chat-heading-actions > button, [data-top-bar-group] > button, [data-mobile-toolbar] > button");
   const positions = () => buttons.evaluateAll(nodes => nodes.map(node => {
@@ -48,11 +51,12 @@ async function checkHeadingActions(page) {
   for (const expanded of [true, false]) {
     await more.click();
     assert.equal(await more.getAttribute("aria-expanded"), String(expanded));
-    await heading.locator(".chat-heading-popover, [data-mobile-toolbar-actions]").waitFor({ state: expanded ? "visible" : "hidden" });
+    await menu.waitFor({ state: expanded ? "visible" : "hidden" });
+    if (expanded) await branches.waitFor();
     assert.deepEqual(await positions(), closed, "More, session usage and Activity stay in place");
   }
   await more.click();
-  await heading.getByRole("button", { name: "Branches", exact: true }).click();
+  await branches.click();
   await heading.getByText("Inactive branch answer", { exact: true }).waitFor();
 }
 
@@ -206,7 +210,9 @@ try {
     message("old", "root", "assistant", "Inactive branch answer"),
     message("new", "root", "assistant", "Active branch answer"),
   ];
-  writeSession(BRANCH, branchEntries);
+  const toolbarEntries = structuredClone(branchEntries);
+  toolbarEntries.at(-1).message.usage = toolbarUsage;
+  writeSession(BRANCH, toolbarEntries);
   const toolResult = message("result", "call", "toolResult", [{ type: "text", text: "E2E tool output" }]);
   Object.assign(toolResult.message, { toolCallId: "t1", toolName: "bash", isError: false });
   const richEntries = [
@@ -802,7 +808,7 @@ try {
             .evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
           await pendingHistory;
           await page.locator(".chat-heading").getByRole("button", { name: "More actions", exact: true }).click();
-          await page.getByRole("button", { name: "Branches", exact: true }).click();
+          await page.locator(".chat-heading .chat-heading-popover").getByRole("menuitem", { name: "Branches", exact: true }).click();
           await page.getByText("E2E alternate history branch", { exact: true }).click();
           await page.locator("[data-entry-id='alternate']:not([data-message-role])").waitFor({ state: "visible" });
           await page.screenshot({ path: join(artifacts, "scroll-restore-branch.png") });
@@ -879,6 +885,10 @@ try {
         avoid: ["a line no turn here wrote"],
       });
       if (viewport.width > 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
+    }
+    // Last in this context: the toolbar exercises persisted desktop rail sizes.
+    if (plan.suites.has("interactions") && viewport.width > 640) {
+      await checkToolbar(page, base, BRANCH);
     }
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
     console.log(`PASS: ${viewport.width}px E2E suites: ${[...plan.suites].filter((suite) => !["sessions", "projects"].includes(suite)).join(", ")}`);
