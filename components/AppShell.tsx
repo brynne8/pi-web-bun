@@ -69,6 +69,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
+import { useFileHints } from "@/hooks/useFileHints";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { noteSessionNavigation } from "@/lib/session-view-prefetch";
@@ -658,6 +659,7 @@ export function AppShell() {
   // playing with no control in sight.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>("bg-tasks");
+  useFileHints(rightPanelOpen ? activeFileTabId : null);
   const [keptFileTabIds, setKeptFileTabIds] = useState<string[]>([]);
   const effectiveKeptFileTabIds = useMemo(
     () => updateKeptFileTabIds(
@@ -3166,7 +3168,7 @@ export function AppShell() {
       >
         {/* Activity and previews share the header, not the draggable tab strip. */}
         <div className="workspace-rail-head">
-          <strong>{activeBgTasksTab ? activityLabel : previewLabel}</strong>
+          <strong tabIndex={-1}>{activeBgTasksTab ? activityLabel : previewLabel}</strong>
           {resumePreview && (
             <button type="button" className="workspace-rail-switch"
               onClick={() => setActiveFileTabId(activeBgTasksTab ? resumePreview.id : "bg-tasks")}>
@@ -3179,7 +3181,7 @@ export function AppShell() {
             onClick={handleRightPanelExpandToggle}
             aria-controls="file-panel"
             aria-pressed={rightPanelFullWidth}
-            title={translate(rightPanelFullWidth ? "files.restorePanelWidth" : "files.expandPanel")}
+            data-file-hint={translate(rightPanelFullWidth ? "files.restorePanelWidth" : "files.expandPanel")}
             aria-label={translate(rightPanelFullWidth ? "files.restorePanelWidth" : "files.expandPanel")}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -3193,7 +3195,7 @@ export function AppShell() {
             onClick={() => setRightPanelOpen(false)}
             aria-controls="file-panel"
             aria-expanded={rightPanelOpen}
-            title={translate("files.hidePanel")}
+            data-file-hint={translate("files.hidePanel")}
             aria-label={translate("files.hidePanel")}
             className="right-panel-header-button"
           >

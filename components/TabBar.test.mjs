@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import vm from "node:vm";
+import { runStripped } from "../lib/__fixtures__/strip-types.mjs";
 import { createJiti } from "jiti";
 
 // tryNative: false — under Bun jiti would import TabBar.tsx natively and its
@@ -10,8 +12,8 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { TabBar, FilePicker, FilePickerRows, fileTabLabel } = await jiti.import("./TabBar.tsx");
-const { startFileDraft, setFileDraftText, endFileDraft } = await jiti.import("@/lib/file-drafts");
+const { TabBar, FilePicker, FilePickerRows, FilePickerFallback, FileTabsContext, fileTabLabel } = await jiti.import("./TabBar.tsx");
+const { startFileDraft, setFileDraftText, endFileDraft, getFileDraft, hasUnsavedFileDraft } = await jiti.import("@/lib/file-drafts");
 
 function renderPicker(component, tabs, mode) {
   return renderToStaticMarkup(React.createElement(I18nProvider, null,
@@ -44,16 +46,60 @@ test("the file list shows drafts, keeps mixed tabs and never exposes a managed r
     const trigger = renderPicker(FilePicker, tabs);
     const rows = renderPicker(FilePickerRows, tabs);
     assert.doesNotMatch(trigger + rows + renderPicker(TabBar, tabs), /private|pi-web-deadbeef/);
-    assert.ok(trigger.includes('title="src/cart.ts"'));
+    assert.ok(trigger.includes('data-file-hint="src/cart.ts"'));
     assert.match(rows, /data-sidebar-menu-autofocus="" aria-current="true" title="src\/cart.ts"/);
     assert.match(rows, /cart.ts •/);
     assert.match(rows, /aria-label="Close other\/cart.ts"/);
     assert.match(rows, /aria-label="\/project\/cart.ts"/);
     assert.match(rows, /aria-label="Terminal: shell"/);
-    assert.match(rows, /disabled="" title="Terminate terminal"/);
+    assert.match(rows, /disabled="" data-file-hint="Terminate terminal"/);
     assert.equal(rows.match(/data-sidebar-menu-item=/g).length, tabs.length);
   } finally {
     endFileDraft(path);
+  }
+});
+
+test("the active loading or error toolbar ends with a labelled close button", () => {
+  const tab = { id: "file:a", label: "a", filePath: "/a" };
+  const value = { tabs: [tab], activeTabId: tab.id, onSelectTab() {}, onCloseTab() {} };
+  const render = props => renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(FileTabsContext.Provider, { value: props }, React.createElement(FilePickerFallback))));
+  assert.equal(render(null), "");
+  const html = render(value);
+  assert.equal(html.match(/<button/g).length, 2);
+  assert.match(html, /class="file-viewer-close" data-file-hint="Close current file" aria-label="Close current file"[^>]*>.*<\/button><\/div><\/div>$/);
+});
+
+test("closing the current file keeps a refused draft and selects the other file only after confirmation", () => {
+  const source = readFileSync(new URL("./AppShell.tsx", import.meta.url), "utf8");
+  const start = source.indexOf("const handleCloseFileTab = useCallback");
+  const end = source.indexOf("\n  }, [", start);
+  assert.ok(start >= 0 && end > start);
+  const file = { id: "file:a", label: "a", filePath: "/a" };
+  const other = { id: "file:b", label: "b", filePath: "/b" };
+  let active = file.id;
+  let tabs = [file, other];
+  let discard = false;
+  const context = vm.createContext({
+    fileTabs: tabs, terminalTabs: [], LONG_LIVED_UI_TAB_PREFIX: "extension:",
+    window: { confirm: () => discard }, translate: key => key, hasUnsavedFileDraft, endFileDraft,
+    setFileTabs: update => { tabs = update(tabs); }, setActiveFileTabId: update => { active = update(active); },
+  });
+  const close = runStripped(source.slice(start, end).replace("const handleCloseFileTab = useCallback(", "(") + "\n})", context);
+  startFileDraft(file.filePath, { text: "old", base: "base", returnMode: "source" });
+  try {
+    setFileDraftText(file.filePath, "changed");
+    close(active);
+    assert.equal(getFileDraft(file.filePath).text, "changed");
+    assert.equal(active, file.id);
+    assert.deepEqual(tabs, [file, other]);
+    discard = true;
+    close(active);
+    assert.equal(getFileDraft(file.filePath), undefined);
+    assert.equal(active, other.id);
+    assert.deepEqual(tabs, [other]);
+  } finally {
+    endFileDraft(file.filePath);
   }
 });
 

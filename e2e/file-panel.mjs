@@ -60,7 +60,23 @@ export async function checkFilePanel(page, filePath) {
   const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
   const picker = panel.locator(".file-picker-trigger:visible");
-  assert.equal(await picker.getAttribute("title"), path);
+  assert.equal(await picker.getAttribute("data-file-hint"), path);
+  if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) {
+    const close = panel.locator(".file-viewer-close:visible");
+    const hint = page.locator(".file-action-hint");
+    const collapse = panel.getByRole("button", { name: "Hide side panel", exact: true });
+    await collapse.hover();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), "Hide side panel");
+    await close.hover();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), await close.getAttribute("aria-label"));
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "hidden" });
+    await picker.hover();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), path);
+  }
   assert.equal(await panel.getByRole("tablist").count(), 0);
   await picker.press("ArrowDown");
   const current = page.locator('.file-picker-row [aria-current="true"]');

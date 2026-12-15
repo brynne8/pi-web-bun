@@ -59,12 +59,42 @@ export function fileTabLabel(tab: Tab, tabs: Tab[]): string {
   return displayPath;
 }
 
+// The next viewer owns a different toolbar. Never steal focus from a dialog or editor.
+function focusNextPreview(control: ".file-picker-trigger" | ".file-viewer-close") {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) {
+      const next = document.querySelector<HTMLElement>(`#file-panel ${control}, #file-panel [role="tab"][aria-selected="true"]`)
+        ?? document.querySelector<HTMLElement>("#file-panel .workspace-rail-head strong");
+      next?.focus({ preventScroll: true });
+    }
+  });
+}
+
+export function CloseCurrentFileButton() {
+  const tabs = useContext(FileTabsContext);
+  const { t } = useI18n();
+  if (!tabs) return null;
+  const label = t("files.closeCurrent");
+  const close = () => {
+    tabs.onCloseTab(tabs.activeTabId);
+    focusNextPreview(".file-viewer-close");
+  };
+  return (
+    <button type="button" className="file-viewer-close" data-file-hint={label} aria-label={label} onClick={close}>
+      <ActionIcon name="close" size={17} />
+    </button>
+  );
+}
+
 export function FilePickerFallback() {
   const tabs = useContext(FileTabsContext);
   if (!tabs) return null;
   return (
     <div className="file-viewer-toolbar">
-      <div className="file-viewer-controls"><FilePicker {...tabs} /></div>
+      <div className="file-viewer-controls">
+        <FilePicker {...tabs} />
+        <CloseCurrentFileButton />
+      </div>
     </div>
   );
 }
@@ -85,17 +115,12 @@ export function FilePicker({ tabs, activeTabId, onSelectTab, onCloseTab, onReord
     setOpener(null);
     if (close) onCloseTab(id);
     else onSelectTab(id);
-    // The next viewer has its own trigger; the old one is now hidden.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) {
-        document.querySelector<HTMLElement>('#file-panel .file-picker-trigger, #file-panel [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-      }
-    });
+    focusNextPreview(".file-picker-trigger");
   };
   return (
     <>
       <button type="button" className="file-picker-trigger" aria-haspopup="dialog" aria-expanded={!!opener}
-        title={workspaceDisplayPath(active.filePath)} aria-label={label + ": " + name + (mode ? " · " + mode : "")}
+        data-file-hint={workspaceDisplayPath(active.filePath)} aria-label={label + ": " + name + (mode ? " · " + mode : "")}
         onClick={event => setOpener(event.currentTarget)}
         onKeyDown={event => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -174,7 +199,7 @@ export function FilePickerRows({ tabs, activeTabId, onSelectTab, onCloseTab, onR
             {description && <small><span>{description}</span></small>}
           </span>
         </button>
-        <button type="button" disabled={tab.closing} title={close} aria-label={close + " " + (tab.kind ? itemName : path)}
+        <button type="button" disabled={tab.closing} data-file-hint={close} aria-label={close + " " + (tab.kind ? itemName : path)}
           onClick={() => onCloseTab(tab.id)}><ActionIcon name="close" /></button>
       </div>
     );

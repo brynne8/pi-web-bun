@@ -131,7 +131,7 @@ test("all viewer types use the compact file bar; only public paths reach More an
   assert.match(bar, /const displayPath = workspaceDisplayPath\(filePath\)/);
   assert.match(bar, /file-menu-path" dir="auto">\{displayPath\}/);
   assert.match(bar, /copyText\(displayPath\)/);
-  assert.match(bar, /tabs.onCloseTab\(tabs.activeTabId\)/);
+  assert.match(bar, /\{editActions\}[\s\S]*<MoreIcon [^>]*\/><\/button>\s*<\/div>\s*<CloseCurrentFileButton \/>\s*<\/div>/);
   assert.match(source, /!editing && !isBinary && showingSource && \(/);
   assert.match(source, /<FilePickerFallback \/>/);
 });
