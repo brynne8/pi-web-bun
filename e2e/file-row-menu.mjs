@@ -29,14 +29,8 @@ const LABEL = {
 };
 
 /** Right-clicks the middle of a row — where a reader aims, and where an action button used to be. */
-async function rightClickRow(page, locator) {
-  await locator.scrollIntoViewIfNeeded();
-  const box = await locator.boundingBox();
-  assert.ok(box, "the row has a box to right-click");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // down+up rather than click({ button: "right" }): the pair e2e/sidebar.mjs uses for a session row.
-  await page.mouse.down({ button: "right" });
-  await page.mouse.up({ button: "right" });
+async function rightClickRow(locator) {
+  await locator.click({ button: "right" });
 }
 
 const itemNames = async (menu) =>
@@ -71,12 +65,11 @@ async function waitUntilGone(filePath) {
 async function openMenuWithRevert(page, fileRow, menu, refreshButton, label = LABEL.revert) {
   for (let attempt = 0; attempt < 8; attempt++) {
     if (attempt > 0 && refreshButton) await refreshButton.click().catch(() => {});
-    await rightClickRow(page, fileRow);
-    if (await menu.isVisible().catch(() => false)) {
-      if ((await itemNames(menu)).includes(label)) return;
-      await page.keyboard.press("Escape");
-      await menu.waitFor({ state: "detached", timeout: 5_000 });
-    }
+    await rightClickRow(fileRow);
+    await menu.waitFor();
+    if ((await itemNames(menu)).includes(label)) return;
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached", timeout: 5_000 });
     await delay(750);
   }
   assert.fail("the row never came back with a change to undo");
@@ -126,7 +119,7 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
     const res = await fetch("/api/open-in-explorer");
     return res.json();
   });
-  await rightClickRow(page, fileRow);
+  await rightClickRow(fileRow);
   const menu = page.getByRole("menu", { name: `Actions for ${name}` });
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   const items = await itemNames(menu);
@@ -142,7 +135,7 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
 
   // 4. Download is the file's own bytes.
   const downloadWait = page.context().waitForEvent("download", { timeout: 20_000 });
-  await rightClickRow(page, fileRow);
+  await rightClickRow(fileRow);
   await page.getByRole("menu").getByRole("menuitem", { name: LABEL.download }).first().click();
   const download = await downloadWait;
   // The bytes are the contract; the suggested name is the browser's to derive from the response
@@ -154,7 +147,7 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
   const dirRow = body.locator("[data-file-row-is-dir='true']").first();
   if (await dirRow.count()) {
     const dirName = (await dirRow.getAttribute("data-file-row-path")).split(/[\\/]/).filter(Boolean).pop();
-    await rightClickRow(page, dirRow);
+    await rightClickRow(dirRow);
     const dirMenu = page.getByRole("menu", { name: `Actions for ${dirName}` });
     await dirMenu.waitFor({ state: "visible", timeout: 5_000 });
     const dirItems = await itemNames(dirMenu);
@@ -169,7 +162,7 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
   const composer = page.locator(".chat-input-textarea");
   await composer.waitFor({ state: "visible", timeout: 10_000 });
   await composer.fill("");
-  await rightClickRow(page, fileRow);
+  await rightClickRow(fileRow);
   await page.getByRole("menu").getByRole("menuitem", { name: LABEL.mention }).first().click();
   // The composer is cleared above, so its first non-empty value is the mention's writing:
   // waiting for that is the state this reads, not a moment after the click.
@@ -231,7 +224,7 @@ export async function checkFileRowRevert(page, filePath, name, committedText, ed
   await menu.waitFor({ state: "detached", timeout: 5_000 });
 
   // 4. Shift on the item is the reader saying they know: straight to it, no question.
-  await rightClickRow(page, fileRow);
+  await rightClickRow(fileRow);
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   await page.keyboard.down("Shift");
   await menu.getByRole("menuitem", { name: LABEL.revert }).first().click();
@@ -252,7 +245,7 @@ export async function checkFileRowRevert(page, filePath, name, committedText, ed
   // No refresh here: the undo already had the explorer re-read Git, and the listing is
   // only a moment behind.
   for (let attempt = 0; attempt < 8; attempt++) {
-    await rightClickRow(page, fileRow);
+    await rightClickRow(fileRow);
     if (await menu.isVisible().catch(() => false)) {
       const after = await itemNames(menu);
       if (!after.includes(LABEL.revert)) {
@@ -308,7 +301,7 @@ export async function checkFileRowRevertDelete(page, filePath, name) {
   await menu.waitFor({ state: "detached", timeout: 5_000 });
 
   // 4. The question's own button deletes the file, and the row goes with it.
-  await rightClickRow(page, fileRow);
+  await rightClickRow(fileRow);
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   await menu.getByRole("menuitem", { name: LABEL.delete }).first().click();
   await question.waitFor({ state: "visible", timeout: 5_000 });
@@ -343,7 +336,7 @@ export async function checkFileRowRevertFolder(page, dirPath, name, underFile, c
   const question = page.getByText("Revert this folder?");
 
   // 1. A folder with changed files under it offers the undo.
-  await rightClickRow(page, dirRow);
+  await rightClickRow(dirRow);
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   assert.ok((await itemNames(menu)).includes(LABEL.revert), "a folder with changes under it offers the undo");
 
@@ -368,7 +361,7 @@ export async function checkFileRowRevertFolder(page, dirPath, name, underFile, c
   // 4. The confirmed answer covers the whole folder: the tracked file back to
   // HEAD's bytes, the untracked one gone, and the toast counts what it did.
   // HEAD's bytes are `committed` as the fixture committed them, newline included.
-  await rightClickRow(page, dirRow);
+  await rightClickRow(dirRow);
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   await menu.getByRole("menuitem", { name: LABEL.revert }).first().click();
   await question.waitFor({ state: "visible", timeout: 5_000 });

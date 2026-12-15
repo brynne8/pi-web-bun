@@ -35,7 +35,7 @@ export async function showSidebarSessions(page) {
 }
 
 /**
- * On a desktop both regions show by default; "Separate tab" brings the tabs
+ * The desktop drawer opens over the sessions; "Separate tab" brings the tabs
  * back and "Below sessions" returns, the file tree mounted throughout: its
  * own root stays on the page and its file search keeps its query, which a
  * remount would lose (open folders would come back from the per-folder
@@ -49,7 +49,7 @@ export async function checkFilesPlacement(page) {
   const tablist = page.getByRole("tablist", { name: "Sidebar view", exact: true });
   await sessions.waitFor();
   await files.waitFor();
-  assert.equal(await tablist.count(), 0, "No tabs while the files sit below the sessions");
+  assert.equal(await tablist.count(), 0, "Drawer mode needs no tab strip");
   await showSidebarFiles(page);
   assert.equal(await page.locator("#session-sidebar-panel-sessions").getAttribute("inert"), "");
   const fileSearch = page.getByRole("button", { name: "Search files", exact: true });

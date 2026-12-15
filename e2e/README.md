@@ -9,6 +9,13 @@ npm run test:e2e:install   # downloads the WebKit build only; never Chromium
 npm run test:e2e
 ```
 
+Locally with Bun, use `bun e2e/run.mjs` (dev) or, in an isolated checkout
+with its own dependencies, `bun node_modules/.bin/vite build` followed by
+`E2E_SERVER_MODE=start bun e2e/run.mjs`. Keep WebKit runs serial. Reproduce
+CI with `E2E_SUITE=transcript`, `interactions`, and `settings,sessions,projects`
+in separate invocations. Also run without a filter: a full run shares a server
+across both widths, which can expose fixture leaks between browser contexts.
+
 These tests drive Apple WebKit (`playwright`'s `webkit` build) through `launchBrowser`
 in `e2e/browser.mjs`; Chromium is not used and must not be reintroduced.
 
@@ -19,8 +26,10 @@ Three entry points share that browser, and only one of them is a gate:
 - `npm run test:e2e:themes` (`e2e/themes.mjs`) and `npm run test:terminal`
   (`e2e/terminal.mjs`) are manual: they drive a dev server the developer already has
   running (themes) or start their own (terminal), and neither is in CI. Themes carries
-  the palette's contrast floors, which no unit test can take over; terminal's
-  monospace-font assertion stays red on WebKit on purpose (see `docs/agents/tests.md`).
+  the palette's contrast floors. Use `E2E_BASE_URL` to target an isolated server
+  with an empty agent directory. Terminal checks live font changes, reattachment
+  and workspace isolation with real shells. Its touch test supplies clipboard text
+  without reading or overwriting the host clipboard.
 - `e2e/pdf-page-fragment.mjs` is history: nothing runs it, and its `#page=` path was
   measured against a Chromium PDF viewer this suite does not use.
 
@@ -65,12 +74,12 @@ Coverage:
   `hooks/useSkipOffscreenRows.ts`).
 - Desktop and mobile scrolling load two consecutive older pages. Each response
   has the expected IDs, no gaps or duplicates, and the messages appear once in
-  the chat. A small session checks pagination through the root.
+  the chat. A smaller session checks the reading position on return after pagination.
 - Branch context follows the selected leaf and excludes the other branch. The
   leaf and root pages are a route test (`context-route.test.mjs`).
 - Markdown, code blocks, and real tool-call/tool-result blocks render.
 - A merged tool run reads as a level: its "bash ×N" header counts the calls, and opening it sets
-  those calls inside the header while the rows after the run come back on the header's own edge.
+  those calls inside the header while the following answer keeps its original left edge.
   Measured on the compacted session's 48-call run; rows outside the viewport hold no content, so the
   header is brought to the top first (`e2e/tool-run.mjs`).
 - Chat width and font size persist, existing drafts resize, and short settings
@@ -78,15 +87,16 @@ Coverage:
 - Interface/chat and monospace font lists and weights apply live, survive
   refresh, sync between tabs and reset independently without changing width or
   font size. Headings and Markdown emphasis retain their weights.
-- On a desktop the sidebar shows the files below the sessions; Settings ›
+- On a desktop Files opens a drawer over the sessions; Settings ›
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
-- Unknown sessions and paths outside the fixture project are rejected.
+- Opening a missing session does not select another chat. Path rejection belongs
+  to the files route tests, not this browser check.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
-  `color-scheme`, is stored, and its name fits its swatch. The desktop run also
-  checks each palette's text contrast (WCAG AA), a reload keeping the choice,
-  System following the browser's scheme, and the arrow keys.
+  `color-scheme`, is stored, and its name fits its swatch. All three widths check
+  contrast (4.5 for text and links, 3.0 for muted metadata), reload, System
+  following the browser's scheme, and arrow keys.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   WebKit, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click and the row
@@ -94,7 +104,7 @@ Coverage:
   a new tab while the original keeps its own; both tabs keep their session
   through reloads; pinned and archived rows link the same way; nothing
   creates, copies or prompts a session; a missing session's link selects none
-  in a fresh profile; a keyboard Fork puts focus on the copy row's link.
+  in a fresh profile; a keyboard Fork puts focus on the copy row's button.
 - Project groups offer Open in new tab (`project-navigation.mjs`, desktop and
   mobile WebKit): the current linked worktree, another project's root,
   and a pinned project without sessions open as fresh composers. Reload keeps
@@ -117,7 +127,8 @@ Coverage:
   no model is called (`composer-focus.mjs`).
 - Text typed at full speed reaches the composer with no character lost
   (`composer-focus.mjs`).
-- A local extension checks dialog keyboard navigation, Esc cancellation,
+- A local extension uses a separate session per viewport so a previous agent or
+  result cannot satisfy the next assertion. It checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
   inserts at the caret.
@@ -129,12 +140,11 @@ Coverage:
   banner too, before any prompt.
 - A new session never starts in a folder the sidebar knows is gone
   (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
-  `<repo>-worktrees/` worktree's session, New starts in the repository at
-  once; from a removed plain project folder's session, New (its tooltip says
-  the folder is gone), the project's "+" and Ctrl+Alt+N open "Select
-  directory". Cancel keeps the session selected and gives focus back; the
-  chosen folder gets the fresh composer. Another project's "+" and New in a
-  folder that exists start at once. No session is created.
+  `<repo>-worktrees/` worktree, Continue offers its repository. From a removed
+  plain project, New and Ctrl+Alt+N open the project chooser, while the group's
+  + asks for a directory. Keyboard navigation covers search, Browse, creating
+  a folder and backing out one level at a time. Cancel preserves the selection
+  and draft; choosing a folder opens a fresh composer without creating a session.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.

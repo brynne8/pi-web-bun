@@ -833,6 +833,8 @@ try {
         await checkFileRowMenu(page, previewFile, "preview.html", filePanelFixture);
         // The undo, on the repository fixture: it asks first, and Shift is the way past the question.
         await page.goto(`${base}/?session=${REVERT}`, { waitUntil: "domcontentloaded" });
+        // The dock exists before the sidebar restores its persisted drawer state.
+        await page.getByText("E2E revert reply", { exact: true }).waitFor();
         await checkFileRowRevert(page, trackedFile, "tracked.txt", committedText, editedText);
         // The delete half of the same item: a file Git never held goes away, asked first.
         await checkFileRowRevertDelete(page, scratchFile, "scratch.txt");
