@@ -241,6 +241,21 @@ try {
   ];
   Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model" });
   writeSession(RICH, richEntries);
+  // Running an extension starts a resident agent and appends messages. Never let a
+  // later viewport inherit its model state or match the previous dialog's result.
+  const extensionIds = [];
+  if (plan.suites.has("interactions")) {
+    const dir = join(agentDir, "extension-dialogs");
+    mkdirSync(dir);
+    for (const { width } of plan.viewports) {
+      const id = `e2e-extension-${width}`;
+      extensionIds.push(id);
+      writeSession(id, [
+        message("user", null, "user", `Extension dialogs at ${width}px`),
+        { ...richEntries.at(-1), parentId: "user" },
+      ], dir);
+    }
+  }
   const codeBackgroundEntries = [
     message("user", null, "user", "E2E code background"),
     message("answer", "user", "assistant", [{ type: "text", text:
@@ -393,7 +408,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [...extensionIds, LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -787,6 +802,7 @@ try {
           await page.getByText("Scroll up to load earlier messages", { exact: true })
             .evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
           await pendingHistory;
+          await page.locator(".chat-heading").getByRole("button", { name: "More actions", exact: true }).click();
           await page.getByRole("button", { name: "Branches", exact: true }).click();
           await page.getByText("E2E alternate history branch", { exact: true }).click();
           await page.locator("[data-entry-id='alternate']:not([data-message-role])").waitFor({ state: "visible" });
@@ -806,6 +822,8 @@ try {
     if (plan.suites.has("interactions")) {
       await checkFilePanel(page, previewFile);
       await checkLargeHtmlStorage(page, largeStorageFile);
+      await page.goto(`${base}/?session=e2e-extension-${viewport.width}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("E2E final answer", { exact: true }).waitFor();
       await checkExtensionDialogs(page, artifacts, viewport.width);
       await checkExtensionDialogSizing(page, viewport.width);
       await checkComposerFocus(page, { base, sessionId: RICH });
@@ -848,10 +866,10 @@ try {
           if (await showSidebar.isVisible()) await showSidebar.click();
         });
         await hideSidebar.waitFor({ state: "visible" });
-        // The files sit below the sessions on a desktop; Settings › General ›
+        // Files open in a drawer on a desktop; Settings › General ›
         // File browser brings the tabs back, and goes back.
         await checkFilesPlacement(page);
-        console.log("PASS: files below the sessions by default, tabs from Settings and back");
+        console.log("PASS: file drawer, separate tabs and back preserve the search");
         await checkModelDiscovery(page);
       }
       await checkModelContext(page);

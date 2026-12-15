@@ -162,8 +162,8 @@ export async function checkExtensionDialogs(page, artifacts, width) {
     // A command's card placed in the panel opens in a right-panel tab beside an idle session:
     // its props draw it, its messages reach the extension, and the tab's close cancels it.
     {
-      const panelToggle = page.getByRole("button", { name: /^(Show|Hide) file panel$/ }).first();
-      const panelWasOpen = (await panelToggle.getAttribute("aria-label")) === "Hide file panel";
+      const collapse = page.locator("#file-panel").getByRole("button", { name: "Hide side panel", exact: true });
+      const panelWasOpen = await page.locator("#file-panel").evaluate(panel => panel.classList.contains("right-panel-open"));
       await page.mouse.move(0, 0);
       await page.locator("[data-minimap-preview-box]").waitFor({ state: "hidden" });
       await page.locator("textarea").last().fill("/e2e-dialog card");
@@ -175,14 +175,21 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       // The panel opens with motion: click once the card stops moving, not where the button was mid-way.
       await waitUntilSteady(page.locator("[data-long-lived-ui] iframe"));
       const cardSurfaces = await page.locator("[data-long-lived-ui]").evaluate((element) => {
-        const panelContent = element.parentElement;
+        const panel = element.closest("#file-panel");
+        const sample = document.createElement("span");
+        sample.style.backgroundColor = "var(--bg)";
+        panel.append(sample);
+        const themeBackground = getComputedStyle(sample).backgroundColor;
+        sample.remove();
         return {
           cardBackground: getComputedStyle(element).backgroundColor,
-          panelBackground: panelContent ? getComputedStyle(panelContent).backgroundImage : "none",
+          panelBackground: getComputedStyle(panel).backgroundColor,
+          themeBackground,
         };
       });
       assert.equal(cardSurfaces.cardBackground, "rgba(0, 0, 0, 0)", "The card leaves the panel's design surface visible");
-      assert.notEqual(cardSurfaces.panelBackground, "none", "The right panel keeps its themed surface");
+      assert.notEqual(cardSurfaces.panelBackground, "rgba(0, 0, 0, 0)");
+      assert.equal(cardSurfaces.panelBackground, cardSurfaces.themeBackground, "The right panel uses the workspace surface");
       const frame = page.frameLocator("[data-long-lived-ui] iframe");
       await frame.getByRole("button", { name: "Count 0", exact: true }).click();
       await frame.getByRole("button", { name: "Count 1", exact: true }).waitFor();
@@ -190,9 +197,7 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       await page.locator("[data-long-lived-ui]").waitFor({ state: "detached" });
       await page.getByText("E2E card result: undefined", { exact: true }).waitFor({ state: "attached" });
       // A phone's panel covers the toolbar's toggle, so hide it with the panel's own button.
-      if (!panelWasOpen && (await panelToggle.getAttribute("aria-label")) === "Hide file panel") {
-        await page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true }).click();
-      }
+      if (!panelWasOpen) await collapse.click();
     }
 
     const timed = await start("timeout");

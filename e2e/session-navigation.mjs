@@ -48,6 +48,15 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   const panel = (target) => target.locator("#session-sidebar-panel-sessions");
   const row = (target, id, where = "recent") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
   const control = (target, id, where = "recent") => row(target, id, where).locator("button.session-tree-main");
+  // The archive footer is virtualized too. More fixture sessions can put it
+  // outside the mounted window even after the archive request completes.
+  const archiveFooter = async target => {
+    const tree = panel(target).locator(".session-tree-scroll");
+    await tree.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const footer = tree.locator('[data-row-key="footer-archived"] button');
+    await footer.waitFor();
+    return footer;
+  };
   const content = {
     [a.id]: (target) => target.locator(`[data-entry-id="${a.entry}"]:not([data-message-role])`).filter({ hasText: a.text }),
     [b.id]: (target) => target.locator(`[data-entry-id="${b.entry}"]:not([data-message-role])`).filter({ hasText: b.text }),
@@ -226,12 +235,12 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await setFlag(row(page, b.id).getByRole("button", { name: "Archive", exact: true }), "archived", true);
     await row(page, b.id).waitFor({ state: "detached" });
     await expectShows(page, a.id);
-    await panel(page).locator('[data-row-key="footer-archived"] button').click();
+    await (await archiveFooter(page)).click();
     await control(page, b.id, "archive").waitFor();
     assert.equal(await control(page, b.id, "archive").getAttribute("href"), null);
     tab = await newTab(() => control(page, b.id, "archive").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id, { archived: true });
-    await panel(tab).locator('[data-row-key="footer-archived"]').waitFor();
+    await archiveFooter(tab);
     assert.equal(await control(tab, b.id).count(), 0, "the archived chat is not in recents");
     await tab.close();
     await row(page, b.id, "archive").hover();
