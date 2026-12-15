@@ -146,13 +146,14 @@ export async function checkFilePanel(page, filePath) {
       assert.equal(await page.locator("#session-sidebar").evaluate(el => el.inert), false);
     }
     await toggle.click();
-    await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
-    await page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    await panel.getByRole("button", { name: "Hide side panel", exact: true }).click();
+    await page.locator(".chat-activity-toggle").click();
+    await panel.getByRole("button", { name: "File preview", exact: true }).click();
     assert.equal(await toggle.getAttribute("aria-pressed"), "false", "Reopening returns to the split layout");
     assert.equal(await width(), originalWidth);
     assert.equal(await frame.evaluate(() => window.previewInstance), instance);
   }
-  await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
+  await panel.getByRole("button", { name: "Hide side panel", exact: true }).click();
   console.log(`PASS: file panel width and preview state at ${page.viewportSize().width}px`);
 }
 
@@ -174,6 +175,6 @@ export async function checkLargeHtmlStorage(page, filePath) {
   assert.deepEqual(JSON.parse(await frame.locator("html").getAttribute("data-large-storage")), {
     value: "ready", session: "separate", mode: "CSS1Compat",
   });
-  await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
+  await panel.getByRole("button", { name: "Hide side panel", exact: true }).click();
   console.log(`PASS: full-file sandboxed HTML storage preview at ${page.viewportSize().width}px`);
 }

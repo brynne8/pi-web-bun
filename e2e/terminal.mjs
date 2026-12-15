@@ -101,9 +101,12 @@ try {
     // session rows in its sessions: one above the other on a desktop, tabs on a phone.
     const showTab = (name) => (name === "Files" ? showSidebarFiles(page) : showSidebarSessions(page));
     const filesPanel = page.locator("#session-sidebar-panel-files");
-    const showPanel = () => page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    const showPanel = async () => {
+      await page.locator(".chat-activity-toggle").click();
+      await page.locator("#file-panel .workspace-rail-switch").click();
+    };
     const hidePanel = async () => {
-      const button = page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true, includeHidden: true });
+      const button = page.locator("#file-panel").getByRole("button", { name: "Hide side panel", exact: true, includeHidden: true });
       if (await button.getAttribute("aria-expanded") === "true") await button.click();
     };
     try {
