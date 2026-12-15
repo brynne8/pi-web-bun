@@ -89,9 +89,12 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await newButton.click();
       await chooser.waitFor();
     };
+    const choose = chooser.getByRole("button", { name: "Choose or create a project", exact: true });
+    const browse = chooser.getByRole("button", { name: "Browse or create a folder…", exact: true });
+    const search = chooser.getByRole("searchbox");
     const browseFromWorkplace = async () => {
-      await chooser.getByRole("button", { name: "Choose or create a project", exact: true }).click();
-      await chooser.getByRole("button", { name: "Select directory…", exact: true }).click();
+      await choose.click();
+      await browse.click();
       await picker.waitFor();
     };
     const selectedId = () => page.evaluate(() =>
@@ -153,7 +156,25 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
       await openWorkplace();
-      await chooser.getByRole("button", { name: /^Continue in / }).click();
+      assert.ok(await focused(chooser.getByRole("button", { name: /^Continue in / })));
+      await page.keyboard.press("ArrowDown");
+      assert.ok(await focused(choose));
+      await page.keyboard.press("Enter");
+      await search.waitFor();
+      assert.ok(await focused(search));
+      const repo = chooser.getByText(fixture.worktree.root, { exact: true });
+      assert.equal(await repo.count(), 0, "the primary project is omitted from recents");
+      await search.fill(fixture.worktree.root);
+      await repo.waitFor();
+      await page.keyboard.press("ArrowDown");
+      assert.ok(await focused(repo.locator("..")));
+      await page.keyboard.press("Escape");
+      assert.equal(await search.inputValue(), "");
+      assert.ok(await focused(search));
+      await page.keyboard.press("Escape");
+      assert.ok(await focused(choose));
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       assert.equal(await picker.count(), 0);
@@ -162,9 +183,25 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await open(fixture.plain);
       assert.equal(await selectedId(), fixture.plain.id);
       await openWorkplace();
-      await browseFromWorkplace();
+      await choose.click();
+      await search.fill("no matching project here");
+      await page.keyboard.press("Tab");
+      assert.ok(await focused(browse));
+      await page.keyboard.press("Enter");
+      await pickerSettled();
+      await picker.getByRole("button", { name: "New directory", exact: true }).click();
+      await picker.getByRole("dialog", { name: "Create directory" }).waitFor();
+      await page.keyboard.press("Escape");
+      await picker.getByRole("dialog", { name: "Create directory" }).waitFor({ state: "detached" });
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });
-      await cancelKeeps(fixture.plain, newButton);
+      await cancelKeeps(fixture.plain, browse);
+      assert.equal(await search.inputValue(), "no matching project here");
+      await page.keyboard.press("Escape");
+      assert.equal(await search.inputValue(), "");
+      await page.keyboard.press("Escape");
+      assert.ok(await focused(choose));
+      await page.keyboard.press("Escape");
+      await chooser.waitFor({ state: "hidden" });
 
       // The project's "+" in its group header does the same. Once the
       // pointer has left the group its "+" is hidden, so a click's Cancel

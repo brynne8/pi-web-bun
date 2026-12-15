@@ -226,6 +226,17 @@ export function orderProjects(choices: readonly ProjectChoice[], recent: readonl
   return [...choices].sort((a, b) => (rank.get(a.key) ?? recent.length) - (rank.get(b.key) ?? recent.length));
 }
 
+export function workplacePrimary(cwd: string | null, current: ProjectChoice | null, projects: readonly ProjectChoice[]) {
+  if (cwd && current && !isManagedWorkspace(cwd)) return { cwd, project: current, continuing: true };
+  const recent = projects[0];
+  return recent ? { cwd: recent.root, project: recent, continuing: false } : null;
+}
+
+export function workplaceProjects(projects: readonly ProjectChoice[], primary: ProjectChoice | undefined, query: string) {
+  if (query.trim()) return searchProjects(projects, query);
+  return projects.filter(item => item.key !== primary?.key && item.root !== primary?.root);
+}
+
 export function searchProjects(choices: readonly ProjectChoice[], query: string): ProjectChoice[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [...choices];

@@ -155,6 +155,15 @@ test("the default desktop sidebar opens on sessions with a closed files drawer",
   assert.match(html, /<dialog class="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true">/);
 });
 
+test("New without a project puts Choose or create first and temporary work last", () => {
+  const dialog = render().match(/<dialog class="sidebar-workplace".*?<\/dialog>/s)?.[0];
+  assert.ok(dialog);
+  assert.deepEqual([...dialog.matchAll(/<strong>(.*?)<\/strong>/g)].map(match => match[1]), [
+    "Choose or create a project", "Work outside a project",
+  ]);
+  assert.match(dialog, /class="sidebar-workplace-door is-next is-primary"/);
+});
+
 test("the fold's and the archive view's motions in the CSS last as long as the hook's phase", async () => {
   const { SIDEBAR_MOTION_MS } = await jiti.import("@/hooks/useSidebarMotion.ts");
   // A phase ends on its element's own end event, else a little after

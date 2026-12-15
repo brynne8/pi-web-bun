@@ -73,7 +73,7 @@ import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
-  mergeProjectChoices, orderProjects, searchProjects,
+  mergeProjectChoices, orderProjects, searchProjects, workplacePrimary, workplaceProjects,
   newSessionContextKey,
   newSessionCwdIsGone,
   newSessionCwdOf,
@@ -612,7 +612,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // project order is first saved from the full details.
   const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
+  const [explicitCwd, setSelectedCwd] = useState<string | null>(null);
+  const [initialRecentCwd, setInitialRecentCwd] = useState<string | null>(null);
+  const selectedCwd = explicitCwd ?? initialRecentCwd;
   const [homeDir, setHomeDir] = useState<string>("");
   // Open for the files tab's project list, or for the composer's bar ("new-session").
   const [customPathOpen, setCustomPathOpen] = useState<false | "files" | "new-session">(false);
@@ -893,8 +895,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
 
   const drawerToggleRef = useRef<HTMLButtonElement>(null);
   const workplaceDialogRef = useRef<HTMLDialogElement>(null);
-  const [workplaceSnapshot, setWorkplaceSnapshot] = useState<ProjectChoice[] | null>(null);
-  const [workplaceQuery, setWorkplaceQuery] = useState<string | null>(null);
+  const [projectPage, setProjectPage] = useState<{
+    projects: ProjectChoice[]; primary?: ProjectChoice; query: string; browsing: boolean;
+  } | null>(null);
+  const browsing = projectPage?.browsing ?? false;
   const [workplaceError, setWorkplaceError] = useState<string | null>(null);
   const [workplaceBusy, setWorkplaceBusy] = useState(false);
 
@@ -1496,7 +1500,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         if (initialSessionLinked) showToast(t("sidebar.sessionNotFound"));
       }
       const projects = orderProjects(getRecentProjects(allSessions), visits.projects);
-      if (projects.length > 0) setSelectedCwd(projects[0].root);
+      if (projects.length > 0) setInitialRecentCwd(projects[0].root);
     }
   }, [allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
 
@@ -1737,12 +1741,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     openFolderForNewSession((target) => startNewSessionInRef.current(target), opener);
   }, [openFolderForNewSession]);
 
-  const newSessionButtonRef = useRef<HTMLButtonElement>(null);
+  const closeWorkplace = () => {
+    workplaceDialogRef.current?.close();
+    setProjectPage(null);
+  };
   const handleNewSession = useCallback(() => {
     const dialog = workplaceDialogRef.current;
     if (!dialog) return false;
     if (!dialog.open) {
-      setWorkplaceQuery(null);
+      setProjectPage(null);
       setWorkplaceError(null);
       setCustomPathError(null);
       dialog.showModal();
@@ -1752,15 +1759,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   }, []);
   startNewSessionRef.current = handleNewSession;
 
-  const pickWorkplace = (cwd: string) => {
+  const pickWorkplace = (cwd: string, remember = false) => {
     if (workplaceBusy || customPathValidating) return;
     setWorkplaceError(null);
     folderPickRef.current = (target) => {
-      workplaceDialogRef.current?.close();
+      closeWorkplace();
       startNewSessionInRef.current(target);
     };
     folderReturnFocusRef.current = null;
-    void commitCustomPath(cwd, { remember: false, purpose: "new-session" });
+    void commitCustomPath(cwd, { remember, purpose: "new-session" });
   };
 
   const createScratchWorkplace = async () => {
@@ -1947,12 +1954,73 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // tree is rebuilt on every refresh and running poll; the bar above a fresh
   // composer hears of it only when something it shows changed.
   const workplaceBasename = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
-  const workplaceProject = projectChoiceList[0];
-  const workplaceCwd = newSessionCwd && !newSessionCwdGone && !isManagedWorkspace(newSessionCwd) ? newSessionCwd : workplaceProject?.root;
-  const workplaceProjectName = workplaceCwd ? (workplaceCwd === newSessionCwd ? (projectNames?.[selectedProject?.key ?? ""] ?? workplaceBasename(selectedProject?.root ?? workplaceCwd)) : undefined) ?? workplaceBasename(workplaceCwd) : "";
+  const primary = workplacePrimary(
+    explicitCwd && !newSessionCwdGone ? newSessionCwd : null,
+    selectedProject && withProjectAlias(selectedProject, projectNames),
+    newSessionCwdGone ? projectChoiceList.filter(item => item.root !== newSessionCwd) : projectChoiceList,
+  );
   const projectHits = useMemo(() => sessionSearchQuery.trim()
     ? searchProjects(projectChoiceList, sessionSearchQuery).slice(0, 5) : [], [projectChoiceList, sessionSearchQuery]);
-  const workplaceMatches = workplaceQuery === null ? [] : searchProjects(workplaceSnapshot ?? projectChoiceList, workplaceQuery);
+  const workplaceMatches = useMemo(() => projectPage
+    ? workplaceProjects(projectPage.projects, projectPage.primary, projectPage.query) : [], [projectPage]);
+  const workplaceDisabled = workplaceBusy || customPathValidating;
+  const term = projectPage?.query.trim();
+  const workplaceFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (workplaceDisabled || !workplaceDialogRef.current?.open) return;
+    const selector = workplaceFocus.current;
+    workplaceFocus.current = null;
+    if (selector) workplaceDialogRef.current.querySelector<HTMLElement>(selector)?.focus();
+    else if (!browsing && (workplaceError || customPathError)) {
+      workplaceDialogRef.current.querySelector<HTMLElement>("input, .sidebar-workplace-door")?.focus();
+    }
+  }, [projectPage, workplaceDisabled, workplaceError, customPathError, browsing]);
+
+  const backWorkplace = () => {
+    if (workplaceDisabled) return;
+    setCustomPathError(null);
+    setWorkplaceError(null);
+    if (projectPage?.browsing) {
+      workplaceFocus.current = ".sidebar-workplace-browse";
+      setProjectPage({ ...projectPage, browsing: false });
+    } else if (projectPage) {
+      workplaceFocus.current = ".is-next";
+      setProjectPage(null);
+    } else closeWorkplace();
+  };
+  const escapeWorkplace = () => {
+    if (workplaceDisabled) return;
+    if (!browsing && projectPage?.query) {
+      setCustomPathError(null);
+      workplaceFocus.current = "input";
+      setProjectPage({ ...projectPage, query: "" });
+    } else backWorkplace();
+  };
+  const workplaceKeyDown = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      escapeWorkplace();
+      return;
+    }
+    if (event.key === "Enter" && !browsing && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      "input:enabled, button:enabled:not(.sidebar-workplace-head *, .directory-picker-head *)",
+    )).filter(item => !item.closest("[inert]"));
+    // Tab follows the page. Arrows from search go straight through results, then Browse.
+    const browse = items.findIndex(item => item.classList.contains("sidebar-workplace-browse"));
+    if (browse >= 0) items.push(...items.splice(browse, 1));
+    if (!items.length) return;
+    const index = items.indexOf(event.target as HTMLElement);
+    const next = event.key === "ArrowDown" ? index + 1 : (index < 0 ? -1 : index - 1);
+    items[(next + items.length) % items.length].focus();
+  };
   const newSessionContext = useMemo<NewSessionContext | null>(() => {
     if (!selectedCwd || !selectedProject || isManagedWorkspace(selectedCwd)) return null;
     const listed = showWorktreeSwitcher && worktreeState !== null;
@@ -3589,44 +3657,62 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
     >
-      <dialog ref={workplaceDialogRef} className="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true"
-        onCancel={(event) => { if (workplaceBusy || customPathValidating) event.preventDefault(); }}>
-        <div className="sidebar-workplace-head">
-          <h2 id="sidebar-workplace-title">{t("sidebar.chooseWorkplace")}</h2>
-          <button type="button" onClick={() => workplaceDialogRef.current?.close()} disabled={workplaceBusy || customPathValidating} aria-label={t("sidebar.cancel")}>×</button>
-        </div>
-        {workplaceCwd && (
-          <button type="button" className="sidebar-workplace-door is-primary" autoFocus disabled={workplaceBusy || customPathValidating} onClick={() => pickWorkplace(workplaceCwd)}>
-            <strong>{t("sidebar.continueProject", { project: workplaceProjectName })}</strong><small>{workplaceCwd}</small>
-          </button>
-        )}
-        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => void createScratchWorkplace()}>
-          <strong>{t("sidebar.outsideProject")}</strong>
-          <small>{t("sidebar.temporaryHint")}</small>
-        </button>
-        <button type="button" className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} aria-expanded={workplaceQuery !== null} aria-controls="sidebar-workplace-projects" onClick={() => { setWorkplaceSnapshot(projectChoiceList); setWorkplaceQuery(workplaceQuery === null ? "" : null); }}>
-          <strong>{t("sidebar.chooseNewProject")}</strong>
-        </button>
-        {workplaceQuery !== null && <form id="sidebar-workplace-projects" onSubmit={(event) => { event.preventDefault(); if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root); }}>
-          <input type="search" autoFocus value={workplaceQuery} disabled={workplaceBusy || customPathValidating} maxLength={200}
-            aria-label={t("sidebar.searchKnownProjects")} placeholder={t("sidebar.searchKnownProjects")}
-            onChange={(event) => setWorkplaceQuery(event.target.value)} />
-          <div className="sidebar-workplace-projects">
-            {workplaceQuery.trim() && workplaceMatches.length === 0 && (
-              <p role="status">{t("sidebar.projectQueryEmpty", { query: workplaceQuery.trim() })}</p>
-            )}
-            {workplaceMatches.map((item) => (
-              <button type="button" key={item.key} className="sidebar-workplace-door" disabled={workplaceBusy || customPathValidating} onClick={() => pickWorkplace(item.root)}>
-                <strong>{item.alias ?? workplaceBasename(item.root)}</strong><small>{item.root}</small>
-              </button>
-            ))}
+      <dialog ref={workplaceDialogRef} className={browsing ? "sidebar-workplace is-browsing" : "sidebar-workplace"} aria-labelledby={browsing ? undefined : "sidebar-workplace-title"} aria-modal="true"
+        aria-label={browsing ? t("directoryPicker.selectDirectory") : undefined}
+        onKeyDown={workplaceKeyDown} onCancel={(event) => { event.preventDefault(); escapeWorkplace(); }}>
+        {browsing ? (
+          <DirectoryPicker initialPath={customPathValue} busy={customPathValidating} error={customPathError}
+            onBack={backWorkplace} onCancel={closeWorkplace} onSelect={(path) => pickWorkplace(path, true)} />
+        ) : <>
+          <div className="sidebar-workplace-head">
+            {projectPage && <button type="button" disabled={workplaceDisabled} onClick={backWorkplace} aria-label={t("sidebar.backToSessions")}>←</button>}
+            <h2 id="sidebar-workplace-title">{t(projectPage ? "sidebar.chooseNewProject" : "sidebar.chooseWorkplace")}</h2>
+            <button type="button" onClick={closeWorkplace} disabled={workplaceDisabled} aria-label={t("i18n.close")}>×</button>
           </div>
-          <button type="button" className="sidebar-workplace-browse" disabled={workplaceBusy || customPathValidating} onClick={() => {
-            workplaceDialogRef.current?.close();
-            askFolderForNewSession(newSessionButtonRef.current);
-          }}>{t("sidebar.browseOrCreate")}</button>
-        </form>}
-        {(workplaceError || customPathError) && !customPathOpen && <p role="alert">{workplaceError ?? customPathError}</p>}
+          {!projectPage ? <>
+            {primary && (
+              <button type="button" className="sidebar-workplace-door is-primary" disabled={workplaceDisabled} onClick={() => pickWorkplace(primary.cwd)}>
+                <strong>{t(primary.continuing ? "sidebar.continueProject" : "sidebar.lastUsedProject", { project: primary.project.alias ?? workplaceBasename(primary.project.root) })}</strong>
+                <small>{primary.cwd}</small>
+              </button>
+            )}
+            <button type="button" className={primary ? "sidebar-workplace-door is-next" : "sidebar-workplace-door is-next is-primary"} disabled={workplaceDisabled} onClick={() => {
+              setCustomPathError(null);
+              setWorkplaceError(null);
+              const projects = primary && !projectChoiceList.some(item => item.key === primary.project.key)
+                ? [primary.project, ...projectChoiceList] : projectChoiceList;
+              setProjectPage({ projects, primary: primary?.project, query: "", browsing: false });
+            }}>
+              <strong>{t("sidebar.chooseNewProject")}</strong>
+            </button>
+            <button type="button" className="sidebar-workplace-door" disabled={workplaceDisabled} onClick={() => void createScratchWorkplace()}>
+              <strong>{t("sidebar.outsideProject")}</strong>
+              <small>{t("sidebar.temporaryHint")}</small>
+            </button>
+          </> : <>
+            <input type="search" autoFocus={projectPage.projects.length > 0} value={projectPage.query} disabled={workplaceDisabled} maxLength={200}
+              aria-label={t("sidebar.searchKnownProjects")} placeholder={t("sidebar.searchKnownProjects")}
+              onChange={(event) => {
+                setCustomPathError(null);
+                setProjectPage({ ...projectPage, query: event.target.value });
+              }} />
+            <button type="button" autoFocus={!projectPage.projects.length} className="sidebar-workplace-browse" disabled={workplaceDisabled} onClick={() => {
+              setCustomPathError(null);
+              setProjectPage({ ...projectPage, browsing: true });
+            }}>{t("sidebar.browseOrCreate")}</button>
+            <p className="sidebar-workplace-hint" role="status">{term ? t("sidebar.projectResults", { count: workplaceMatches.length }) : t("sidebar.recentProjects")}</p>
+            <div key={term} className="sidebar-workplace-projects">
+              {!workplaceMatches.length && <p role="status">{term ? t("sidebar.projectQueryEmpty", { query: term })
+                : t(projectPage.primary ? "sidebar.noOtherProjects" : "sidebar.noKnownProjects")}</p>}
+              {workplaceMatches.map(item => (
+                <button type="button" key={item.key} className="sidebar-workplace-door" disabled={workplaceDisabled} onClick={() => pickWorkplace(item.root)}>
+                  <strong>{item.alias ?? workplaceBasename(item.root)}</strong><small>{item.root}</small>
+                </button>
+              ))}
+            </div>
+          </>}
+          {(workplaceError || customPathError) && !customPathOpen && <p role="alert">{workplaceError ?? customPathError}</p>}
+        </>}
       </dialog>
       {customPathOpen && (
         <DirectoryPicker
@@ -3692,7 +3778,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         <button
           type="button"
           className="sidebar-new-button"
-          ref={newSessionButtonRef}
           onClick={handleNewSession}
           title={t("sidebar.chooseWorkplace")}
         >
