@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "./ActionIcon";
 import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, type UIEvent as ReactUIEvent } from "react";
 import type { SessionInfo } from "@/lib/types";
 import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib/session-family";
@@ -127,7 +128,6 @@ import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarM
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
   ArchiveIcon,
-  ChangesIcon,
   CheckIcon,
   ChevronIcon,
   DotIcon,
@@ -148,12 +148,10 @@ import {
   PinIcon,
   PinOffIcon,
   PlusIcon,
-  RefreshIcon,
   RestoreIcon,
   RevealIcon,
   RevertIcon,
   SearchIcon,
-  TerminalIcon,
   TrashIcon,
   UploadIcon,
 } from "./SidebarIcons";
@@ -3490,9 +3488,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
 
   // The files' keys: below the sessions in the files section's header row,
   // in the files tab in the row under the picker. Always the same ones in
-  // the same places; without a folder they wait, disabled. Their icons are
-  // 13px in the header row (smaller keys there, beside the label), 14px in the
-  // files tab's row.
+  // the same places; without a folder they wait, disabled.
   const keyIconSize = stacked ? 13 : 14;
   const terminalButton = (
     <ToolbarIconButton
@@ -3500,7 +3496,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       disabled={!explorerCwd || !onOpenTerminal}
       title={t("terminal.open")}
     >
-      <TerminalIcon size={keyIconSize} />
+      <ActionIcon name="terminal" />
     </ToolbarIconButton>
   );
   const uploadButton = (
@@ -3546,7 +3542,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       title={t("sidebar.refreshExplorer")}
       done={explorerRefreshDone}
     >
-      {explorerRefreshDone ? <CheckIcon size={keyIconSize} /> : <RefreshIcon size={keyIconSize} />}
+      {explorerRefreshDone ? <CheckIcon size={16} /> : <ActionIcon name="refresh" />}
     </ToolbarIconButton>
   );
   const ignoredFilesButton = (className?: string) => (
@@ -3583,7 +3579,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       title={t("sidebar.changedFiles", { count: changesCount })}
       pressed={!changesKeyDisabled && !changesCollapsed}
     >
-      <ChangesIcon size={keyIconSize} />
+      <ActionIcon name="changes" />
     </ToolbarIconButton>
   );
 

@@ -15,6 +15,7 @@ const jiti = createJiti(import.meta.url, {
   tryNative: false,
 });
 const React = await jiti.import("react");
+const { SettingsSectionIcon } = await jiti.import("./SettingsSectionIcon.tsx");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, canClearBuiltinCommandInput, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
 const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
@@ -539,6 +540,12 @@ test("the composer offers skills beside model selection in an open directory", (
     })));
   assert.match(html, /class="composer-skills" aria-haspopup="menu" aria-expanded="false"/);
   assert.match(html, /class="model-selector is-toolbar/);
+  for (const [section, button] of [["models", "model-selector"], ["skills", "composer-skills"]]) {
+    const settings = renderToStaticMarkup(React.createElement(SettingsSectionIcon, { section }));
+    const control = html.split(`class="${button}`)[1].split("</button>")[0];
+    assert.match(control, /<svg width="17" height="17"/);
+    assert.equal(control.match(/<path d="[^"]+"/)[0], settings.match(/<path d="[^"]+"/)[0]);
+  }
 });
 
 test("keeps the model selector visible when a model error leaves no options", () => {
@@ -614,7 +621,11 @@ test("the attach button takes any file when the chat handles them, and images on
   // No accept list and no capture: phones offer files, the photo library and the camera.
   assert.doesNotMatch(fileInput(html), /accept=|capture=/);
 
-  assert.match(fileInput(render({})), /accept="image\/\*"/);
+  const attachButton = (markup) => markup.split('title="Attach files"')[1].split("</button>")[0];
+  assert.match(attachButton(html), /<path d="M20 11 11 20a5.66/);
+  const images = render({});
+  assert.match(fileInput(images), /accept="image\/\*"/);
+  assert.match(attachButton(images), /<polyline points="21 15 16 10 5 21"/);
 });
 
 test("picked files go to the chat's attach handler, or attach as images without one (#1101)", () => {

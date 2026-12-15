@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "./ActionIcon";
 import { isManagedWorkspace } from "@/lib/project-groups";
 
 import React, { memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, KeyboardEvent } from "react";
@@ -3184,11 +3185,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 e.currentTarget.style.color = attachedImages.length ? "var(--accent)" : "var(--text-muted)";
               }}
             >
-              <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
+              {onAttachFiles ? <ActionIcon name="attachment" /> : (
+                <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <polyline points="21 15 16 10 5 21" />
+                </svg>
+              )}
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
             {modelAvailability === "none" && onOpenModelSettings ? (
@@ -3222,9 +3225,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     setSkillAnchor({ opener, rect: opener.getBoundingClientRect() });
                     void Promise.resolve(onLoadSlashCommands()).catch(() => setSkillAnchor(null));
                   }}>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M3 4h6v6H3zM3 14h6v6H3zM14 14h6v6h-6zM17 2v9m-4.5-4.5h9" />
-                  </svg>{t("chat.skills")}
+                  <ActionIcon name="skills" />{t("chat.skills")}
                 </button>
                 {skillAnchor && (
                   <SidebarMenu open sheet={isMobile} title={t("chat.skills")} ariaLabel={t("chat.skills")}
@@ -3255,9 +3256,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           }}>
             <button type="button" title={t("chat.moreControls")} aria-label={t("chat.moreControls")}
               aria-expanded={controlsMenuOpen} onClick={() => setControlsMenuOpen((open) => !open)}>
-              <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <path d="M2 5h3m4 0h7M2 13h7m4 0h3" /><circle cx="7" cy="5" r="2"/><circle cx="11" cy="13" r="2"/>
-              </svg>
+              <ActionIcon name="controls" />
             </button>
             <div className="chat-extra-actions" hidden={!controlsMenuOpen}>
             {onThinkingLevelChange && (
@@ -3479,10 +3478,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     {isCompacting ? (
                       <><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compacting")}</span>}</>
                     ) : (
-                      <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
-                        <line x1="10" y1="14" x2="3" y2="21" /><line x1="21" y1="3" x2="14" y2="10" />
-                      </svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}</>
+                      <><ActionIcon name="compact" />{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}</>
                     )}
                   </button>
                 </div>
@@ -3603,10 +3599,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 transition: "background 0.15s, box-shadow 0.15s",
               }}
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="2" y1="7" x2="11" y2="7" />
-                <polyline points="7.5 3 12 7 7.5 11" />
-              </svg>
+              <ActionIcon name="send" />
             </button>
           )
         )}
