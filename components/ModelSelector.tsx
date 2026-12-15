@@ -49,6 +49,15 @@ interface ModelSelectorProps {
 
 const MODEL_FILTER_THRESHOLD = 8;
 
+// Reserve the distinguishing suffix before letting the prefix ellipsize.
+export function mobileModelParts(name: string) {
+  const chars = Array.from(name);
+  const size = chars.length > 14 && name.match(/\d+(?:\.\d+)?B\b/i)?.[0];
+  if (size) return { prefix: chars.slice(0, 5).join("") + "…", suffix: size };
+  if (chars.length <= 6) return { prefix: name, suffix: "" };
+  return { prefix: chars.slice(0, -3).join(""), suffix: chars.slice(-3).join("") };
+}
+
 export function filterModelOptions(options: ModelSelectorOption[], query: string): ModelSelectorOption[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   if (!normalizedQuery) return options;
@@ -174,6 +183,7 @@ export function ModelSelector({
     setFilter("");
   }, [locked]);
 
+  const mobileName = isMobile && variant === "toolbar" && value ? mobileModelParts(currentName) : null;
   const buttonStyle: CSSProperties = variant === "field"
     ? {
         display: "flex",
@@ -196,12 +206,12 @@ export function ModelSelector({
         display: "flex",
         alignItems: "center",
         justifyContent: isMobile ? "flex-start" : undefined,
-        gap: 6,
+        gap: isMobile ? 4 : 6,
         width: isMobile ? "100%" : undefined,
         maxWidth: isMobile ? "100%" : 220,
         // As tall as ChatInput's other controls: 44px on a phone.
         height: isMobile ? 44 : 32,
-        padding: isMobile ? "8px 10px" : "8px 12px",
+        padding: isMobile ? "8px 3px" : "8px 12px",
         overflow: "hidden",
         border: "none",
         borderRadius: 9,
@@ -237,7 +247,7 @@ export function ModelSelector({
     >
       <button
         type="button"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? (mobileName ? currentName : undefined)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={busy || undefined}
@@ -275,7 +285,14 @@ export function ModelSelector({
         ) : (
           <ActionIcon name="model" />
         )}
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentName}</span>
+        {mobileName ? (
+          <span style={{ display: "flex", minWidth: 0, whiteSpace: "pre" }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{mobileName.prefix}</span>
+            <span style={{ flexShrink: 0 }}>{mobileName.suffix}</span>
+          </span>
+        ) : (
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentName}</span>
+        )}
         {variant === "field" && (
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, color: "var(--text-dim)" }}>
             <polyline points="6 9 12 15 18 9" />
@@ -445,5 +462,5 @@ export function ModelSelector({
 }
 
 function OptionLabel({ label }: { label: string }) {
-  return <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
+  return <span className="model-option-name" title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
 }

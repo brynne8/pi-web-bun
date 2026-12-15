@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, jsx: { runtime: "automatic" } });
-const { ModelSelector, filterModelOptions, groupModelOptions } = await jiti.import("./ModelSelector.tsx");
+const { ModelSelector, filterModelOptions, groupModelOptions, mobileModelParts } = await jiti.import("./ModelSelector.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 function render(props) {
@@ -20,6 +20,17 @@ function render(props) {
     ),
   );
 }
+
+test("mobile model labels reserve the version or parameter count even when the prefix shrinks", () => {
+  assert.deepEqual(mobileModelParts("GPT-5"), { prefix: "GPT-5", suffix: "" });
+  assert.deepEqual(mobileModelParts("Claude Sonnet 4.6"), { prefix: "Claude Sonnet ", suffix: "4.6" });
+  for (const size of ["30B", "480B"]) {
+    const name = `Qwen3-Coder-${size}-A3B-Instruct`;
+    assert.deepEqual(mobileModelParts(name), { prefix: "Qwen3…", suffix: size });
+    const option = { provider: "qwen", modelId: name, name };
+    assert.ok(render({ options: [option], value: option }).includes(name));
+  }
+});
 
 test("filters model options by model name, id, provider, and provider/id", () => {
   const options = [

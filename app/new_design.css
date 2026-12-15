@@ -1107,6 +1107,28 @@ html.dark .markdown-body strong {
 /* ══ composer ══════════════════════════════════════════════════════════ */
 
 .chat-input-shell { padding-block: 10px 14px !important; }
+.composer-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.composer-image { position: relative; flex: none; }
+.composer-image > button > img {
+  display: block; width: 56px; height: 56px; object-fit: cover;
+  border-radius: 6px; border: 1px solid var(--border);
+}
+.composer-image-remove {
+  position: absolute; top: -4px; right: -4px;
+  display: flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; border-radius: 50%;
+  background: var(--bg-panel); border: 1px solid var(--border);
+  color: var(--text-muted); cursor: pointer;
+}
+@media (max-width: 640px) {
+  .composer-images { flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+  .composer-image { display: flex; gap: 4px; background: var(--bg-panel); border-radius: 8px; }
+  .composer-image > button { width: 44px; height: 44px; }
+  .composer-image > button > img { width: 32px; height: 32px; margin: auto; }
+  .composer-image-remove { position: static; background: none; border: none; border-radius: 8px; }
+  .composer-image-remove svg { width: 14px; height: 14px; }
+  .model-selector [role="option"] .model-option-name { white-space: normal; overflow-wrap: anywhere; }
+}
 .chat-write {
   position: relative;
   container: write / inline-size;

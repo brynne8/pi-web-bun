@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -1142,6 +1143,30 @@ test("modelSupportsImageInput warns only when modality info is known and lacks i
   assert.equal(modelSupportsImageInput({ provider: "x", modelId: "missing" }, modelList), true);
   assert.equal(modelSupportsImageInput(null, modelList), true);
   assert.equal(modelSupportsImageInput({ provider: "ollama", modelId: "text-only" }, undefined), true);
+});
+
+test("phone attachments scroll in one row with separate 44px targets and model options wrap", () => {
+  const css = readFileSync(new URL("../app/new_design.css", import.meta.url), "utf8");
+  const phone = css.match(/@media \(max-width: 640px\)\s*\{\s*\.composer-images\s*\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(phone);
+  assert.match(phone, /\.composer-images\s*\{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto/);
+  assert.match(phone, /\.composer-image > button\s*\{[^}]*width: 44px;[^}]*height: 44px/);
+  assert.match(phone, /\.composer-image-remove\s*\{[^}]*position: static/);
+  assert.match(phone, /\.model-option-name\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere/);
+});
+
+test("five draft images each have separate numbered preview and removal buttons", () => {
+  const draftKey = "new:/tmp/image-strip";
+  const images = Array.from({ length: 5 }, (_, i) => ({ data: btoa(String(i)), mimeType: "image/png" }));
+  setDraft(draftKey, { value: "", images });
+  try {
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+      React.createElement(ChatInput, { draftKey, onSend() {}, onAbort() {}, isStreaming: false })));
+    const actions = Array.from(html.matchAll(/<button[^>]*aria-label="((?:Preview image|Remove): \d+)"/g), m => m[1]);
+    assert.deepEqual(actions, images.flatMap((_, i) => [`Preview image: ${i + 1}`, `Remove: ${i + 1}`]));
+  } finally {
+    clearDraft(draftKey);
+  }
 });
 
 test("renders image warnings for known text-only defaults without an explicit model selection", () => {
