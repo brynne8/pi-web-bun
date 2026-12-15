@@ -191,7 +191,6 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
       tree,
       activeLeafId: "a1",
       onLeafChange() {},
-      open: true,
       hasSession: true,
       locked,
     }),
@@ -200,15 +199,14 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
 
   const unlocked = render(false);
   assert.match(unlocked, /second answer/);
-  assert.equal((unlocked.match(/cursor:pointer/g) ?? []).length, 3);
+  assert.equal((unlocked.match(/<button /g) ?? []).length, 2);
+  assert.doesNotMatch(unlocked, /disabled=""/);
   assert.doesNotMatch(unlocked, new RegExp(lockedNotice));
 
   const locked = render(true);
   assert.match(locked, /second answer/);
   assert.match(locked, new RegExp(lockedNotice));
-  // Only the panel header stays clickable; branch rows are not.
-  assert.equal((locked.match(/cursor:pointer/g) ?? []).length, 1);
-  assert.equal((locked.match(/cursor:default/g) ?? []).length, 2);
+  assert.equal((locked.match(/disabled=""/g) ?? []).length, 2);
 });
 
 test("the embedded tree marks just the current compressed row, including while locked", () => {
@@ -217,7 +215,7 @@ test("the embedded tree marks just the current compressed row, including while l
     node(msg("u4", "user", "another root"))];
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(BranchNavigator, {
-      tree, activeLeafId: "u2", embedded: true, hasSession: true, locked: true, onLeafChange() {},
+      tree, activeLeafId: "u2", hasSession: true, locked: true, onLeafChange() {},
     }),
   ));
   assert.equal(html.match(/aria-current="true"/g).length, 1);
@@ -241,7 +239,6 @@ test("a branch label cut at 40 characters never cuts an emoji in half", () => {
       tree,
       activeLeafId: "a1",
       onLeafChange() {},
-      open: true,
       hasSession: true,
     }),
   ));

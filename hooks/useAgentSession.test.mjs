@@ -230,7 +230,7 @@ test("forking stays available during a run while in-session branch switches wait
   assert.match(leafChangeSource, /if \(bashRunningRef\.current \|\| agentRunningRef\.current \|\| isCompacting\) return;/);
   assert.match(source, /const branchSwitchLocked = agentRunning \|\| bashRunning \|\| isCompacting;/);
   assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked\)/);
-  assert.match(appShellSource, /<BranchNavigator embedded[^>]*?onLeafChange=[\s\S]*?locked=\{branchSwitchLocked\}/);
+  assert.match(appShellSource, /<BranchNavigator tree=\{branchTree\}[\s\S]*?locked=\{branchSwitchLocked\}/);
 });
 
 test("first user messages expose both branch actions and edit before their own entry", () => {

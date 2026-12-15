@@ -2375,7 +2375,7 @@ export function AppShell() {
                 </button>
               </div>
               {activeTopPanel === "branches" && (
-                <BranchNavigator embedded tree={branchTree} activeLeafId={branchActiveLeafId}
+                <BranchNavigator tree={branchTree} activeLeafId={branchActiveLeafId}
                   onLeafChange={(id) => { dismissToolbar(); handleBranchLeafChange(id); }}
                   locked={branchSwitchLocked} hasSession={showChat} />
               )}
