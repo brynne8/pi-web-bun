@@ -1,5 +1,13 @@
 # Sessions, branching and live events
 
+## Cached automatic compaction
+
+In an ordinary main session, `lib/cache-aware-compaction.ts` observes OpenAI Responses requests. It keeps only SHA-256 fingerprints of request options and individual input items, and the last reply's usage. The session cache key, route, tools and rendered input up to pi's first kept entry must match. A tool call and its results cannot straddle the cut. The model registry formats the projected prefix again; its payload hook checks the match before dispatch. It appends one handoff request, disables tools and uses no agent loop. The handoff covers both history and a split turn. Only the checkpoint enters the branch. Pi handles retention, cancellation and continuation.
+
+The previous input must be at least 8,192 tokens, at least 90% cached and less than two minutes old. Known cache rates at or above half the input price skip the attempt; zero-priced catalogs rely on observed reads. At least 4,096 output tokens must fit even before subtracting the retained tail. A cache miss can cost more than pi's truncated summary. A usable reply still counts, and a cold summary disables further attempts for that route in the live session. A billed but unusable reply is an extra usage entry before native fallback.
+
+Manual and overflow compactions, side chats, chat-only sessions, subagents, competing compaction hooks and extra request/header transforms stay on pi's path. A changed prefix also falls back. A new checkpoint changes the next request's prefix; its first read may still be cold.
+
 ## AgentSession lifecycle (`lib/rpc-manager.ts`)
 - The class is `lib/agent-session-wrapper.ts`, the module `lib/rpc-manager.ts` re-exports; what starts, keeps and queries wrappers stays in `lib/rpc-manager.ts`.
 - One `AgentSessionWrapper` per session id in `globalThis.__piSessions` (`globalThis` survives vinext's dev-server hot reload; a module-level Map does not). Concurrent `startRpcSession()` calls share one start Promise (`globalThis.__piStartLocks`). Idle timeout: 10 minutes (`PI_WEB_IDLE_TIMEOUT_MS`, `0` disables).

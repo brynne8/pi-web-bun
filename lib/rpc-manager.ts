@@ -36,6 +36,7 @@ import { createPlatformInfoExtension } from "./platform-info.ts";
 import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions.ts";
 import { type DebugMcpHost, type DebugPendingReport, type DebugSessionLifecycle, type DebugWrapperSnapshot } from "./debug-types.ts";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy.ts";
+import { createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
 import { createOmitEmptyToolsExtension } from "./omit-empty-tools.ts";
 import { createStrictToolArgsExtension } from "./tool-args-strict.ts";
 import { createBashCommandNormalizeExtension } from "./bash-command-normalize.ts";
@@ -991,6 +992,13 @@ export async function startRpcSession(
                 bgTasks: isBgTasksEnabled,
               }),
               createOmitEmptyToolsExtension(),
+              ...(isSideChat ? [] : [createCacheAwareCompactionExtension((): boolean => {
+                const extensions = services.resourceLoader.getExtensions().extensions;
+                const count = (event: string) => extensions.reduce((n, ext) => n + (ext.handlers.get(event)?.length ?? 0), 0);
+                // Leave custom summaries and provider transforms entirely to their owners.
+                return count("session_before_compact") === 1 && count("before_provider_request") === 2 &&
+                  count("before_provider_headers") === 0;
+              })]),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),
