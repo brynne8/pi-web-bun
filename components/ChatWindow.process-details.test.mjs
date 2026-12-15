@@ -130,6 +130,8 @@ test("a merged run's header is a call's card, drawn in the run's own state", () 
   const css = readFileSync(new URL("../app/new_design.css", import.meta.url), "utf8");
   assert.match(css, /\.chat-content \[data-tool-state\] \{/);
   assert.match(source, /data-tool-state=\{state\}/);
+  assert.match(source, /className="tool-call-name"[^>]*>\{toolName\}/);
+  assert.match(css, /\[data-tool-state\] \.tool-call-name::before/);
   // The state is the run's own: a failed member colours it, a member still running keeps it
   // neutral, and a part pi never ran keeps the done look its own cards have.
   assert.match(source, /state=\{runToolState\(calls, toolResults, toolClocks, group\.items\.some\(\(entry\) => entry\.callsNotRun === true\)\)\}/);

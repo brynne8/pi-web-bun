@@ -863,11 +863,11 @@ html.dark .markdown-body strong {
   background: var(--nd-hover);
   color: var(--nd-text);
 }
-.chat-content [data-tool-state] span[style*="font-weight: 600"] {
+.chat-content [data-tool-state] .tool-call-name {
   color: var(--nd-text) !important;
   font-weight: 500;
 }
-.chat-content [data-tool-state] span[style*="font-weight: 600"]::before {
+.chat-content [data-tool-state] .tool-call-name::before {
   content: "";
   display: inline-block;
   width: 5px;
@@ -877,10 +877,10 @@ html.dark .markdown-body strong {
   border-radius: 1px;
   background: var(--nd-dim);
 }
-.chat-content [data-tool-state="pending"] span[style*="font-weight: 600"]::before {
+.chat-content [data-tool-state="pending"] .tool-call-name::before {
   background: var(--nd-dim);
 }
-.chat-content [data-tool-state="error"] span[style*="font-weight: 600"]::before {
+.chat-content [data-tool-state="error"] .tool-call-name::before {
   background: var(--nd-negative);
 }
 .chat-content div[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],

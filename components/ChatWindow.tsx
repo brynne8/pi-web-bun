@@ -446,7 +446,7 @@ function ToolRunRow({ count, toolName, durationMs, forceOpen, children, t, local
             }}
             title={open ? t("chat.collapseProcess") : t("chat.expandProcess")}
           >
-            <span style={{ color: TOOL_RUN_NAME_COLOR, fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}>{toolName}</span>
+            <span className="tool-call-name" style={{ color: TOOL_RUN_NAME_COLOR, fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}>{toolName}</span>
             <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>{label.slice(toolName.length)}</span>
             {durationMs !== undefined && (
               <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatTurnDuration(durationMs, locale)}</span>
