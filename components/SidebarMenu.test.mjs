@@ -55,6 +55,13 @@ function surface(props = {}) {
   })));
 }
 
+test("an independent ignored-files toggle is a checkbox, not a radio choice", () => {
+  for (const checked of [false, true]) {
+    const html = surface({ items: [{ type: "item", id: "ignored", label: "Ignored", checkbox: true, checked, onSelect: noop }] });
+    assert.ok(html.includes(`role="menuitemcheckbox" aria-checked="${checked}"`));
+  }
+});
+
 test("the menu waits for the client before portaling, so server markup is empty", () => {
   const html = renderToStaticMarkup(h(SidebarMenu, {
     open: true,

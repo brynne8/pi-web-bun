@@ -55,7 +55,7 @@ export async function checkFilesPlacement(page) {
   const draft = page.locator(".chat-input-textarea");
   const chat = page.url();
   await draft.fill("unsent while browsing files");
-  await files.locator(".workspace-project-dock button").click();
+  await files.locator(".workspace-project-dock .is-project").click();
   await page.getByRole("menuitemradio", { name: "git-project", exact: true }).click();
   await files.locator('[data-file-row-path$="/tracked.txt"]').first().waitFor();
   await files.locator(".sidebar-session-project").click();
@@ -65,8 +65,15 @@ export async function checkFilesPlacement(page) {
   await draft.fill("");
   const fileSearch = page.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
-  // The drawer always renders search. Only the Files tab has a header toggle.
+  const scroll = files.locator(".sidebar-files-scroll");
+  const beforeSearch = await scroll.boundingBox();
+  await fileSearch.click();
+  assert.deepEqual(await scroll.boundingBox(), beforeSearch);
   await fileQuery.fill("e2e-placement");
+  await fileQuery.press("Enter");
+  await fileQuery.waitFor({ state: "detached" });
+  await fileSearch.click();
+  assert.equal(await fileQuery.inputValue(), "e2e-placement");
   // FileExplorer's root, not the scroll box the sidebar always renders around it.
   const tree = await page.locator("#session-sidebar-panel-files .sidebar-files-scroll > *").first().elementHandle();
   const choose = async (label) => {
@@ -87,7 +94,7 @@ export async function checkFilesPlacement(page) {
   assert.equal(await page.locator(".sidebar-files-section").count(), 0);
   await showSidebarFiles(page);
   await page.getByRole("tabpanel", { name: "Files", exact: true }).waitFor();
-  await fileSearch.click();
+  if (!await fileQuery.isVisible()) await fileSearch.click();
   assert.equal(await fileQuery.inputValue(), "e2e-placement");
   await fileSearch.click();
   await fileQuery.waitFor({ state: "detached" });
@@ -97,9 +104,13 @@ export async function checkFilesPlacement(page) {
   await showSidebarFiles(page);
   assert.equal(await tablist.count(), 0);
   assert.equal(await tree.evaluate((element) => element.isConnected), true, "Switching layouts keeps the file tree mounted");
+  await fileSearch.click();
   assert.equal(await fileQuery.inputValue(), "e2e-placement", "and its file search");
   await tree.dispose();
   await fileQuery.press("Escape");
-  assert.equal(await fileQuery.inputValue(), "", "Escape clears the drawer's persistent search");
+  assert.equal(await fileQuery.inputValue(), "", "Escape clears the drawer's floating search");
+  await fileQuery.press("Escape");
+  await fileQuery.waitFor({ state: "detached" });
+  assert.ok(await fileSearch.evaluate(button => document.activeElement === button));
   await showSidebarSessions(page);
 }

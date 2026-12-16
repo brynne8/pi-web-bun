@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import {
   currentWorktreeOf,
@@ -66,7 +65,7 @@ interface Props {
    * extras: the activity dot, the worktree hint, the menus' minimum width.
    */
   layout: "inline" | "stacked" | "row";
-  projectDock?: HTMLElement | null;
+  projectDock?: boolean;
   context: ProjectWorktreeContext;
   mobile: boolean;
   /** The group's accessible name. */
@@ -530,7 +529,7 @@ export function ProjectWorktreePicker({
       type="button"
       className={project ? "project-picker-button is-project" : "project-picker-button is-project is-empty"}
       title={project?.root ?? ""}
-      aria-label={projectDock ? [t("sidebar.selectProject"), project?.alias ?? projectName?.name ?? placeholder].join(" ") : undefined}
+      aria-label={projectDock && project ? [t("sidebar.selectProject"), project?.alias ?? projectName?.name ?? placeholder].join(" ") : undefined}
       aria-haspopup="menu"
       aria-expanded={menu?.kind === "project"}
       onClick={(event) => openMenu("project", event.currentTarget)}
@@ -542,9 +541,9 @@ export function ProjectWorktreePicker({
           named shows that name; the tooltip keeps the path. */}
       {inline && !projectDock && <FolderIcon size={12} className="project-picker-icon" />}
       {/* A twin's parent folder is cut before its name, the "/" never. */}
-      {projectDock ? t("sidebar.switchProject") : inline && project ? (
+      {inline && project ? (
         <span className="project-picker-name">
-          {project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
+          {!projectDock && project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
           <span className="project-picker-leaf">{project.alias ?? projectName?.name ?? projectNameOf(project.root)}</span>
         </span>
       ) : project?.alias !== undefined ? (
@@ -562,7 +561,7 @@ export function ProjectWorktreePicker({
   );
   return (
     <div className={`project-picker is-${layout}`} role="group" aria-label={label}>
-      {projectDock ? createPortal(projectButton, projectDock) : projectButton}
+      {projectButton}
       {worktrees && (
         <button
           ref={worktreeRef}

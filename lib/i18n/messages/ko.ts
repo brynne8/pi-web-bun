@@ -613,6 +613,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.uploadFiles": "파일 업로드",
     "sidebar.uploadFolder": "폴더 업로드",
     "sidebar.refreshExplorer": "파일 목록 새로고침",
+    "sidebar.keepFilter": "필터 유지",
     "sidebar.showIgnoredFiles": "숨김/무시된 파일 표시",
     "sidebar.openInExplorer": "Windows 탐색기에서 열기",
     "sidebar.openInFinder": "Finder에서 열기",

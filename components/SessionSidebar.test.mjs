@@ -15,7 +15,6 @@ const { buildSessionTree, getRowOffsets, getVisibleRowIndices } = await jiti.imp
 const { UNASSIGNED } = await jiti.import("@/lib/project-groups.ts");
 
 const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
-const globalStyles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 const sidebarStyles = await readFile(new URL("../app/sidebar.css", import.meta.url), "utf8");
 const explorerSource = await readFile(new URL("./FileExplorer.tsx", import.meta.url), "utf8");
 
@@ -232,18 +231,16 @@ function filesInsetRight(scrollbar) {
   return Math.max(Number(match[1]), scrollbar + Number(match[2]));
 }
 
-test("the drawer has a persistent file search instead of a toolbar toggle", () => {
-  assert.match(source, /fileSearchOpen=\{stacked \|\| fileSearchOpen\}\s+persistentSearch=\{stacked\}/);
-  assert.match(explorerSource, /if \(fileSearchOpen && !persistentSearch\) searchInputRef.current/);
+test("the drawer keeps search and frequent actions in a single row", () => {
   const keys = sectionKeys(render({ selectedCwd: "/work/alpha", onOpenTerminal: noop }));
   assert.deepEqual(keyLabels(keys), [
+    "Search files expanded=false",
     "Open workspace terminal",
-    "Upload to project root expanded=false menu",
-    "New folder",
-    "Refresh file list",
-    "Show ignored files pressed=false",
     "0 changed files (disabled) pressed=false",
+    "Refresh file list",
+    "More actions expanded=false menu",
   ]);
+  assert.match(explorerSource, /floatingSearch && searchVisible/);
 });
 
 test("a key disabled under the focus hands it to the nearest key still enabled, the next one first", () => {
@@ -300,21 +297,12 @@ test("a key just disabled hands its focus on while the focus is still on it, or 
   assert.deepEqual(focused, []);
 });
 
-test("below the sessions the picker is one row under the header row, lined up with it and with the session rows", () => {
-  // The tree's first row 4px under the boxes: the head's 2px, none in the
-  // scroll box, the tree's own 2px (FileExplorer's list).
+test("the drawer aligns its two rows and keeps the file search out of the scroll layout", () => {
   const belowHead = sidebarRule(".session-sidebar.is-files-below .sidebar-files-head");
-  const [, , headBottom, headLeft] = px(belowHead, "padding");
-  const [scrollTop] = px(sidebarRule(".session-sidebar.is-files-below .sidebar-files-scroll"), "padding-top");
-  const treeTop = Number(explorerSource.match(/\(changesCollapsed \|\| gitFiles\.length === 0\) && \(!fileSearchOpen \|\| !hasSearchQuery\) && \(\s*<div style=\{\{ padding: "(\d+)px \d+px" \}\}>/)[1]);
-  assert.equal(headBottom + scrollTop + treeTop, 4, "the tree's first row 4px under the boxes");
-  // The paths start in the text column (the chevron column's 6px + 5px, the
-  // 12px chevron, a 3px gap), after the box's 1px line and 10px padding.
-  const [boxLine] = px(globalStyles.slice(globalStyles.indexOf("\n.project-picker-button {")), "border");
-  const [, boxPadding] = px(globalStyles.slice(globalStyles.indexOf("\n.project-picker-button {")), "padding");
-  const textColumn = 6 + 5 + 12 + 3;
-  assert.equal(headLeft + boxLine + boxPadding, textColumn, "the paths in the text column");
-  // The boxes end where the keys end and where a session row's time does,
+  assert.deepEqual(px(belowHead, "padding"), [2, 6, 0, 6]);
+  assert.match(sidebarRule(".file-search-anchor"), /position:sticky; top:0; height:0/);
+  assert.match(sidebarRule(".file-floating-search"), /position:absolute; right:6px; top:6px/);
+  // The bottom dock's right inset follows the session row's time,
   // whatever room the session tree's scrollbar takes (none for an overlay
   // one, 6px on a coarse pointer, 10px in Chromium, more elsewhere): a row
   // ends 6px in or on the scrollbar's gutter, its time 4px inside it.

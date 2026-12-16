@@ -621,6 +621,7 @@ export const ruLocale: LocalePlugin = {
     "sidebar.uploadFiles": "Загрузить файлы",
     "sidebar.uploadFolder": "Загрузить папку",
     "sidebar.refreshExplorer": "Обновить список файлов",
+    "sidebar.keepFilter": "Сохранить фильтр",
     "sidebar.showIgnoredFiles": "Показывать игнорируемые файлы",
     "sidebar.openInExplorer": "Открыть в Explorer",
     "sidebar.openInFinder": "Открыть в Finder",

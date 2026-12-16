@@ -75,7 +75,7 @@ test("the tabs layout renders its tabs, no brand and no files section header", (
   assert.doesNotMatch(html, /aria-controls="file-search-input"/);
 });
 
-test("the files tab's keys: the folder's four, then the tree's two views, always the same", () => {
+test("the files tab's keys: the folder's three, then the tree's two views, always the same", () => {
   const row = actionsRow(render({ selectedCwd: "/work/alpha", onOpenTerminal: noop }));
   assert.match(row, /^<div class="sidebar-files-actions" role="group" aria-label="File actions">/);
   // The changes view is there without changes too, disabled, and its count
@@ -83,7 +83,6 @@ test("the files tab's keys: the folder's four, then the tree's two views, always
   assert.deepEqual(keyLabels(row), [
     "Open workspace terminal",
     "Upload to project root expanded=false menu",
-    "New folder",
     "Refresh file list",
     "Show ignored files pressed=false",
     "0 changed files (disabled) pressed=false",
@@ -91,13 +90,12 @@ test("the files tab's keys: the folder's four, then the tree's two views, always
   // The tree's views start at the right end.
   assert.match(row, /title="Show ignored files" aria-label="Show ignored files" aria-pressed="false" class="sidebar-tool-button sidebar-files-views-start"/);
   assert.equal((row.match(/sidebar-files-views-start/g) ?? []).length, 1);
-  assert.deepEqual([...row.matchAll(/<svg width="(\d+)" height="(\d+)"/g)].map((match) => `${match[1]}x${match[2]}`), ["17x17", "14x14", "14x14", "16x16", "14x14", "17x17"]);
+  assert.deepEqual([...row.matchAll(/<svg width="(\d+)" height="(\d+)"/g)].map((match) => `${match[1]}x${match[2]}`), ["17x17", "14x14", "16x16", "14x14", "17x17"]);
 
-  // Without a terminal (no onOpenTerminal) the other five stay; the files
+  // Without a terminal (no onOpenTerminal) the other four stay; the files
   // tab leaves it out where the row below the sessions disables it.
   assert.deepEqual(keyLabels(actionsRow(render({ selectedCwd: "/work/alpha" }))), [
     "Upload to project root expanded=false menu",
-    "New folder",
     "Refresh file list",
     "Show ignored files pressed=false",
     "0 changed files (disabled) pressed=false",

@@ -4,6 +4,7 @@ import { workspaceDisplayPath } from "@/lib/project-groups";
 
 import { forwardRef, memo, useState, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
+import { CheckIcon, CloseIcon } from "./SidebarIcons";
 import { getFileIcon, FolderIcon } from "./FileIcons";
 import {
   encodeFilePathForApi,
@@ -121,7 +122,11 @@ interface Props {
   changesCollapsed: boolean;
   onChangesCountChange?: (count: number) => void;
   fileSearchOpen?: boolean;
-  persistentSearch?: boolean;
+  floatingSearch?: boolean;
+  searchParked?: boolean;
+  onParkSearch?: () => void;
+  onMatchCount?: (count: number | null) => void;
+  onRootMenu?: (position: { x: number; y: number }) => void;
   onFileSearchOpenChange?: (open: boolean) => void;
   /** Also list what Git ignores, dimmed (the explorer bar's switch). */
   showHidden?: boolean;
@@ -166,6 +171,7 @@ export interface FileExplorerHandle {
   openUploadPicker: (kind: "files" | "folder") => void;
   /** Starts naming a new folder at the top of the tree. */
   createFolder: () => void;
+  clearSearch: () => void;
   /** Turns a row's name into an input. */
   startRename: (path: string) => void;
   /** Names a new folder at the top of `directory`'s entries. */
@@ -847,7 +853,7 @@ export const WindowedList = memo(function WindowedList({
     const indices: number[] = [];
     rows.forEach((row, index) => {
       if (row.kind !== "tree") return;
-      if (highlightedPaths.has(row.row.node.fullPath)) indices.push(index);
+      if (row.row.edit || highlightedPaths.has(row.row.node.fullPath)) indices.push(index);
       else if (row.row.node.isDir && dropTargetPath === row.row.node.fullPath) indices.push(index);
     });
     return indices;
@@ -1054,7 +1060,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   changesCollapsed,
   onChangesCountChange,
   fileSearchOpen = false,
-  persistentSearch = false,
+  floatingSearch = false,
+  searchParked = false,
+  onParkSearch,
+  onMatchCount,
+  onRootMenu,
   onFileSearchOpenChange,
   showHidden = false,
   treeVisible = true,
@@ -1234,10 +1244,18 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     return () => { clearTimeout(timer); controller.abort(); };
   }, [cwd, fileSearchOpen, searchQuery]);
 
-  // Focus the search input whenever the search panel opens.
+  const searchVisible = fileSearchOpen && !searchParked;
+  useLayoutEffect(() => {
+    if (floatingSearch && hasSearchQuery && fileSearchOpen) {
+      rootRef.current?.closest(".sidebar-files-scroll")?.scrollTo(0, 0);
+    }
+  }, [floatingSearch, fileSearchOpen, hasSearchQuery, searchQuery]);
+  useLayoutEffect(() => {
+    if (searchVisible) searchInputRef.current?.focus({ preventScroll: floatingSearch });
+  }, [searchVisible, floatingSearch]);
   useEffect(() => {
-    if (fileSearchOpen && !persistentSearch) searchInputRef.current?.focus();
-  }, [fileSearchOpen, persistentSearch]);
+    onMatchCount?.(hasSearchQuery && !searchLoading && !searchError ? searchPaths.length : null);
+  }, [onMatchCount, hasSearchQuery, searchPaths.length, searchLoading, searchError]);
 
   // Results render as a tree; keep every directory that contains a match
   // expanded, while preserving the user's manual collapses as they type.
@@ -1617,6 +1635,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, [draggingPath, endDrag, performMove]);
 
   useImperativeHandle(ref, () => ({
+    clearSearch() { setSearchQuery(""); },
     locate(path) {
       setSearchQuery("");
       setFocusFile(null);
@@ -1640,6 +1659,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     startCreateFolder(directory) {
       setSearchQuery("");
       setRenamingPath(null);
+      const trail = fileTreeTrail(cwd, directory);
+      if (trail) setExpandedPaths(prev => new Set([...prev, ...trail]));
       setCreatingIn(directory);
     },
     deleteEntry(path) {
@@ -2006,15 +2027,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     revealDoneRef.current = signature;
   }, [treeActive, treeDisplayRows, treeOffsets, highlightedPaths, scroll.offsetAbove]);
 
-  // One handler for every row, found from the event's own target: the tree, the
-  // search results and the changed list all mark themselves with the path they
-  // stand for. Right-clicking outside a row (the header keys, the upload area) is
-  // left alone, so the browser's menu still appears there.
   const handleRowContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onRowMenu) return;
-    const row = (event.target as HTMLElement | null)?.closest?.("[data-file-row-path]");
+    const target = event.target as Element;
+    if (target.closest("input, button, .file-floating-search")) return;
+    const row = target.closest("[data-file-row-path]");
     const path = row?.getAttribute("data-file-row-path");
-    if (!row || !path) return;
+    if (!row || !path) {
+      if (onRootMenu && treeActive && !target.closest(".file-tree-row")) {
+        event.preventDefault();
+        onRootMenu({ x: event.clientX, y: event.clientY });
+      }
+      return;
+    }
     // The browser's menu offers Copy and Save As on a name the reader was trying
     // to act on; this row has its own actions instead.
     event.preventDefault();
@@ -2039,7 +2064,13 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       },
       { x: event.clientX, y: event.clientY },
     );
-  }, [cwd, gitStatusByPath, onRowMenu]);
+  }, [cwd, gitStatusByPath, onRowMenu, onRootMenu, treeActive]);
+
+
+  const park = () => {
+    if (hasSearchQuery) onParkSearch?.();
+    else onFileSearchOpenChange?.(false);
+  };
 
   return (
     <div
@@ -2049,6 +2080,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       // can push it to the panel's bottom while the tree is shorter.
       style={{ display: "flex", flexDirection: "column", minHeight: "100%" }}
       onContextMenu={handleRowContextMenu}
+      onClickCapture={(event) => {
+        if (floatingSearch && searchVisible && (event.target as Element).closest("[data-file-row-path]")) park();
+      }}
+      onKeyDown={(event) => {
+        const row = (event.target as Element).closest<HTMLElement>("[data-file-row-path]");
+        if (!row || !floatingSearch || !searchParked) return;
+        if (event.key === "Enter") { event.preventDefault(); row.click(); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-file-row-path]"));
+          rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+        }
+      }}
       onDragEnter={handleExplorerDragEnter}
       onDragOver={handleExplorerDragOver}
       onDragLeave={handleExplorerDragLeave}
@@ -2056,6 +2100,30 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     >
       <input ref={uploadInputRef} type="file" multiple hidden onChange={handleUploadInput} />
       <input ref={uploadFolderInputRef} type="file" hidden onChange={handleUploadInput} {...FOLDER_INPUT_PROPS} />
+      {floatingSearch && searchVisible && (
+        <div className="file-search-anchor">
+          <div className="file-floating-search" role="search">
+            <button type="button" onClick={park} title={t("sidebar.keepFilter")} aria-label={t("sidebar.keepFilter")}><CheckIcon size={15} /></button>
+            <input ref={searchInputRef} id="file-search-input" value={searchQuery} autoComplete="off" spellCheck={false}
+              placeholder={t("sidebar.searchFilesPlaceholder")} aria-label={t("sidebar.searchFiles")}
+              onChange={event => setSearchQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (searchQuery) setSearchQuery("");
+                  else onFileSearchOpenChange?.(false);
+                } else if (event.key === "Enter" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  park();
+                  if (hasSearchQuery) rootRef.current?.querySelector<HTMLElement>("[data-file-row-path]")?.focus();
+                }
+              }} />
+            <button type="button" onClick={() => onFileSearchOpenChange?.(false)} title={t("i18n.close")} aria-label={t("i18n.close")}><CloseIcon size={14} /></button>
+          </div>
+        </div>
+      )}
       <div ref={aboveRef}>
         {/* The upload's own progress, which is state rather than a notice: it
             stays in the tree while it runs, at the cwd or in a folder. */}
@@ -2085,7 +2153,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           </div>
         )}
 
-        {fileSearchOpen && (
+        {fileSearchOpen && !floatingSearch && (
           <div style={{ padding: "2px 8px 6px" }}>
             <div style={{ position: "relative" }}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--text-dim)", pointerEvents: "none" }}>
@@ -2099,12 +2167,6 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                 onChange={(event) => setSearchQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-                  if (persistentSearch) {
-                    if (!searchQuery) return; // The drawer handles Escape on an empty field.
-                    event.preventDefault();
-                    setSearchQuery("");
-                    return;
-                  }
                   event.preventDefault();
                   onFileSearchOpenChange?.(false);
                 }}
@@ -2134,14 +2196,16 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       {/* The search results render in full: a query is capped at a handful of
           matches, so there is nothing to window. */}
       {searchActive && (
-        <div style={{ padding: "3px 8px 6px" }}>
+        <div className="file-query-results" style={{ padding: "3px 8px 6px" }}>
           {searchLoading && <div role="status" style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.searchingFiles")}</div>}
           {!searchLoading && searchError && <div role="alert" style={{ padding: "6px 2px", fontSize: 10, color: "var(--danger)" }}>{t("i18n.networkError")}</div>}
-          {!searchLoading && !searchError && searchPaths.length === 0 && <div style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.noMatchingFiles")}</div>}
+          {!searchLoading && !searchError && searchPaths.length === 0 && <div role="status" style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.noMatchingFiles")}</div>}
           {!searchLoading && !searchError && searchPaths.length > 0 && (
             <div>
               <div className="sidebar-file-match-tools">
-                <span>{t("files.changedCount", { count: searchPaths.length })}</span>
+                <span title={t("files.changedCount", { count: searchPaths.length })}>
+                  {floatingSearch && searchVisible ? searchPaths.length : t("files.changedCount", { count: searchPaths.length })}
+                </span>
                 <button type="button" aria-pressed={searchAsTree} onClick={() => setSearchAsTree((tree) => !tree)}>{t(searchAsTree ? "files.viewAsList" : "files.viewAsTree")}</button>
               </div>
               {searchRows.map((row) => {

@@ -376,8 +376,8 @@ type SidebarMenuState =
   | { kind: "file"; target: FileRowTarget; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askRevert?: boolean; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
-  /** The files' Upload key: files, or a folder with its subfolders. */
-  | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
+  | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement }
+  | { kind: "file-root"; anchor: SidebarMenuAnchor; opener: HTMLElement | null };
 
 /** The archive bar's deletes: every archived session, or those archived over 30 days ago. */
 type ArchiveDeleteScope = "all" | "old";
@@ -669,7 +669,19 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const [explorerKey, setExplorerKey] = useState(0);
   const [explorerUploadBusy, setExplorerUploadBusy] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
-  const [projectDock, setProjectDock] = useState<HTMLDivElement | null>(null);
+  const [searchParked, setSearchParked] = useState(false);
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelHold = useCallback(() => {
+    if (hold.current !== null) clearTimeout(hold.current);
+    hold.current = null;
+  }, []);
+  useEffect(() => cancelHold, [cancelHold, selectedCwd]);
+  const [matchCount, setMatchCount] = useState<number | null>(null);
+  const searchKeyRef = useRef<HTMLButtonElement>(null);
+  const parkSearch = useCallback(() => {
+    setSearchParked(true);
+    searchKeyRef.current?.focus({ preventScroll: true });
+  }, []);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
@@ -3441,6 +3453,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     menuItems = groupMenuItems(project, menu.olderCount, menu.allCount);
     if (menu.askDelete) menuBody = projectDeleteBody(project);
     menuWidth = 264;
+  } else if (menu?.kind === "file-root") {
+    menuLabel = menuTitle = t("files.rootLabel");
+    menuItems = [{ type: "item", id: "new-folder", label: t("files.newFolder"), icon: <FolderPlusIcon />,
+      note: t("files.rootLabel"), onSelect: () => {
+        setFileSearchOpen(false);
+        setChangesCollapsed(true);
+        fileExplorerRef.current?.createFolder();
+        explorerScrollRef.current?.scrollTo(0, 0);
+      } }];
   } else if (menu?.kind === "file") {
     menuTitle = menu.target.name;
     menuLabel = t("files.rowActions", { name: menu.target.name });
@@ -3457,7 +3478,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     if (menu.askDelete) menuBody = archiveDeleteBody({ projectKey: project.key }, project);
     menuWidth = 248;
   } else if (menu?.kind === "upload") {
-    menuLabel = t("sidebar.uploadFilesTitle");
+    menuLabel = t(stacked ? "sidebar.fileActions" : "sidebar.uploadFilesTitle");
     // Picked from the menu's click, so the browser still opens its file dialog.
     const pick = (kind: "files" | "folder") => {
       // The upload's progress and summary are the tree's: a folded section opens.
@@ -3465,8 +3486,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       fileExplorerRef.current?.openUploadPicker(kind);
     };
     menuItems = [
-      { type: "item", id: "upload-files", label: t("sidebar.uploadFiles"), icon: <FileIcon />, onSelect: () => pick("files") },
-      { type: "item", id: "upload-folder", label: t("sidebar.uploadFolder"), icon: <FolderIcon />, onSelect: () => pick("folder") },
+      { type: "item", id: "upload-files", label: t("sidebar.uploadFiles"), icon: <FileIcon />, disabled: explorerUploadBusy, onSelect: () => pick("files") },
+      { type: "item", id: "upload-folder", label: t("sidebar.uploadFolder"), icon: <FolderIcon />, disabled: explorerUploadBusy, onSelect: () => pick("folder") },
+      ...(stacked ? [
+        { type: "separator" as const, id: "views" },
+        { type: "item" as const, id: "ignored", label: t("sidebar.showIgnoredFiles"), icon: <EyeIcon size={14} />, checkbox: true, checked: showIgnoredFiles,
+          onSelect: () => toggleIgnoredFiles() },
+      ] : []),
     ];
   } else if (menu?.kind === "archive") {
     menuTitle = t("sidebar.archived");
@@ -3533,6 +3559,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   } as const;
 
   const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
+  useEffect(() => {
+    if (!fileSearchOpen) setSearchParked(false);
+  }, [fileSearchOpen]);
   const drawerName = isManagedWorkspace(explorerCwd) ? t("sidebar.temporary")
     : newSessionContext?.project?.alias ?? (explorerCwd ? workplaceBasename(newSessionContext?.project?.root ?? explorerCwd) : null);
   const sessionDirectory = stacked && selectedSessionId
@@ -3576,7 +3605,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // The files' keys: below the sessions in the files section's header row,
   // in the files tab in the row under the picker. Always the same ones in
   // the same places; without a folder they wait, disabled.
-  const keyIconSize = stacked ? 13 : 14;
+  const keyIconSize = 14;
   const terminalButton = (
     <ToolbarIconButton
       onClick={() => { if (explorerCwd) onOpenTerminal?.(explorerCwd); }}
@@ -3586,6 +3615,16 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       <ActionIcon name="terminal" />
     </ToolbarIconButton>
   );
+  const toggleIgnoredFiles = () => {
+    setShowIgnoredFiles(!showIgnoredFiles);
+    saveShowIgnoredFiles(!showIgnoredFiles);
+  };
+  const closeFileSearch = () => {
+    fileExplorerRef.current?.clearSearch();
+    setFileSearchOpen(false);
+    setSearchParked(false);
+    searchKeyRef.current?.focus({ preventScroll: true });
+  };
   const uploadButton = (
     <ToolbarIconButton
       ref={uploadButtonRef}
@@ -3594,28 +3633,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         if (!opener) return;
         setMenu((current) => (current?.kind === "upload" ? null : { kind: "upload", anchor: buttonAnchor(opener, "end"), opener }));
       }}
-      disabled={!explorerCwd || explorerUploadBusy}
+      disabled={!explorerCwd || (!stacked && explorerUploadBusy)}
       menu
       expanded={menu?.kind === "upload"}
-      title={t("sidebar.uploadFilesTitle")}
+      title={t(stacked ? "sidebar.moreActions" : "sidebar.uploadFilesTitle")}
     >
-      <UploadIcon size={keyIconSize} />
+      {stacked ? <MoreIcon size={16} /> : <UploadIcon size={keyIconSize} />}
     </ToolbarIconButton>
   );
-  const newFolderButton = (
-    <ToolbarIconButton
-      onClick={() => {
-        if (stacked && filesCollapsed) setFilesSectionCollapsed(false);
-        // The new folder's row is in the tree: the changes view gives way.
-        setChangesCollapsed(true);
-        fileExplorerRef.current?.createFolder();
-      }}
-      disabled={!explorerCwd}
-      title={t("files.newFolder")}
-    >
-      <FolderPlusIcon size={keyIconSize} />
-    </ToolbarIconButton>
-  );
+
   const refreshButton = (
     <ToolbarIconButton
       onClick={() => {
@@ -3634,11 +3660,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   );
   const ignoredFilesButton = (className?: string) => (
     <ToolbarIconButton
-      onClick={() => {
-        const next = !showIgnoredFiles;
-        setShowIgnoredFiles(next);
-        saveShowIgnoredFiles(next);
-      }}
+      onClick={toggleIgnoredFiles}
       disabled={!explorerCwd}
       title={t("sidebar.showIgnoredFiles")}
       pressed={showIgnoredFiles}
@@ -3653,8 +3675,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     <ToolbarIconButton
       ref={changesKeyRef}
       onClick={() => {
-        // Below the sessions this key is in the header row, there while the
-        // section is folded too: a folded section opens on the changes.
+        if (stacked && fileSearchOpen) closeFileSearch();
         if (stacked && filesCollapsed) {
           setFilesSectionCollapsed(false);
           setChangesCollapsed(false);
@@ -3980,34 +4001,37 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             until the end of a fold, inert then. */}
         <div id="session-sidebar-files-body" className="sidebar-files-body" hidden={stacked && filesFold.bodyHidden} inert={stacked && filesFold.bodyInert}
           onAnimationEnd={(event) => { if (event.target === event.currentTarget) endFilesFold(); }}
-          onKeyDown={(event) => { if (stacked && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); setFilesSectionCollapsed(true); drawerToggleRef.current?.focus(); } }}
+          onContextMenuCapture={cancelHold}
+          onPointerDown={(event) => {
+            cancelHold();
+            if (event.pointerType !== "touch" || !event.isPrimary) return;
+            const target = event.target as Element;
+            if (!target.closest(".is-project") && (!target.closest(".file-tree") || target.closest("button, input"))) return;
+            const { clientX, clientY } = event;
+            hold.current = setTimeout(() => {
+              if (target.isConnected) target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY }));
+            }, 520);
+          }}
+          onPointerMove={cancelHold} onPointerCancel={cancelHold} onPointerUp={cancelHold}
+          onKeyDown={(event) => {
+            if (!stacked || event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+            event.stopPropagation();
+            if (fileSearchOpen) closeFileSearch();
+            else { setFilesSectionCollapsed(true); drawerToggleRef.current?.focus(); }
+          }}
         >
-          {stacked && (
-            <div className="workspace-project-dock">
-              <strong>{drawerName ?? t("sidebar.tabFiles")}</strong>
-              <div ref={setProjectDock} />
-            </div>
-          )}
           {sessionDirectory && sessionDirectory !== explorerCwd && (
             <button type="button" className="sidebar-session-project" onClick={() => setSelectedCwd(sessionDirectory)}>
               <ChevronIcon size={12} className="sidebar-icon-back" />{t("sidebar.sessionProject")}
             </button>
           )}
-          {stacked && (
-            <div className="sidebar-drawer-actions" role="group" aria-label={t("sidebar.fileActions")}>
-              {terminalButton}
-              {uploadButton}
-              {newFolderButton}
-              {refreshButton}
-              {ignoredFilesButton()}
-              {changesButton}
-            </div>
-          )}
-          {/* One head: the folder in use, then (in the files tab) what is
-              done with it; below the sessions the keys are the header row's.
-              The buttons are the head's, not the picker's: its group names
-              only the project and worktree. */}
-          <div className="sidebar-files-head">
+          <div className={stacked ? "sidebar-files-head workspace-project-dock" : "sidebar-files-head"}
+            onContextMenu={(event) => {
+              if (!explorerCwd || !(event.target as Element).closest(".is-project")) return;
+              event.preventDefault();
+              setMenu({ kind: "file-root", opener: filesPickerRef.current?.button("project") ?? null,
+                anchor: { kind: "point", x: event.clientX, y: event.clientY } });
+            }}>
             {/* The project and worktree in use: the same picker as the bar above a
                 fresh composer, as two boxes, side by side below the sessions,
                 one under the other in the files tab (the same instance: a
@@ -4020,7 +4044,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
                 project keeps the box instead of flickering while it refetches. */}
             <ProjectWorktreePicker
               handleRef={filesPickerRef}
-              projectDock={stacked ? projectDock : null}
+              projectDock={stacked}
               layout={stacked ? "row" : "stacked"}
               context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
               mobile={isMobile}
@@ -4037,17 +4061,27 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
               onCreateWorktree={createWorktree}
               onRemoveWorktree={handleRemoveWorktree}
             />
-            {/* The files tab's keys, under the picker. Always the same
-                buttons in the same places: the changes view stays (disabled)
-                while there is nothing changed, so nothing moves as an agent
-                edits files and commits. The folder's actions first, the
-                tree's two views last (what it lists, then its changes); its
-                search is the toolbar row's search button. */}
-            {!stacked && explorerCwd && (
+            {stacked ? (
+              <div className="sidebar-drawer-actions" role="group" aria-label={t("sidebar.fileActions")}>
+                <ToolbarIconButton ref={searchKeyRef} title={t("sidebar.searchFiles")} disabled={!explorerCwd}
+                  expanded={fileSearchOpen && !searchParked} controls="file-search-input"
+                  className={fileSearchOpen && searchParked ? "is-active" : undefined}
+                  onClick={() => {
+                    if (fileSearchOpen && !searchParked) closeFileSearch();
+                    else { setChangesCollapsed(true); setSearchParked(false); setFileSearchOpen(true); }
+                  }}>
+                  <SearchIcon size={16} />
+                  {fileSearchOpen && searchParked && matchCount !== null && <span className="file-match-count">{matchCount}</span>}
+                </ToolbarIconButton>
+                {terminalButton}
+                {changesButton}
+                {refreshButton}
+                {uploadButton}
+              </div>
+            ) : explorerCwd && (
               <div className="sidebar-files-actions" role="group" aria-label={t("sidebar.fileActions")}>
                 {onOpenTerminal && terminalButton}
                 {uploadButton}
-                {newFolderButton}
                 {refreshButton}
                 {ignoredFilesButton("sidebar-files-views-start")}
                 {changesButton}
@@ -4085,9 +4119,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
                 onUploadBusyChange={setExplorerUploadBusy}
                 changesCollapsed={changesCollapsed}
                 onChangesCountChange={setChangesCount}
-                fileSearchOpen={stacked || fileSearchOpen}
-                persistentSearch={stacked}
-                onFileSearchOpenChange={setFileSearchOpen}
+                fileSearchOpen={fileSearchOpen}
+                floatingSearch={stacked}
+                searchParked={stacked && searchParked}
+                onParkSearch={parkSearch}
+                onMatchCount={setMatchCount}
+                onRootMenu={({ x, y }) => setMenu({ kind: "file-root", opener: null, anchor: { kind: "point", x, y } })}
+                onFileSearchOpenChange={stacked ? closeFileSearch : setFileSearchOpen}
                 showHidden={showIgnoredFiles}
                 treeVisible={filesEverShown}
               />

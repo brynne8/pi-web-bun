@@ -54,6 +54,7 @@ export type SidebarMenuItem =
       title?: string;
       /** A choice: shows a check mark (true) or an empty slot (false) instead of `icon`. */
       checked?: boolean;
+      checkbox?: boolean;
       mono?: boolean;
       /** A path (or a branch): cut at its left, where it differs least. */
       path?: boolean;
@@ -432,7 +433,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
   const button = (
     <button
       type="button"
-      role={choice ? "menuitemradio" : "menuitem"}
+      role={item.checkbox ? "menuitemcheckbox" : choice ? "menuitemradio" : "menuitem"}
       aria-checked={choice ? item.checked : undefined}
       aria-disabled={item.disabled ? true : undefined}
       aria-keyshortcuts={item.shortcut && !item.disabled ? item.shortcut.toUpperCase() : undefined}
@@ -444,7 +445,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
       onKeyDown={activateOnEnter(item, onActivate)}
     >
       <span className="sidebar-menu-icon">
-        {choice ? (item.checked ? <CheckIcon size={13} /> : null) : item.icon}
+        {choice && item.checked ? <CheckIcon size={13} /> : item.checkbox || !choice ? item.icon : null}
       </span>
       <span className={labelClassName}>{item.path ? <span>{item.label}</span> : item.label}</span>
       {item.badge}

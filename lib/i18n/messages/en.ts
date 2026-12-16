@@ -616,6 +616,7 @@ export const enMessages = {
   "sidebar.uploadFiles": "Upload files",
   "sidebar.uploadFolder": "Upload folder",
   "sidebar.refreshExplorer": "Refresh file list",
+  "sidebar.keepFilter": "Keep filter",
   "sidebar.showIgnoredFiles": "Show ignored files",
   "sidebar.openInExplorer": "Open in Explorer",
   "sidebar.openInFinder": "Open in Finder",
