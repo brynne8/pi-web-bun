@@ -56,7 +56,7 @@ import { editableText } from "@/lib/text-editor";
 import { DownloadIcon, MoreIcon, PencilIcon, SearchIcon } from "./SidebarIcons";
 import { SidebarMenu } from "./SidebarMenu";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
+import { diffClipboardText, diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
 import { useVirtualLines } from "@/hooks/useVirtualLines";
@@ -858,10 +858,12 @@ export function DiffView({
             >
               <span
                 style={lineNumberStyle}
+                className="file-diff-gutter"
               >
                 {line.type === "removed" ? line.oldLineNo : line.newLineNo}
               </span>
               <span
+                className="file-diff-marker"
                 style={{
                   minWidth: 16,
                   padding: "0 6px",
@@ -949,8 +951,9 @@ export function SplitDiffView({
         borderRight: side === "left" ? "1px solid var(--border)" : undefined,
       }}
     >
-      <span style={FILE_LINE_NUMBER_STYLE}>{cell.lineNo ?? ""}</span>
+      <span style={FILE_LINE_NUMBER_STYLE} className="file-diff-gutter">{cell.lineNo ?? ""}</span>
       <span
+        className="file-diff-marker"
         style={{
           minWidth: 16,
           padding: "0 6px",
@@ -2091,6 +2094,11 @@ function TextFileViewer({
     effectiveDisplayMode, showingSource, showLoadMore,
   } = display;
   const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text");
+  const diffCopyText = useMemo(() => (
+    effectiveDisplayMode === "diff" && hasGitDiff && gitDiff?.patch
+      ? diffClipboardText(parseUnifiedPatch(gitDiff.patch) ?? [])
+      : null
+  ), [effectiveDisplayMode, hasGitDiff, gitDiff?.patch]);
   const rawHtml = data?.truncated ? htmlFull?.text : viewerContent;
   const htmlPreview = useMemo(
     () => isHtml && effectiveDisplayMode === "preview" ? injectSandboxedHtmlPolyfill(rawHtml ?? "") : "",
@@ -2161,7 +2169,7 @@ function TextFileViewer({
   const pointerInsideRef = useRef(false);
   // Cmd/Ctrl+A here selects the file, not the page; Copy takes the whole loaded
   // source, because the windowed source view holds only the rendered lines.
-  usePreviewSelectAll(shellRef, contentRef, { allText: () => (showingSource ? viewerContent : null) });
+  usePreviewSelectAll(shellRef, contentRef, { allText: () => (showingSource ? viewerContent : diffCopyText) });
   const findResult = useMemo(
     () => (findOpen
       ? findSourceMatches(sourceLines, findQuery, findCaseSensitive)

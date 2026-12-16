@@ -2511,7 +2511,9 @@ pre, code {
   filter: brightness(1.08);
 }
 
-/* Select-all covers the content, not the gutter numbers. */
+/* Select-all covers the content, not gutters, line numbers or diff markers. */
+.file-viewer-content .file-diff-gutter::selection,
+.file-viewer-content .file-diff-marker::selection,
 .file-source-gutter ::selection,
 .file-viewer-content .react-syntax-highlighter-line-number::selection {
   background: transparent;

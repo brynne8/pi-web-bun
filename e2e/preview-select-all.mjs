@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { showSidebarFiles } from "./sidebar.mjs";
 
 const clipModifier = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -32,7 +33,7 @@ async function copyByKeyboard(page) {
   return copied;
 }
 /** Cmd/Ctrl+A in the right-panel previews selects their content and copies clean text. */
-export async function checkPreviewSelectAll(page, base, { turnSession, readSession }) {
+export async function checkPreviewSelectAll(page, base, { turnSession, readSession, gitSession, gitFile }) {
   await page.goto(`${base}/?session=${turnSession}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Open turn-changes.txt", exact: true }).click();
   let panel = page.locator("#file-panel");
@@ -45,6 +46,10 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   assert.ok(diffSelected.includes("E2E turn line"), "the diff's lines are selected");
   assert.ok(!diffSelected.includes("E2E turn changes root"), "chat text stays out of the selection");
   assert.ok(!diffSelected.includes("Open file"), "the preview's toolbar stays out of the selection");
+  // Copy takes the diff once per line, signs attached, without gutter numbers or gaps.
+  let copied = await copyByKeyboard(page);
+  assert.equal(copied.prevented, true, "the turn diff supplies the copied text");
+  assert.equal(copied.text, "E2E first line\n-E2E last line\n+E2E turn line\nE2E last line");
 
   // The live file preview: select-all selects the file and Copy takes its raw text,
   // without line numbers or anything from the page around it.
@@ -55,7 +60,7 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   const fileSelected = await page.evaluate(() => String(window.getSelection()));
   assert.ok(fileSelected.includes("E2E first line"));
   assert.ok(!fileSelected.includes("E2E turn changes root"), "file preview select-all stays in the panel");
-  let copied = await copyByKeyboard(page);
+  copied = await copyByKeyboard(page);
   assert.equal(copied.prevented, true, "the source preview supplies the copied text");
   assert.equal(copied.text, "E2E first line\nE2E turn line\nE2E last line\na line no turn here wrote\n");
 
@@ -118,6 +123,27 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   copied = await copyByKeyboard(page);
   assert.equal(copied.prevented, true);
   assert.equal(copied.text, "E2E read alpha\nE2E read beta\nE2E read gamma");
+
+  // The live file's Diff mode takes the same clean diff text as a turn's diff.
+  if (page.viewportSize().width > 640) {
+    await page.goto(`${base}/?session=${gitSession}`, { waitUntil: "domcontentloaded" });
+    await page.getByText("E2E revert reply", { exact: true }).waitFor();
+    const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    await showSidebarFiles(page);
+    const fileRow = page.locator("#session-sidebar-panel-files").getByTitle(gitFile, { exact: true });
+    await fileRow.waitFor();
+    await fileRow.click();
+    await panel.locator(".file-source-view").waitFor();
+    await panel.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Diff", exact: true }).click();
+    await panel.locator(".file-diff-view").waitFor();
+    await focusContent(page);
+    await page.keyboard.press(`${clipModifier}+a`);
+    copied = await copyByKeyboard(page);
+    assert.equal(copied.prevented, true, "the diff view without a source supplies clean diff text");
+    assert.equal(copied.text, "-committed by the fixture\n+edited in the working tree, never committed");
+  }
 
   console.log(`PASS: select all and copy stay inside the right-panel previews at ${page.viewportSize().width}px`);
 }

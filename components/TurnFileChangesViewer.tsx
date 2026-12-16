@@ -8,6 +8,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
 import { getFileName } from "@/lib/file-paths";
+import { diffClipboardText } from "@/lib/patch";
 import { getLanguage } from "@/lib/file-types";
 import { mergeTurnDiffs, type WrittenFile } from "@/lib/turn-written-files";
 import type { SplitDiffFile } from "@/lib/patch";
@@ -49,9 +50,11 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
   // The scroller as state too, so its width can choose the diff's columns.
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
-  // Cmd/Ctrl+A selects this preview, not the page; a whole write copies its
-  // own source text the way the read snapshot does.
-  usePreviewSelectAll(shellRef, scrollRef, { allText: () => (wholeFile ? file.content ?? null : null) });
+  // Cmd/Ctrl+A selects this preview, not the page; Copy writes the diff or a
+  // whole write's source as clean text.
+  usePreviewSelectAll(shellRef, scrollRef, {
+    allText: () => (wholeFile ? file.content ?? null : merged ? diffClipboardText([merged]) : null),
+  });
   const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
   const attachScrollBox = useCallback((element: HTMLDivElement | null) => {
     scrollRef.current = element;

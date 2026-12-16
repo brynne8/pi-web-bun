@@ -1866,6 +1866,7 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
       }}
     >
       <span
+        className="file-diff-gutter"
         style={{
           width: 42,
           padding: "0 6px",
@@ -1880,6 +1881,7 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
         {cell.lineNo ?? ""}
       </span>
       <span
+        className="file-diff-marker"
         style={{
           width: 18,
           padding: "0 5px",

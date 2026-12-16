@@ -260,6 +260,22 @@ export function unifiedDiffLines(file: SplitDiffFile): Array<UnifiedDiffLine | S
   return lines;
 }
 
+/**
+ * Clean text for Copy: every displayed diff line once, changed lines keeping
+ * their sign attached, no gutter numbers and no UI-only gap labels.
+ */
+export function diffClipboardText(files: SplitDiffFile[]): string {
+  const lines: string[] = [];
+  for (const file of files) {
+    for (const line of unifiedDiffLines(file)) {
+      if (line.type === "gap") continue;
+      const sign = line.type === "added" ? "+" : line.type === "removed" ? "-" : "";
+      lines.push(sign + line.text);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** A gap row's known count as "N unchanged lines" in the UI language. */
 export function diffGapLabel(count: number, t: Translate): string {
   return count === 1 ? t("diff.unchangedLine") : t("diff.unchangedLines", { count });
