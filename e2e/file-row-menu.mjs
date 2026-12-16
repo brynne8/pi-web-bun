@@ -12,7 +12,8 @@
 // What the menu holds and what each item does: docs/agents/files-and-access.md → "A row's own actions".
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { showSidebarFiles } from "./sidebar.mjs";
 
@@ -124,7 +125,7 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
   await menu.waitFor({ state: "visible", timeout: 5_000 });
   const items = await itemNames(menu);
   assert.deepEqual(items.slice(0, 2), [LABEL.mention, LABEL.download], items.join(" / "));
-  assert.deepEqual(items.slice(3), [LABEL.rename, LABEL.deleteEntry], items.join(" / "));
+  assert.deepEqual(items.slice(3), [LABEL.rename, LABEL.newFolder, LABEL.deleteEntry], items.join(" / "));
   const reveal = menu.getByRole("menuitem", { name: items[2] });
   assert.equal(await reveal.isEnabled(), availability.supported === true,
     `reveal is enabled exactly when the file manager is reachable: ${JSON.stringify(availability)}`);
@@ -174,6 +175,23 @@ export async function checkFileRowMenu(page, filePath, name, fixtureText) {
   assert.ok(typed.includes("@") && typed.includes(name),
     `the menu wrote the row's path into the composer: ${JSON.stringify(typed)}`);
 
+  const create = async (row, parent, folder) => {
+    await rightClickRow(row);
+    await page.getByRole("menuitem", { name: LABEL.newFolder }).click();
+    const input = body.locator(".file-tree-rename");
+    await input.waitFor();
+    assert.ok(await input.evaluate(el => el === document.activeElement && el.checkVisibility()));
+    await input.fill(folder);
+    await input.press("Enter");
+    await body.locator(`[data-file-row-is-dir="true"][data-file-row-path$="/${folder}"]`).waitFor();
+    assert.ok((await stat(join(parent, folder))).isDirectory());
+  };
+  const root = dirname(filePath);
+  const nested = join(root, "nested");
+  await create(fileRow, root, "root-sibling");
+  await create(body.locator('[data-file-row-path$="/nested"]'), nested, "child");
+  await body.locator(".sidebar-files-scroll").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await create(body.locator('[data-file-row-path$="/nested/inner.html"]'), nested, "sibling");
   console.log(`PASS: file row menu and its actions at ${page.viewportSize().width}px (${items.join(" / ")})`);
 }
 

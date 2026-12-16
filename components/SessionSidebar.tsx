@@ -97,7 +97,7 @@ import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
 import { GIT_REVERT_REFUSAL_KEYS, gitRevertAction } from "@/lib/git-revert-rule";
 import { revertGitFileChanges } from "@/lib/git-revert-request";
-import { encodeFilePathForApi } from "@/lib/file-paths";
+import { encodeFilePathForApi, getFileDirectory } from "@/lib/file-paths";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { useDropReadMarks } from "@/hooks/useDropReadMarks";
 import {
@@ -3237,8 +3237,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         fileExplorerRef.current?.startRename(target.path);
       },
     },
-    ...(target.isDir ? [{
-      type: "item" as const,
+    {
+      type: "item",
       id: "new-folder",
       label: t("files.newFolder"),
       icon: <FolderPlusIcon />,
@@ -3246,9 +3246,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       onSelect: () => {
         setFileSearchOpen(false);
         setChangesCollapsed(true);
-        fileExplorerRef.current?.startCreateFolder(target.path);
+        fileExplorerRef.current?.startCreateFolder(target.isDir ? target.path : getFileDirectory(target.path));
       },
-    }] : []),
+    },
     {
       type: "item",
       id: "delete-entry",

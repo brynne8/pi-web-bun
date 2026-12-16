@@ -1659,9 +1659,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     startCreateFolder(directory) {
       setSearchQuery("");
       setRenamingPath(null);
+      const root = normalizeFilePathSlashes(cwd).replace(/\/$/, "");
       const trail = fileTreeTrail(cwd, directory);
+      if (!trail && normalizeFilePathSlashes(directory).replace(/\/$/, "") !== root) return;
       if (trail) setExpandedPaths(prev => new Set([...prev, ...trail]));
-      setCreatingIn(directory);
+      setCreatingIn(trail ? directory : cwd);
     },
     deleteEntry(path) {
       deleteNode(path);

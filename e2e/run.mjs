@@ -163,6 +163,10 @@ writeFileSync(previewFile, filePanelFixture);
 // nothing to download, and the fixture project would otherwise hold one file and no folders.
 const nestedDir = join(project, "nested");
 mkdirSync(nestedDir, { recursive: true });
+// Put the nested file below a full viewport, without requiring empty tree space to create a sibling.
+if (plan.suites.has("interactions")) {
+  for (let i = 0; i < 20; i++) writeFileSync(join(nestedDir, `entry-${i}.txt`), "");
+}
 writeFileSync(join(nestedDir, "inner.html"), "<!doctype html><html><body>nested</body></html>\n");
 // A repository of its own for the row's Revert (e2e/file-row-menu.mjs): one commit, then one
 // tracked file left modified. Deliberately not `project` — a repository there would put a
