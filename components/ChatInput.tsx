@@ -3402,6 +3402,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 {skillAnchor && !isMobile && (
                   <SidebarMenu open sheet={false} title={t("chat.skills")} ariaLabel={t("chat.skills")}
                     anchor={{ kind: "rect", rect: skillAnchor.rect, align: "start" }} width={310}
+                    maxHeight="min(320px, calc(var(--app-viewport-height, 100dvh) * .4))"
                     returnFocusTo={skillAnchor.opener} onClose={() => setSkillAnchor(null)} cancelLabel={t("sidebar.cancel")}
                     filter={{ placeholder: t("chat.skills"), emptyLabel: t("chat.noSkills"), minChoices: 6 }}
                     items={[

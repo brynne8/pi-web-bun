@@ -13,7 +13,7 @@
   box-shadow: 0 -8px 30px #0003;
   outline: none;
 }
-.mobile-skill-picker { max-height: min(325px, calc(var(--app-viewport-height, 100dvh) / 2)); }
+.mobile-skill-picker { max-height: min(281px, calc(var(--app-viewport-height, 100dvh) / 2)); }
 .mobile-skill-search, .composer-settings-head {
   display: flex;
   align-items: center;
@@ -97,13 +97,27 @@ html[data-keyboard-open] .mobile-skill-list { padding-block: 1px; }
 .composer-settings-rows button:disabled { opacity: .55; }
 .composer-settings-rows [data-stopping], .composer-settings-rows [data-stopping] svg { color: var(--danger); }
 .composer-settings-rows p { padding: 4px 10px 9px; color: var(--text-muted); font-size: 13px; }
-.composer-settings-options [role="option"] {
-  min-height: 46px; white-space: normal !important; overflow-wrap: anywhere; font-size: 14px !important;
+.mobile-composer-settings[data-reasoning] {
+  --level-row: 44px;
+  --level-font: 14px;
+  --level-star: 44px;
+  max-height: min(336px, calc(var(--app-viewport-height, 100dvh) * .56), var(--config-space, 100dvh));
 }
-.composer-settings-options [role="option"] > span:last-child { max-width: 54%; text-align: end; font-size: 12px !important; }
-.composer-settings-options .hover-fade:has(> [title]) [role="option"] { padding-right: 48px !important; }
+[data-reasoning] .composer-settings-head { padding: 2px 4px 2px 12px; }
+[data-reasoning] .composer-settings-head strong { font-size: var(--level-font); }
+[data-reasoning] .composer-settings-head button { width: var(--level-row); height: var(--level-row); }
+[data-reasoning] .composer-settings-options { padding: 4px; }
+[data-reasoning] .composer-settings-options [role="option"] {
+  padding: 4px calc(var(--level-star) + 4px) 4px 9px !important;
+  line-height: 1.4;
+}
+[data-reasoning] .hover-fade { border-radius: 5px; }
+.composer-settings-options [role="option"] {
+  min-height: var(--level-row, 46px); white-space: normal !important; overflow-wrap: anywhere; font-size: var(--level-font, 14px) !important;
+}
+.composer-settings-options [role="option"] > span:last-child { max-width: 54%; text-align: end; font-size: var(--level-note, 12px) !important; }
 .composer-settings-options .hover-fade > [title] {
-  width: 44px !important; height: 44px !important; right: 0 !important;
+  width: var(--level-star) !important; height: var(--level-star) !important; right: 0 !important;
   background: none !important; border: none !important;
 }
 .composer-settings-options > button[role="option"] {
@@ -116,5 +130,5 @@ html[data-keyboard-open] .mobile-skill-list { padding-block: 1px; }
 .composer-settings-head button { flex: none; color: var(--text); }
 .composer-settings-options [role="option"][aria-selected="true"] { color: var(--accent) !important; }
 .composer-settings-options [role="option"]:active, .composer-settings-rows button:active { background: var(--nd-hover) !important; }
-.composer-settings-options .hover-fade > [title] svg { width: 16px; height: 16px; }
+.composer-settings-options .hover-fade > [title] svg { width: var(--level-font); height: var(--level-font); }
 html[data-keyboard-open] .composer-settings-rows button { min-height: 44px; }

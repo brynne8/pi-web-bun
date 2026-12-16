@@ -1265,8 +1265,19 @@ html.dark .markdown-body strong {
 .composer-level span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-level[aria-expanded=true] { background: var(--bg-hover); color: var(--text); }
 .chat-write-footer:has([data-reasoning]) { position: static; }
-.chat-extra:not([data-phone]) [data-reasoning] { max-width: 330px; left: min(12%, max(0px, 100% - 330px)); }
-.chat-extra:not([data-phone]) [data-reasoning] [role="option"] { font-size: 13px !important; }
+.chat-extra:not([data-phone]) [data-reasoning] {
+  max-width: 260px;
+  left: min(12%, max(0px, 100% - 260px));
+  border-radius: 10px;
+}
+@media (pointer: fine) {
+  .chat-extra:not([data-phone]) [data-reasoning] {
+    --level-row: 30px;
+    --level-font: 12.5px;
+    --level-note: 11px;
+    --level-star: 28px;
+  }
+}
 @container write (max-width: 415px) {
   .chat-write-primary:has(.composer-level) .composer-skills span { display: none; }
   .chat-write-primary .model-selector > button { padding-inline: 4px !important; gap: 4px !important; }

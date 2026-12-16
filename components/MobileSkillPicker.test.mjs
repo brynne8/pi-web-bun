@@ -45,9 +45,9 @@ test("management remains reachable while loading and when the skill list is empt
   assert.match(render({ commands: [] }), /0 skills.*No matching skills.*>Manage skills</);
 });
 
-test("five or six rows fit above a typical composer; the visual keyboard and a tall draft cap the list", () => {
-  assert.equal(mobileSkillHeight(630, 450, false), 61 + 5 * 44);
-  assert.equal(mobileSkillHeight(844, 700, false), 61 + 6 * 44);
+test("four or five rows fit above a typical composer; the visual keyboard and a tall draft cap the list", () => {
+  assert.equal(mobileSkillHeight(630, 450, false), 61 + 4 * 44);
+  assert.equal(mobileSkillHeight(844, 700, false), 61 + 5 * 44);
   assert.equal(mobileSkillHeight(384, 245, true), 49 + 3 * 44);
   assert.equal(mobileSkillHeight(384, 87, true), 87);
   assert.equal(mobileSkillHeight(174, 100, true), 87);

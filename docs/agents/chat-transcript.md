@@ -4,7 +4,7 @@ The header meter uses live context occupancy and capacity, not cumulative input/
 
 Transcript prose follows the configured chat size. Headings scale relative to it; nested quotes inherit the size and use indentation rather than multiplying the font size.
 
-The Skills button uses the session’s slash-command loader, not the global configuration inventory. Selection prefixes the current draft with the command without submitting it. On phones MobileSkillPicker opens above the draft without focusing search. It keeps the search and count fixed while up to six rows scroll within half the viewport. Hide the /skill: prefix only in display. Hidden skills remain manually callable. Both the slash palette and the skill picker link to Settings › Skills.
+The Skills button uses the session’s slash-command loader, not the global configuration inventory. Selection prefixes the current draft with the command without submitting it. The desktop Skills menu alone caps its height at 320px or 40% of the viewport, whichever is smaller. Desktop pointer users get compact reasoning rows; touch keeps 44px targets. On phones MobileSkillPicker opens above the draft without focusing search. It keeps the search and count fixed over up to five rows within 40% of the viewport (half with the keyboard open). Hide the /skill: prefix only in display. Hidden skills remain manually callable. Both the slash palette and the skill picker link to Settings › Skills.
 
 How the chat renders a session (messages, tool cards, Markdown, code, notices, streaming) and the composer's behavior. Session runtime, events and branching are in [sessions.md](sessions.md).
 

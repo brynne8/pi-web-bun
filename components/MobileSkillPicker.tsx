@@ -18,8 +18,8 @@ interface Props {
 export function mobileSkillHeight(viewport: number, available: number, keyboardOpen: boolean) {
   // Search bar, panel borders and list padding; snap the rest to whole touch rows.
   const chrome = keyboardOpen ? 49 : 61;
-  const cap = Math.min(viewport / 2, available);
-  const rows = Math.max(1, Math.min(6, Math.floor((cap - chrome) / 44)));
+  const cap = Math.min(viewport * (keyboardOpen ? 0.5 : 0.4), available);
+  const rows = Math.max(1, Math.min(5, Math.floor((cap - chrome) / 44)));
   return Math.min(cap, chrome + rows * 44);
 }
 

@@ -126,6 +126,7 @@ export interface SidebarMenuProps {
   returnFocusTo?: HTMLElement | null;
   /** Desktop width in px. */
   width?: number;
+  maxHeight?: string;
   /**
    * The files tab's project and worktree menus on a desktop: the look of the
    * dropdowns they were on main, rows divided by lines, 11px.
@@ -391,6 +392,7 @@ export interface SidebarMenuSurfaceProps {
   cancelLabel: string;
   focusCancel?: boolean;
   width?: number;
+  maxHeight?: string;
   classic?: boolean;
   footer?: ReactNode;
   surfaceRef?: Ref<HTMLDivElement>;
@@ -488,6 +490,7 @@ export function SidebarMenuSurface({
   cancelLabel,
   focusCancel = false,
   width = DEFAULT_MENU_WIDTH,
+  maxHeight,
   classic = false,
   footer,
   surfaceRef,
@@ -542,7 +545,7 @@ export function SidebarMenuSurface({
         className={classic ? "sidebar-menu is-classic" : "sidebar-menu"}
         role={menuRole ?? "dialog"}
         aria-label={ariaLabel}
-        style={{ width }}
+        style={{ width, maxHeight }}
         {...isolateEvents}
       >
         {body}
@@ -585,6 +588,7 @@ export function SidebarMenu({
   onClose,
   returnFocusTo,
   width,
+  maxHeight,
   classic = false,
   footer,
   focusKey = "",
@@ -786,6 +790,7 @@ export function SidebarMenu({
       cancelLabel={cancelLabel}
       focusCancel={focusCancel}
       width={width}
+      maxHeight={maxHeight}
       classic={classic}
       footer={footer}
       surfaceRef={surfaceRef}
