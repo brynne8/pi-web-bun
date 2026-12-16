@@ -31,6 +31,9 @@ export function usePreviewSelectAll(
     const clear = () => { copyAll = null; };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // Pressing a chord fires a keydown for the modifier alone first: it changes
+      // no selection, so it must not drop the pending Select-all text.
+      if (event.key === "Meta" || event.key === "Control" || event.key === "Shift" || event.key === "Alt") return;
       const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
       // The Copy that spends the pending text starts with this keydown: keep it
       // for the copy event that follows.

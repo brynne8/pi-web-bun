@@ -136,7 +136,8 @@ test("a windowed view hands Copy the full text its select-all stood for", (t) =>
   harness.doc.activeElement = harness.button;
 
   harness.win.emit("keydown", keydown("a", { metaKey: true }));
-  // The copy shortcut's own keydown comes first and must keep the pending text.
+  // Copying fires the modifier keydown first, then "c": neither drops the text.
+  harness.win.emit("keydown", keydown("Meta", { metaKey: true }));
   harness.win.emit("keydown", keydown("c", { metaKey: true }));
   const copy = copyEvent();
   harness.win.emit("copy", copy, true);

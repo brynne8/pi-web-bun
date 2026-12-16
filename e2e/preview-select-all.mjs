@@ -12,15 +12,25 @@ async function focusContent(page) {
   return panel;
 }
 
-function copySelection(page) {
-  return page.evaluate(() => {
-    const data = new DataTransfer();
-    const event = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
-    (document.activeElement ?? document.body).dispatchEvent(event);
-    return { prevented: event.defaultPrevented, text: data.getData("text/plain") };
+async function copyByKeyboard(page) {
+  await page.evaluate(() => {
+    window.__previewCopy = null;
+    if (!window.__previewCopySpy) {
+      // Bubble phase: the app writes the clipboard in its capture listener first.
+      window.__previewCopySpy = (event) => {
+        window.__previewCopy = {
+          prevented: event.defaultPrevented,
+          text: event.clipboardData ? event.clipboardData.getData("text/plain") : "",
+        };
+      };
+      window.addEventListener("copy", window.__previewCopySpy);
+    }
   });
+  await page.keyboard.press(`${clipModifier}+c`);
+  const copied = await page.evaluate(() => window.__previewCopy);
+  assert.ok(copied, "the browser fired a copy event");
+  return copied;
 }
-
 /** Cmd/Ctrl+A in the right-panel previews selects their content and copies clean text. */
 export async function checkPreviewSelectAll(page, base, { turnSession, readSession }) {
   await page.goto(`${base}/?session=${turnSession}`, { waitUntil: "domcontentloaded" });
@@ -45,7 +55,7 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   const fileSelected = await page.evaluate(() => String(window.getSelection()));
   assert.ok(fileSelected.includes("E2E first line"));
   assert.ok(!fileSelected.includes("E2E turn changes root"), "file preview select-all stays in the panel");
-  let copied = await copySelection(page);
+  let copied = await copyByKeyboard(page);
   assert.equal(copied.prevented, true, "the source preview supplies the copied text");
   assert.equal(copied.text, "E2E first line\nE2E turn line\nE2E last line\na line no turn here wrote\n");
 
@@ -87,7 +97,7 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   await panel.getByRole("button", { name: "Open file", exact: true }).waitFor();
   await focusContent(page);
   await page.keyboard.press(`${clipModifier}+a`);
-  copied = await copySelection(page);
+  copied = await copyByKeyboard(page);
   assert.equal(copied.prevented, true);
   assert.equal(copied.text, "E2E written head\nE2E written tail\n");
 
@@ -105,7 +115,7 @@ export async function checkPreviewSelectAll(page, base, { turnSession, readSessi
   const snapshotSelected = await page.evaluate(() => String(window.getSelection()));
   assert.ok(snapshotSelected.includes("E2E read beta"));
   assert.ok(!snapshotSelected.includes("E2E read snapshot root"), "read select-all stays in the panel");
-  copied = await copySelection(page);
+  copied = await copyByKeyboard(page);
   assert.equal(copied.prevented, true);
   assert.equal(copied.text, "E2E read alpha\nE2E read beta\nE2E read gamma");
 
