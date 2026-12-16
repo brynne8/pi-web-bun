@@ -818,6 +818,10 @@ try {
           await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
           const pendingHistory = page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before"));
           await clickSessionRow(page, text(0));
+          // The sentinel already exists during restoration, when it ignores scrolls. The minimap
+          // returns only once the saved position has landed in this conversation.
+          await page.getByText(text(4999), { exact: true }).waitFor();
+          await page.locator("[data-minimap-node-index='0']").waitFor();
           // Older history is asked for the way a user asks for it: the sentinel scrolling into
           // view. Re-opening the session no longer fetches on its own, because the window now
           // shows every message that is loaded, so the content is already tall enough to restore
