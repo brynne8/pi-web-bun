@@ -1355,7 +1355,7 @@
 .file-floating-search {
   position:absolute; right:6px; top:6px; width:min(174px, max(72%, 140px));
   display:flex; align-items:center; padding:1px 2px; background:var(--bg);
-  border:1px solid var(--border); border-radius:9px; box-shadow:0 3px 14px #10141125, 0 1px 3px #0001;
+  border:1px solid var(--border); border-radius:9px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 .file-floating-search:focus-within { border-color:var(--accent); }
 .file-floating-search input {
