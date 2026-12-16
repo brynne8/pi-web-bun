@@ -20,7 +20,7 @@ export async function showSidebarFiles(page) {
   await files.locator(".sidebar-files-body").waitFor({ state: "visible" });
 }
 
-/** Shows the session rows: switch tabs or close the drawer over them. */
+/** Give the session list the full sidebar height in either layout. */
 export async function showSidebarSessions(page) {
   const tab = page.getByRole("tab", { name: "Sessions", exact: true });
   const dock = page.locator(".sidebar-files-section-toggle");
@@ -52,7 +52,17 @@ export async function checkFilesPlacement(page) {
   assert.equal(await tablist.count(), 0, "Drawer mode needs no tab strip");
   await showSidebarFiles(page);
   await sessions.locator("#session-search-input").click();
-  assert.ok(await files.locator(".workspace-project-dock button").isVisible());
+  const draft = page.locator(".chat-input-textarea");
+  const chat = page.url();
+  await draft.fill("unsent while browsing files");
+  await files.locator(".workspace-project-dock button").click();
+  await page.getByRole("menuitemradio", { name: "git-project", exact: true }).click();
+  await files.locator('[data-file-row-path$="/tracked.txt"]').first().waitFor();
+  await files.locator(".sidebar-session-project").click();
+  await files.locator(".sidebar-session-project").waitFor({ state: "detached" });
+  assert.equal(page.url(), chat);
+  assert.equal(await draft.inputValue(), "unsent while browsing files");
+  await draft.fill("");
   const fileSearch = page.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
   // The drawer always renders search. Only the Files tab has a header toggle.

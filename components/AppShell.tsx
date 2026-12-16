@@ -75,7 +75,7 @@ import { useFileHints } from "@/hooks/useFileHints";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { noteSessionNavigation } from "@/lib/session-view-prefetch";
-import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
+import { getFileName, joinFilePath, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
 import {
@@ -826,10 +826,15 @@ export function AppShell() {
 
   // Same @mention format as the chat input's @ autocomplete, so the agent's
   // read tool resolves it the same way (it strips the @ prefix).
+  const mentionPath = useCallback((path: string) => {
+    // Relative paths are resolved by the chat, which may be outside the file drawer's project.
+    if (!activeCwd || !selectedSession?.cwd || selectedSession.cwd === activeCwd) return path;
+    return /^(?:[a-z]:)?\//i.test(normalizeFilePathSlashes(path)) ? path : joinFilePath(activeCwd, path);
+  }, [activeCwd, selectedSession?.cwd]);
   const handleAtMention = useCallback((relativePath: string, isDir: boolean) => {
-    chatInputRef.current?.insertText(buildAtMentionText(relativePath, isDir));
+    chatInputRef.current?.insertText(buildAtMentionText(mentionPath(relativePath), isDir));
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionPath]);
 
   // The row menu's "Insert into chat": the session becomes a chip in the open
   // composer and its token is written when that message is sent (#1716).
@@ -851,15 +856,15 @@ export function AppShell() {
   );
 
   const handleAtMentions = useCallback((entries: Array<{ path: string; isDir: boolean }>) => {
-    const mentions = buildAtMentionsText(entries);
+    const mentions = buildAtMentionsText(entries.map(entry => ({ ...entry, path: mentionPath(entry.path) })));
     if (mentions) chatInputRef.current?.insertText(mentions);
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionPath]);
 
   const handleFileLineMention = useCallback((relativePath: string, startLine: number, endLine: number) => {
-    chatInputRef.current?.insertText(buildFileLineMentionText(relativePath, startLine, endLine));
+    chatInputRef.current?.insertText(buildFileLineMentionText(mentionPath(relativePath), startLine, endLine));
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionPath]);
 
   const initialSessionId = initialNavigation.sessionId;
   const initialLinkedSessionId = linkedSessionId(initialNavigation);
@@ -1039,6 +1044,7 @@ export function AppShell() {
     cwd: string | null,
     projectRoot?: string | null,
     projectKey?: string | null,
+    filesOnly = false,
   ) => {
     invalidateWorkspaceRestore();
     const currentFreshCwd = newSessionCwd ?? activeCwd;
@@ -1068,6 +1074,10 @@ export function AppShell() {
       currentProject === newProject
       && (selectedSession !== null || currentFreshCwd === cwd)
     ) {
+      return;
+    }
+    if (filesOnly && selectedSession) {
+      changeFileWorkspace(currentProject, newProject);
       return;
     }
     // Close any session that belongs to a different project — it no longer
@@ -1927,7 +1937,8 @@ export function AppShell() {
   // One file's changes in one turn: its rows already came with the chat's messages.
   const activeTurnFileTab = turnFileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeLongLivedTab = longLivedTabs.find((tab) => tab.id === activeFileTabId) ?? null;
-  const activeCwdName = activeCwd && !isManagedWorkspace(activeCwd) ? getFileName(activeCwd) || activeCwd : null;
+  const titleCwd = selectedSession?.cwd ?? activeCwd;
+  const activeCwdName = titleCwd && !isManagedWorkspace(titleCwd) ? getFileName(titleCwd) || titleCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
   useEffect(() => {

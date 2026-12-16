@@ -279,6 +279,7 @@ interface Props {
     cwd: string | null,
     projectRoot?: string | null,
     projectKey?: string | null,
+    filesOnly?: boolean,
   ) => void;
   activeFilePath?: string | null;
   onOpenFile?: (filePath: string, fileName: string, options?: { sourceSessionId?: string | null; modeHint?: "diff" }) => void;
@@ -1446,8 +1447,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       selectedCwd,
       project?.root ?? null,
       project?.key ?? null,
+      stacked && !!selectedSessionId,
     );
-  }, [selectedCwd, onCwdChange, projectFor]);
+  }, [selectedCwd, onCwdChange, projectFor, stacked, selectedSessionId]);
 
   // Sync the worktree switcher to the selected session's cwd. Sessions of all
   // worktrees in a project share one group, so clicking a session from another
@@ -3534,7 +3536,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const drawerName = isManagedWorkspace(explorerCwd) ? t("sidebar.temporary")
     : newSessionContext?.project?.alias ?? (explorerCwd ? workplaceBasename(newSessionContext?.project?.root ?? explorerCwd) : null);
   const sessionDirectory = stacked && selectedSessionId
-    ? allSessions.find(session => session.id === selectedSessionId)?.cwd : null;
+    ? selectedCwdProp : null;
   locateFileRef.current = (path) => {
     if (stacked) setFilesSectionCollapsed(false);
     else switchTab("files");
