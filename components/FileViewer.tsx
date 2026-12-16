@@ -120,51 +120,7 @@ const NOT_EDITABLE_KEYS: Record<TextEditBlockReason, MessageKey> = {
   lineEndings: "files.notEditableLineEndings",
   access: "files.notEditableAccess",
 };
-const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
-  source: "Source",
-  preview: "Preview",
-  diff: "Diff",
-};
-
-/**
- * The header's Source / Preview / Diff switch, shared with
- * `components/ReadSnapshotViewer.tsx`: the read-snapshot panel needs the same
- * control to reach a Markdown slice's source, and a copy of it would drift the
- * day either one changes size.
- */
-export function DisplayModeSwitch({ modes, active, onSelect }: {
-  modes: DisplayMode[];
-  active: DisplayMode;
-  onSelect: (mode: DisplayMode) => void;
-}) {
-  const { t } = useI18n();
-  if (modes.length < 2) return null;
-  return (
-    <div className="file-viewer-mode-switch" aria-label={t("i18n.fileViewMode")}>
-      {modes.map((mode) => {
-        const isActive = active === mode;
-        return (
-          <button
-            key={mode}
-            type="button"
-            onClick={() => onSelect(mode)}
-            title={mode === "diff" ? t("i18n.compareHead") : undefined}
-            aria-pressed={isActive}
-            className="file-viewer-mode-button"
-            style={{
-              background: isActive ? "var(--bg-selected)" : "transparent",
-              color: isActive ? "var(--text)" : "var(--text-muted)",
-            }}
-          >
-            {DISPLAY_MODE_LABELS[mode]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The wrap key. Same reason for sharing it as for the switch above. */
+/** Source wrapping for read snapshots and turn changes. */
 export function WrapToggleButton({ wrapLines, onToggle }: {
   wrapLines: boolean;
   onToggle: () => void;

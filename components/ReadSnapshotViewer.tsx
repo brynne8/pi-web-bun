@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
+import { CloseCurrentFileButton, FilePicker, FileTabsContext } from "./TabBar";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useTheme } from "@/hooks/useTheme";
@@ -15,10 +16,9 @@ import {
   readSnapshotViewChoice,
   saveReadSnapshotViewChoice,
 } from "@/lib/read-snapshot-view-state";
-import { readSnapshotLineSpan, type ReadSnapshot } from "@/lib/read-snapshot";
+import { readExcerpt, type ReadSnapshot } from "@/lib/read-snapshot";
 import { DelimitedTable } from "./DelimitedTable";
 import {
-  DisplayModeSwitch,
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
   SourceCodeRenderer,
@@ -41,7 +41,7 @@ interface Props extends ReadSnapshot {
  * the file viewer's table numbered by the file's lines, everything else as
  * highlighted source wrapping by kind with its gutter from the read's offset.
  */
-export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOpenFile }: Props) {
+export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCallId, onOpenFile }: Props) {
   const { t } = useI18n();
   const { isDark } = useTheme();
   // DelimitedTable never scrolls itself: this box is the scroller its sticky
@@ -76,7 +76,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
   const hasRecords = content.trim() !== "";
   const isTable = isDelimitedTablePath(filePath) && hasRecords;
   const showPreview = isMarkdown && displayMode === "preview";
-  const sliceSpan = readSnapshotLineSpan({ content, offset });
+  const excerpt = useMemo(() => readExcerpt({ content, offset, hasMore }), [content, offset, hasMore]);
   // A read panel opens after the page does, so the Prism languages load then,
   // as the file viewer's do: the source shows untokenised until the chunk
   // arrives, and is coloured once it does. The flag has to reach the memo below —
@@ -121,32 +121,31 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
     [content, firstLine, isDark, language, prismReady, wrapLines],
   );
 
-  // The controls sit above the scroller so they stay reachable on a long slice;
-  // the table has no lines to wrap, so its panel keeps no key for them.
-  const header = isTable ? null : (
-    <div
-      className="file-viewer-controls"
-      style={{
-        justifyContent: "flex-end",
-        padding: "4px 8px",
-        borderBottom: "1px solid var(--border)",
-        background: "var(--bg-panel)",
-      }}
-    >
-      {isMarkdown && (
-        <DisplayModeSwitch
-          modes={["source", "preview"]}
-          active={displayMode}
-          onSelect={updateDisplayMode}
-        />
-      )}
-      {!showPreview && <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />}
+  const tabs = useContext(FileTabsContext);
+  const header = (
+    <div className="file-viewer-toolbar read-snapshot-toolbar">
+      <div className="file-viewer-controls">
+        {tabs && <FilePicker {...tabs} />}
+        {isMarkdown && (
+          <button type="button" onClick={() => updateDisplayMode(showPreview ? "source" : "preview")}>
+            {t(showPreview ? "i18n.source" : "i18n.preview")}
+          </button>
+        )}
+        {!isTable && !showPreview && <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />}
+        <CloseCurrentFileButton />
+      </div>
     </div>
   );
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
       {header}
+      {excerpt && (
+        <div className="read-excerpt">
+          <strong>{t("readPanel.range", { lines: excerpt.lines })}</strong>
+          <span>{t(excerpt.count === 1 ? "readPanel.oneLine" : "readPanel.count", { count: excerpt.count })}</span>
+        </div>
+      )}
       <div ref={scrollRef} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", background: "var(--bg)" }}>
         {isTable ? (
           <>
@@ -155,7 +154,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, toolCallId, onOp
               // any parser: the rows it yields start where the slice does. Say so,
               // rather than let a merged row look like a bug in the table.
               <p style={{ margin: 0, padding: "5px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
-                {t("readPanel.sliceHint", { from: sliceSpan.from, to: sliceSpan.to, firstLine })}
+                {t("readPanel.sliceHint")}
               </p>
             )}
             <DelimitedTable

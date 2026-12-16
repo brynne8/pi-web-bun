@@ -20,6 +20,7 @@ export interface Tab {
   filePath: string;
   /** File tabs carry no kind: the panel's other tabs are a terminal, a sub-agent's work, a side chat, one read's slice, one turn's changed files, or one task's log. */
   kind?: "terminal" | "agent" | "side" | "read-snapshot" | "turn-changes" | "bg-output" | "extension";
+  readRange?: string;
   closing?: boolean;
   sourceSessionId?: string | null;
   initialDisplayMode?: FileViewerDisplayMode;
@@ -112,11 +113,13 @@ export function FilePicker({ tabs, activeTabId, onSelectTab, onCloseTab, onReord
   const mobile = useIsMobile();
   const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
   const active = tabs.find(tab => tab.id === activeTabId)!;
-  const dirty = isFileDraftDirty(useFileDraft(active.filePath));
+  const draft = useFileDraft(active.filePath);
+  const dirty = !active.kind && isFileDraftDirty(draft);
   const name = fileTabLabel(active, tabs);
   const basename = workspaceDisplayPath(active.label);
   const directory = name === basename ? "" : name.slice(0, -basename.length - 1);
-  const detail = [directory, mode].filter(Boolean).join(" · ");
+  const view = active.kind === "read-snapshot" ? t("readPanel.snapshot") : mode;
+  const detail = [directory, view].filter(Boolean).join(" · ");
   const label = t("activity.openTabs") + " · " + tabs.length;
   const rect = opener?.getBoundingClientRect();
   const activate = (id: string, close = false) => {
@@ -128,7 +131,7 @@ export function FilePicker({ tabs, activeTabId, onSelectTab, onCloseTab, onReord
   return (
     <>
       <button type="button" className="file-picker-trigger" aria-haspopup="dialog" aria-expanded={!!opener}
-        data-file-hint={workspaceDisplayPath(active.filePath)} aria-label={label + ": " + name + (mode ? " · " + mode : "")}
+        data-file-hint={workspaceDisplayPath(active.filePath)} aria-label={label + ": " + name + (view ? " · " + view : "")}
         onClick={event => setOpener(event.currentTarget)}
         onKeyDown={event => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -170,12 +173,13 @@ export function FilePickerRows({ tabs, activeTabId, onSelectTab, onCloseTab, onR
     const description = tab.kind === "terminal" ? t("terminal.tabLabel", { name: itemName })
       : tab.kind === "agent" ? t("subagent.tabLabel", { name: itemName })
       : tab.kind === "side" ? t("sideChat.tabLabel")
-      : tab.kind === "read-snapshot" ? t("readPanel.tabLabel", { name: itemName })
+      : tab.kind === "read-snapshot" ? [tab.readRange ? t("readPanel.range", { lines: tab.readRange }) : t("readPanel.snapshot"), folder].filter(Boolean).join(" · ")
       : tab.kind === "turn-changes" ? t("i18n.diff")
       : tab.kind === "extension" ? t("chat.extensionPanel")
       : tab.kind ? t("activity.tab") : folder;
     const accessibleName = !tab.kind ? path
-      : ["terminal", "agent", "read-snapshot"].includes(tab.kind) ? description
+      : tab.kind === "read-snapshot" ? itemName + " · " + description
+      : ["terminal", "agent"].includes(tab.kind) ? description
       : description + ": " + itemName;
     const close = t(tab.kind === "terminal" ? "terminal.close" : "i18n.close");
     return (

@@ -2458,6 +2458,28 @@ pre, code {
   gap: 2px;
 }
 
+.read-excerpt {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, #efa535 9%, var(--bg));
+  color: color-mix(in srgb, #dd8a14 53%, var(--text));
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.read-excerpt strong { font-weight: 600; overflow-wrap: anywhere; }
+.read-excerpt span { margin-inline-start: auto; }
+.file-picker-row[data-kind="read-snapshot"] small { direction: ltr; }
+@media (max-width: 640px), (pointer: coarse) {
+  .read-snapshot-toolbar .file-viewer-controls button { height: 44px; }
+  .read-snapshot-toolbar .file-viewer-controls button:not(.file-picker-trigger) { min-width: 44px; }
+}
+
 .file-viewer-mode-switch {
   display: flex;
   height: 24px;

@@ -13,6 +13,8 @@ export interface ReadSnapshot {
   content: string;
   /** The file line the slice starts on; absent when the read started at the top. */
   offset?: number;
+  /** A continuation notice means even a read starting on line 1 is partial. */
+  hasMore?: boolean;
 }
 
 export interface ReadSnapshotSource {
@@ -60,9 +62,16 @@ export function readSnapshotOfCall(source: ReadSnapshotSource): ReadSnapshot | n
   // An empty file read as nothing: the card says so, an empty tab says nothing.
   if (content.trim() === "") return null;
   const rawOffset = typeof input.offset === "number" ? input.offset : undefined;
-  return rawOffset !== undefined && Number.isSafeInteger(rawOffset) && rawOffset > 1
-    ? { filePath, content, offset: rawOffset }
-    : { filePath, content };
+  const snapshot: ReadSnapshot = { filePath, content };
+  if (rawOffset !== undefined && Number.isSafeInteger(rawOffset) && rawOffset > 1) snapshot.offset = rawOffset;
+  if (content !== text) snapshot.hasMore = true;
+  return snapshot;
+}
+
+export function readExcerpt(snapshot: Pick<ReadSnapshot, "content" | "offset" | "hasMore">) {
+  if (!snapshot.hasMore && (snapshot.offset ?? 1) <= 1) return null;
+  const { from, to } = readSnapshotLineSpan(snapshot);
+  return { lines: from === to ? String(from) : from + "–" + to, count: to - from + 1 };
 }
 
 /** How many file lines a snapshot covers, for the note about a parsed slice. */

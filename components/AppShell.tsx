@@ -26,7 +26,7 @@ import type { PanelReadingState } from "./panel-reading";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SessionStatsContent } from "./SessionStatsContent";
 import { sessionRowTitle } from "./SessionTree";
-import type { ReadSnapshot } from "@/lib/read-snapshot";
+import { readExcerpt, type ReadSnapshot } from "@/lib/read-snapshot";
 import type { TurnFileTab } from "@/lib/turn-changes";
 import type { SplitDiffFile } from "@/lib/patch";
 import type { BgTaskSummary } from "@/lib/bg-task-types";
@@ -688,6 +688,15 @@ export function AppShell() {
   const activityLabel = activityRunningCount > 0
     ? translate("activity.tabCount", { count: activityRunningCount })
     : translate("activity.tab");
+  const readPreviews = useMemo(() => readTabs.map(({ toolCallId, snapshot }) => {
+    return {
+      id: `read:${toolCallId}`,
+      label: getFileName(snapshot.filePath) || snapshot.filePath,
+      filePath: snapshot.filePath,
+      kind: "read-snapshot" as const,
+      readRange: readExcerpt(snapshot)?.lines,
+    };
+  }), [readTabs]);
   const panelTabs: Tab[] = orderPanelTabs([
     ...bgOutputTabs.map((tab) => ({
       id: `bg:${tab.taskId}`,
@@ -713,12 +722,7 @@ export function AppShell() {
         kind: (tab.side ? "side" : "agent") as "agent" | "side",
       };
     }),
-    ...readTabs.map((tab) => ({
-      id: `read:${tab.toolCallId}`,
-      label: getFileName(tab.snapshot.filePath) || tab.snapshot.filePath,
-      filePath: tab.snapshot.filePath,
-      kind: "read-snapshot" as const,
-    })),
+    ...readPreviews,
     ...turnFileTabs.map((tab) => ({
       id: tab.id,
       label: getFileName(tab.filePath) || tab.filePath,
@@ -1928,7 +1932,8 @@ export function AppShell() {
     if (previewId) setLastPreviewId(previewId);
   }, [previewId]);
   const resumePreview = preview ?? panelTabs.find((tab) => tab.id === lastPreviewId) ?? panelTabs.at(-1);
-  const previewLabel = resumePreview?.kind ? translate("activity.openTabs") : translate("activity.preview");
+  const showTabStrip = resumePreview?.kind !== undefined && resumePreview.kind !== "read-snapshot";
+  const previewLabel = translate(showTabStrip ? "activity.openTabs" : "activity.preview");
   const activeBgOutputTab = bgOutputTabs.find((tab) => `bg:${tab.taskId}` === activeFileTabId) ?? null;
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
@@ -2615,7 +2620,7 @@ export function AppShell() {
           </button>
         </div>
 
-        {preview?.kind && previewTabs && <TabBar {...previewTabs} />}
+        {showTabStrip && previewTabs && <TabBar {...previewTabs} />}
         {/* Keep up to 3 recent file viewers mounted (hidden when inactive) so switching
             tabs is instant and preserves iframe state; inactive tabs disable file watches
             and global selection/keyboard listeners. */}
@@ -2754,16 +2759,19 @@ export function AppShell() {
             />
           )}
           {activeReadTab && (
-            <Suspense fallback={null}>
-              <ReadSnapshotViewer
-                key={activeReadTab.toolCallId}
-                toolCallId={activeReadTab.toolCallId}
-                filePath={activeReadTab.snapshot.filePath}
-                content={activeReadTab.snapshot.content}
-                offset={activeReadTab.snapshot.offset}
-                onOpenFile={handleOpenLinkedFile}
-              />
-            </Suspense>
+            <FileTabsContext.Provider value={rightPanelOpen ? previewTabs : null}>
+              <Suspense fallback={<FilePickerFallback />}>
+                <ReadSnapshotViewer
+                  key={activeReadTab.toolCallId}
+                  toolCallId={activeReadTab.toolCallId}
+                  filePath={activeReadTab.snapshot.filePath}
+                  content={activeReadTab.snapshot.content}
+                  offset={activeReadTab.snapshot.offset}
+                  hasMore={activeReadTab.snapshot.hasMore}
+                  onOpenFile={handleOpenLinkedFile}
+                />
+              </Suspense>
+            </FileTabsContext.Provider>
           )}
           {activeTurnFileTab && (
             <Suspense fallback={null}>

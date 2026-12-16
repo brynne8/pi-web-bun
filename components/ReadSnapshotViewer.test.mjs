@@ -83,12 +83,13 @@ test("a delimited slice is a table, scroller included, and says where parsing st
   // The component never scrolls itself; this box does — and it is the only scroller.
   assert.equal((html.match(/overflow:auto/g) ?? []).length, 1);
   // A slice cut inside a quoted multi-line field mis-splits for any parser: say so.
-  assert.match(html, /Lines 40-42 of the file; parsing starts at line 40/);
+  assert.match(html, /Excerpt · L40–42[\s\S]*3 lines/);
+  assert.match(html, /Parsing starts here/);
 
   // A read from the top of the file has a header row and nothing to warn about.
   const top = render({ filePath: "/tmp/a.csv", content: "name,note\nalice,plain\n" });
   assert.match(top, /role="columnheader"[^>]*>name</);
-  assert.doesNotMatch(top, /parsing starts at line/);
+  assert.doesNotMatch(top, /Parsing starts here|read-excerpt/);
 });
 
 test("a slice with no record in it falls back to source instead of an empty table", () => {
@@ -99,13 +100,19 @@ test("a slice with no record in it falls back to source instead of an empty tabl
   assert.match(html, /line-number[^>]*>12</);
 });
 
+test("an excerpt stays outside the scroller across renderers and counts only returned lines", () => {
+  for (const filePath of ["a.ts", "a.md", "a.csv"]) {
+    const html = render({ filePath, content: "a,b\nc,d\n", offset: 120 });
+    assert.match(html, /read-excerpt[\s\S]*Excerpt · L120–121[\s\S]*2 lines[\s\S]*overflow:auto/);
+  }
+  const top = render({ filePath: "a.ts", content: "abc\n", hasMore: true });
+  assert.match(top, /Excerpt · L1<\/strong><span>1 line<\/span>/);
+  assert.doesNotMatch(render({ filePath: "a.ts", content: "abc\n" }), /read-excerpt/);
+});
+
 test("a markdown slice offers Source, and its source is wrapped until told otherwise", () => {
   const preview = render({ filePath: "/tmp/notes.md", content: "# Title\n\nsome **text**\n" });
-  // The switch is there, and Preview is the one pressed: the rendered view is still
-  // what a read of a markdown file opens to.
-  assert.match(preview, /aria-label="File view mode"/);
-  assert.match(preview, /aria-pressed="true"[^>]*>Preview</);
-  assert.match(preview, /aria-pressed="false"[^>]*>Source</);
+  assert.match(preview, />Source<\/button>/);
   // A rendered preview has no lines to wrap, so no wrap key beside it.
   assert.doesNotMatch(preview, /aria-label="Disable word wrap"|aria-label="Enable word wrap"/);
 
@@ -140,7 +147,7 @@ test("the panel keeps its own Source and wrap choices per read card", () => {
   // A markdown slice kept as Preview by an earlier visit comes back as Preview, and
   // its source honours the wrap choice that was made, against the kind's default.
   const back = render({ filePath: "/tmp/notes.md", content: "# Title\n", toolCallId });
-  assert.match(back, /aria-pressed="true"[^>]*>Preview</);
+  assert.match(back, />Source<\/button>/);
   saveReadSnapshotViewChoice(toolCallId, { displayMode: "source", wrapLines: false });
   const source = render({ filePath: "/tmp/notes.md", content: "# Title\n", toolCallId });
   assert.doesNotMatch(source, /class="file-source-view is-wrapped"/);
@@ -161,7 +168,7 @@ test("the viewer holds the snapshot: it fetches nothing and never opens the live
   assert.doesNotMatch(viewer, /<FileViewer[\s/]/);
   // The shared controls and the shared source renderer on top of the styling: the
   // snapshot's own content is what renders, in the file viewer's own gutter.
-  assert.match(viewer, /import \{\s*DisplayModeSwitch,[\s\S]*?SourceCodeRenderer,[\s\S]*?fileViewerDarkTheme,\s*\} from "\.\/FileViewer"/);
+  assert.match(viewer, /import \{[\s\S]*?SourceCodeRenderer,[\s\S]*?WrapToggleButton,[\s\S]*?fileViewerDarkTheme,\s*\} from "\.\/FileViewer"/);
   assert.match(viewer, /startingLineNumber=\{firstLine\}/);
 });
 

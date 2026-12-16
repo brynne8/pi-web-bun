@@ -59,6 +59,24 @@ test("the file list shows drafts, keeps mixed tabs and never exposes a managed r
   }
 });
 
+test("read previews distinguish two slices of one file without borrowing its draft", () => {
+  const path = "/src/cart.ts";
+  const tabs = ["120–159", "474–480"].map(readRange => ({
+    id: "read:" + readRange, kind: "read-snapshot", filePath: path, label: "cart.ts", readRange,
+  }));
+  startFileDraft(path, { text: "old", base: "base", returnMode: "source" });
+  try {
+    setFileDraftText(path, "changed");
+    const trigger = renderPicker(FilePicker, tabs);
+    assert.match(trigger, /Read-only snapshot/);
+    assert.doesNotMatch(trigger, /file-picker-dirty|Excerpt/);
+    const rows = renderPicker(FilePickerRows, tabs);
+    for (const tab of tabs) assert.ok(rows.includes("Excerpt · L" + tab.readRange));
+  } finally {
+    endFileDraft(path);
+  }
+});
+
 test("the active loading or error toolbar ends with a labelled close button", () => {
   const tab = { id: "file:a", label: "a", filePath: "/a" };
   const value = { tabs: [tab], activeTabId: tab.id, onSelectTab() {}, onCloseTab() {} };

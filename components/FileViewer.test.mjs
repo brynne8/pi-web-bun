@@ -117,7 +117,6 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   assert.match(source, /modes=\{editing \? undefined : displayModes\}/);
   assert.match(source, /modes\.map\(value => \(\{[\s\S]*?checked: value === mode[\s\S]*?onSelect: \(\) => onMode\(value\)/);
   assert.doesNotMatch(source, /<DisplayModeSwitch\b/);
-  assert.match(source, /export function DisplayModeSwitch/);
   assert.match(source, /export function WrapToggleButton/);
   assert.match(source, /export function SourceCodeRenderer/);
 });
