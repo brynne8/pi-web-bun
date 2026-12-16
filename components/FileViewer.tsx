@@ -60,6 +60,7 @@ import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, 
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
 import { useVirtualLines } from "@/hooks/useVirtualLines";
+import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
 import { blockSpacerHeights, highlightBlocks } from "@/lib/source-window";
 import { findSourceMatches, SOURCE_SEARCH_MAX_BYTES } from "@/lib/source-search";
 import {
@@ -2158,6 +2159,9 @@ function TextFileViewer({
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const pointerInsideRef = useRef(false);
+  // Cmd/Ctrl+A here selects the file, not the page; Copy takes the whole loaded
+  // source, because the windowed source view holds only the rendered lines.
+  usePreviewSelectAll(shellRef, contentRef, { allText: () => (showingSource ? viewerContent : null) });
   const findResult = useMemo(
     () => (findOpen
       ? findSourceMatches(sourceLines, findQuery, findCaseSensitive)
@@ -2727,6 +2731,7 @@ function TextFileViewer({
       <div
         ref={attachContentBox}
         className="file-viewer-content"
+        tabIndex={-1}
         onScroll={(event) => {
           const scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollTop = scrollTop;

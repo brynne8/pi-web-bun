@@ -7,6 +7,7 @@ import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { useI18n } from "@/hooks/useI18n";
+import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
 import { getLanguage } from "@/lib/file-types";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { getFileDirectory } from "@/lib/file-paths";
@@ -47,6 +48,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
   // DelimitedTable never scrolls itself: this box is the scroller its sticky
   // header and rows are measured against.
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const language = getLanguage(filePath);
   const isMarkdown = language === "markdown";
   const firstLine = offset ?? 1;
@@ -77,6 +79,9 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
   const isTable = isDelimitedTablePath(filePath) && hasRecords;
   const showPreview = isMarkdown && displayMode === "preview";
   const excerpt = useMemo(() => readExcerpt({ content, offset, hasMore }), [content, offset, hasMore]);
+  // Cmd/Ctrl+A selects this slice, not the page; Copy takes its raw text
+  // when the source is what is shown.
+  usePreviewSelectAll(shellRef, scrollRef, { allText: () => (!isTable && !showPreview ? content : null) });
   // A read panel opens after the page does, so the Prism languages load then,
   // as the file viewer's do: the source shows untokenised until the chunk
   // arrives, and is coloured once it does. The flag has to reach the memo below —
@@ -138,7 +143,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
   );
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
+    <div ref={shellRef} style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
       {header}
       {excerpt && (
         <div className="read-excerpt">
@@ -146,7 +151,7 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
           <span>{t(excerpt.count === 1 ? "readPanel.oneLine" : "readPanel.count", { count: excerpt.count })}</span>
         </div>
       )}
-      <div ref={scrollRef} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", background: "var(--bg)" }}>
+      <div ref={scrollRef} className="file-viewer-content" tabIndex={-1} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", background: "var(--bg)" }}>
         {isTable ? (
           <>
             {firstLine > 1 && (

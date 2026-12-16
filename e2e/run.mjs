@@ -20,6 +20,7 @@ import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkToolRunIndentation } from "./tool-run.mjs";
 import { checkTurnChanges } from "./turn-file-changes.mjs";
+import { checkPreviewSelectAll } from "./preview-select-all.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
@@ -215,6 +216,7 @@ const RICH = "e2e-rich-session";
 const COMPACTED = "e2e-compacted-session";
 const REVERT = "e2e-git-revert-session";
 const TURN_CHANGES = "e2e-turn-changes-session";
+const READ_SESSION = "e2e-read-snapshot-session";
 const CODE_BACKGROUND = "e2e-code-background";
 const NAVIGATION_A = "e2e-navigation-a";
 const NAVIGATION_B = "e2e-navigation-b";
@@ -437,6 +439,20 @@ try {
     message("answer2", "write-result", "assistant", "E2E turn changes second answer"),
   ]);
   writeFileSync(turnWriteFile, "E2E written head\nE2E written tail\na line no turn here wrote\n");
+  // One read call whose result opens in the preview panel as its snapshot.
+  const readSampleFile = join(project, "read-sample.txt");
+  writeFileSync(readSampleFile, "E2E read alpha\nE2E read beta\nE2E read gamma\n");
+  const readCall = message("read", "root", "assistant", [
+    { type: "toolCall", id: "r1", name: "read", arguments: { path: readSampleFile } },
+  ]);
+  const readResult = message("read-result", "read", "toolResult", [{ type: "text", text: "E2E read alpha\nE2E read beta\nE2E read gamma" }]);
+  Object.assign(readResult.message, { toolCallId: "r1", toolName: "read", isError: false });
+  writeSession(READ_SESSION, [
+    message("root", null, "user", "E2E read snapshot root"),
+    readCall,
+    readResult,
+    message("answer", "read-result", "assistant", "E2E read snapshot answer"),
+  ]);
 
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
@@ -496,7 +512,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [...extensionIds, LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [...extensionIds, LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, READ_SESSION, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -950,6 +966,7 @@ try {
         expect: ["E2E written head", "E2E written tail", "Whole file written"],
         avoid: ["a line no turn here wrote"],
       });
+      await checkPreviewSelectAll(page, base, { turnSession: TURN_CHANGES, readSession: READ_SESSION });
       if (viewport.width > 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
     }
     // Last in this context: the toolbar exercises persisted desktop rail sizes.

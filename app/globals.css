@@ -2511,6 +2511,13 @@ pre, code {
   filter: brightness(1.08);
 }
 
+/* Select-all covers the content, not the gutter numbers. */
+.file-source-gutter ::selection,
+.file-viewer-content .react-syntax-highlighter-line-number::selection {
+  background: transparent;
+  color: inherit;
+}
+
 /* The lines a file link pointed at (`app.ts:42`, `:10-20`). The gutter's own
    background is inline, so its mark is a bar, not a tint. */
 .file-source-line.is-link-target {

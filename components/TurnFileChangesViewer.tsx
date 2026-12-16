@@ -6,6 +6,7 @@ import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
+import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
 import { getFileName } from "@/lib/file-paths";
 import { getLanguage } from "@/lib/file-types";
 import { mergeTurnDiffs, type WrittenFile } from "@/lib/turn-written-files";
@@ -47,6 +48,10 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
 
   // The scroller as state too, so its width can choose the diff's columns.
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  // Cmd/Ctrl+A selects this preview, not the page; a whole write copies its
+  // own source text the way the read snapshot does.
+  usePreviewSelectAll(shellRef, scrollRef, { allText: () => (wholeFile ? file.content ?? null : null) });
   const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
   const attachScrollBox = useCallback((element: HTMLDivElement | null) => {
     scrollRef.current = element;
@@ -99,7 +104,7 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
   ), [file.content, isDark, language, prismReady, wrapLines]);
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
+    <div ref={shellRef} style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
       <div className="file-viewer-toolbar turn-changes-toolbar">
         <div className="file-viewer-controls">
           {tabs && <FilePicker {...tabs} mode={t("chat.turnChangesTitle")} />}
@@ -125,7 +130,7 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
             : <span>{t(writtenLines === 1 ? "readPanel.oneLine" : "readPanel.count", { count: writtenLines })}</span>}
         </div>
       )}
-      <div ref={attachScrollBox} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
+      <div ref={attachScrollBox} className="file-viewer-content" tabIndex={-1} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
         {merged ? (
           <PatchDiffFiles files={[merged]} layout={layout} cwd={cwd} maxHeight={null} />
         ) : wholeFile ? (
