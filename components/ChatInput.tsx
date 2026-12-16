@@ -980,7 +980,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const toolDropdownRef = useRef<HTMLDivElement>(null);
-  const thinkingDropdownRef = useRef<HTMLDivElement>(null);
+  const levelTrigger = useRef<HTMLButtonElement>(null);
   const queueMenuRef = useRef<HTMLDivElement>(null);
   const controlsMenuRef = useRef<HTMLDivElement>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
@@ -2187,13 +2187,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       if (toolDropdownRef.current && !toolDropdownRef.current.contains(e.target as Node)) {
         setToolDropdownOpen(false);
       }
-      if (thinkingDropdownRef.current && !thinkingDropdownRef.current.contains(e.target as Node)) {
-        setThinkingDropdownOpen(false);
-      }
+
       if (queueMenuRef.current && !queueMenuRef.current.contains(e.target as Node)) {
         setQueueMenuOpen(false);
       }
-      if (controlsMenuRef.current && !controlsMenuRef.current.contains(e.target as Node)) {
+      if (!levelTrigger.current?.contains(e.target as Node) && controlsMenuRef.current && !controlsMenuRef.current.contains(e.target as Node)) {
         setControlsMenuOpen(false);
       }
       if (historyMenuRef.current && !historyMenuRef.current.contains(e.target as Node) && !textareaRef.current?.contains(e.target as Node)) {
@@ -2227,28 +2225,34 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (controlsMenuOpen) return;
-    setThinkingDropdownOpen(false);
     setToolDropdownOpen(false);
   }, [controlsMenuOpen]);
 
-  const mobileControls = isMobile && controlsMenuOpen;
+  const panelOpen = thinkingDropdownOpen || (isMobile && controlsMenuOpen);
   const configPanel = useRef<HTMLDivElement>(null);
   const subpage = thinkingDropdownOpen ? "level" : toolDropdownOpen ? "tools" : null;
   const previousPage = useRef<typeof subpage>(null);
   const configTitle = t(subpage === "level" ? "chat.reasoningLevel" : subpage === "tools" ? "chat.toolPreset" : "chat.sessionControls");
   const backToControls = () => {
     setToolDropdownOpen(false);
-    setThinkingDropdownOpen(false);
   };
   const dismissControls = () => {
+    if (thinkingDropdownOpen) {
+      setThinkingDropdownOpen(false);
+      levelTrigger.current?.focus({ preventScroll: true });
+      return;
+    }
     setControlsMenuOpen(false);
     controlsMenuRef.current?.querySelector("button")?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
-    if (!mobileControls || !configPanel.current) return;
+    if (!panelOpen || !configPanel.current) return;
     const panel = configPanel.current;
     const outside = (event: Event) => {
-      if (!controlsMenuRef.current?.contains(event.target as Node)) setControlsMenuOpen(false);
+      const target = event.target as Node;
+      if (controlsMenuRef.current?.contains(target) || levelTrigger.current?.contains(target)) return;
+      setThinkingDropdownOpen(false);
+      setControlsMenuOpen(false);
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside);
@@ -2260,24 +2264,24 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside);
     };
-  }, [mobileControls]);
+  }, [panelOpen]);
   useLayoutEffect(() => {
     const panel = configPanel.current;
     const previous = previousPage.current;
-    previousPage.current = mobileControls ? subpage : null;
-    if (!mobileControls || !panel) return;
+    previousPage.current = panelOpen ? subpage : null;
+    if (!panelOpen || !panel) return;
     const target = subpage ? panel.querySelector<HTMLElement>('[aria-selected="true"]')
       : previous && panel.querySelector<HTMLElement>(`[data-setting="${previous}"]`);
     (target || panel).focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
-  }, [mobileControls, subpage]);
+  }, [panelOpen, subpage]);
 
   const phoneToolName = (preset: ToolPresetLabel) => {
     if (preset === "read-only") return t("chat.readOnlyPreset");
     if (preset === "default") return t("chat.readWritePreset");
     return toolPresetName(preset);
   };
-  const phoneLevel = thinkingDisplayLabel === (resolvedThinkingLevel ?? "auto")
+  const levelLabel = thinkingDisplayLabel === (resolvedThinkingLevel ?? "auto")
     ? t(`chat.level.${thinkingDisplayLabel}`) : thinkingDisplayLabel;
   const reasoningOptions = onThinkingLevelChange && thinkingDropdownOpen && (THINKING_LEVELS.filter((lvl) => {
     if (!availableThinkingLevels) return true;
@@ -2296,7 +2300,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         key={lvl}
         active={isActive}
         onSelect={() => {
-          setThinkingDropdownOpen(false);
+          dismissControls();
           if (lvl === "auto") {
             if (!isAutoThinkingSelection) onThinkingLevelChange("auto");
             return;
@@ -2310,7 +2314,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               saveLabel: t("chat.saveDefaultThinking"),
               defaultLabel: t("chat.defaultThinking"),
               onSave: () => {
-                setThinkingDropdownOpen(false);
+                dismissControls();
                 onSetDefaultThinkingLevel(lvl);
               },
             }
@@ -3366,9 +3370,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 onShowAll={onLoadAllModels}
               />
             )}
+            {onThinkingLevelChange && modelAvailability !== "none" && (
+              <button ref={levelTrigger} type="button" className="composer-level" aria-haspopup="dialog"
+                aria-expanded={thinkingDropdownOpen} title={t("chat.changeReasoning", { level: thinkingDisplayLabel })}
+                aria-label={t("chat.changeReasoning", { level: levelLabel })}
+                onClick={() => {
+                  setControlsMenuOpen(false);
+                  setToolDropdownOpen(false);
+                  setThinkingDropdownOpen(open => !open);
+                }}>
+                <span>{levelLabel}</span>
+              </button>
+            )}
             {skillsAvailable && (
               <>
-                <button type="button" className="composer-skills" aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={!!skillAnchor}
+                <button type="button" className="composer-skills" aria-label={t("chat.skills")} aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={!!skillAnchor}
                   title={t("chat.skills")} onClick={event => {
                     if (skillAnchor) { setSkillAnchor(null); return; }
                     closeSlashMenu();
@@ -3381,7 +3397,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     setSkillAnchor({ opener, rect: opener.getBoundingClientRect() });
                     void Promise.resolve(onLoadSlashCommands()).catch(() => setSkillAnchor(null));
                   }}>
-                  <ActionIcon name="skills" />{t("chat.skills")}
+                  <ActionIcon name="skills" /><span>{t("chat.skills")}</span>
                 </button>
                 {skillAnchor && !isMobile && (
                   <SidebarMenu open sheet={false} title={t("chat.skills")} ariaLabel={t("chat.skills")}
@@ -3403,21 +3419,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           </div>
 
           <div ref={controlsMenuRef} className="chat-extra" data-phone={isMobile || undefined} onKeyDown={(event) => {
-            if (event.key !== "Escape" || !controlsMenuOpen || event.nativeEvent.isComposing) return;
+            if (event.key !== "Escape" || !(controlsMenuOpen || thinkingDropdownOpen) || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.stopPropagation();
-            if (mobileControls && subpage) backToControls();
+            if (panelOpen && subpage === "tools") backToControls();
             else dismissControls();
           }}>
             <button type="button" title={t("chat.moreControls")} aria-label={t("chat.moreControls")}
               aria-haspopup={isMobile ? "dialog" : undefined}
-              aria-expanded={controlsMenuOpen} onClick={() => setControlsMenuOpen((open) => !open)}>
+              aria-expanded={controlsMenuOpen} onClick={() => { setThinkingDropdownOpen(false); setControlsMenuOpen(open => !open); }}>
               <ActionIcon name="controls" />
             </button>
-            {mobileControls && (
-              <div ref={configPanel} className="mobile-composer-settings" role="dialog" aria-label={configTitle} tabIndex={-1}>
+            {panelOpen && (
+              <div ref={configPanel} data-reasoning={thinkingDropdownOpen || undefined} className="mobile-composer-settings" role="dialog" aria-label={configTitle} tabIndex={-1}>
                 <div className="composer-settings-head">
-                  {subpage && <button type="button" aria-label={t("skills.documentBack")} onClick={backToControls}>
+                  {subpage === "tools" && <button type="button" aria-label={t("skills.documentBack")} onClick={backToControls}>
                     <ConfigChevron back />
                   </button>}
                   <strong>{configTitle}</strong>
@@ -3429,14 +3445,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   </div>
                 ) : (
                   <div className="composer-settings-rows">
-                    {onThinkingLevelChange && (
-                      <button type="button" data-setting="level" onClick={() => setThinkingDropdownOpen(true)}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                          <path d="M9 15c0-3-3-3.5-3-7a6 6 0 1 1 12 0c0 3.5-3 4-3 7H9Zm0 3h6m-5 3h4" />
-                        </svg>
-                        <span>{t("chat.reasoningLevel")}</span><span>{phoneLevel}</span><ConfigChevron />
-                      </button>
-                    )}
                     {onToolPresetChange && (
                       <button type="button" data-setting="tools" disabled={isStreaming}
                         onClick={event => { if (!isStrayClick(event)) setToolDropdownOpen(true); }}>
@@ -3468,54 +3476,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             )}
             {!isMobile && (
               <div className="chat-extra-actions" hidden={!controlsMenuOpen}>
-              {onThinkingLevelChange && (
-                <div ref={thinkingDropdownRef} className="composer-choice">
-                  <button
-                    onClick={() => setThinkingDropdownOpen((v) => !v)}
-                    title={isStreaming
-                      ? t("chat.currentReasoning", { level: thinkingDisplayLabel })
-                      : t("chat.changeReasoning", { level: thinkingDisplayLabel })}
-                    aria-label={t("chat.changeReasoningLabel")}
-                    style={{
-                      display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-                      padding: "8px 12px",
-                      height: controlSize,
-                      background: thinkingDropdownOpen ? "var(--bg-hover)" : "none",
-                      border: "none",
-                      borderRadius: 9,
-                      color: "var(--text-muted)",
-                      cursor: "pointer",
-                      fontSize: 12,
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "var(--bg-hover)";
-                      e.currentTarget.style.color = "var(--text)";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = thinkingDropdownOpen ? "var(--bg-hover)" : "none";
-                      e.currentTarget.style.color = "var(--text-muted)";
-                    }}
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M9.5 2A5.5 5.5 0 0 0 4 7.5c0 1.7.78 3.21 2 4.21V14a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-2.29c1.22-1 2-2.51 2-4.21A5.5 5.5 0 0 0 9.5 2z" />
-                      <line x1="7" y1="18" x2="12" y2="18" />
-                      <line x1="8" y1="21" x2="11" y2="21" />
-                    </svg>
-                    <span style={{ whiteSpace: "nowrap" }}>{thinkingDisplayLabel}</span>
-                  </button>
-                  {thinkingDropdownOpen && (
-                    <div className="motion-open-up" style={{
-                      position: "absolute", bottom: "calc(100% + 6px)",
-                      left: 0,
-                      zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
-                      borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
-                      overflow: "hidden", minWidth: 180,
-                    }}>
-                      {reasoningOptions}
-                    </div>
-                  )}
-                </div>
-              )}
               {onToolPresetChange && (
                 <div ref={toolDropdownRef} className="composer-choice" style={{ position: "static" }} title={isStreaming ? t("chat.busyWhileRunning") : undefined}>
                   <button

@@ -589,9 +589,11 @@ test("the composer offers skills beside model selection in an open directory", (
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(ChatInput, {
       onSend() {}, onAbort() {}, isStreaming: false, cwd: "/project", onOpenSkillSettings() {},
-      onLoadSlashCommands: () => [], onModelChange() {}, modelList: [{ provider: "p", id: "example", name: "Example" }],
+      onLoadSlashCommands: () => [], onModelChange() {}, onThinkingLevelChange() {}, thinkingLevel: "medium",
+      modelList: [{ provider: "p", id: "example", name: "Example" }],
     })));
-  assert.match(html, /class="composer-skills" aria-haspopup="menu" aria-expanded="false"/);
+  assert.match(html, /class="model-selector is-toolbar.*class="composer-level"[^>]*><span>Medium<\/span>.*class="composer-skills"/s);
+  assert.match(html, /class="composer-skills" aria-label="Skills" aria-haspopup="menu" aria-expanded="false"/);
   assert.match(html, /class="model-selector is-toolbar/);
   for (const [section, button] of [["models", "model-selector"], ["skills", "composer-skills"]]) {
     const settings = renderToStaticMarkup(React.createElement(SettingsSectionIcon, { section }));

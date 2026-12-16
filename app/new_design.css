@@ -1251,7 +1251,31 @@ html.dark .markdown-body strong {
   color: var(--nd-negative) !important;
 }
 
-.model-selector.is-toolbar button,
+.chat-input-controls .composer-level {
+  display: flex; align-items: center; gap: 8px; flex: none; padding-inline: 0 7px;
+  height: 32px; max-width: 27%; font-size: 12px; cursor: pointer;
+}
+.composer-level::before { content: ""; width: 3px; height: 3px; flex: none; border-radius: 50%; background: currentColor; }
+.composer-level span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-level[aria-expanded=true] { background: var(--bg-hover); color: var(--text); }
+.chat-write-footer:has([data-reasoning]) { position: static; }
+.chat-extra:not([data-phone]) [data-reasoning] { max-width: 330px; left: min(12%, max(0px, 100% - 330px)); }
+.chat-extra:not([data-phone]) [data-reasoning] [role="option"] { font-size: 13px !important; }
+@container write (max-width: 415px) {
+  .chat-write-primary:has(.composer-level) .composer-skills span { display: none; }
+  .chat-write-primary .model-selector > button { padding-inline: 4px !important; gap: 4px !important; }
+}
+@media (max-width: 640px) {
+  .chat-input-controls .composer-level { min-width: 44px; height: 44px; justify-content: center; padding: 0 3px; gap: 4px; }
+  .chat-input-controls .composer-skills { justify-content: center; }
+  .chat-write-primary .model-selector { width: auto !important; flex: 0 1 auto !important; }
+  .chat-write-primary .model-selector > button { min-width: 44px; }
+}
+@container write (max-width: 315px) {
+  .chat-write-primary:has(.composer-level) .model-selector > button > svg { display: none; }
+  .chat-write-primary .composer-skills { padding: 0; width: 44px; }
+  .chat-write-primary .model-selector > button { padding-inline: 1px !important; }
+}
 .chat-content button[style*="border-radius: 9px"] {
   border-radius: 6px !important;
   font-family: var(--nd-mono);

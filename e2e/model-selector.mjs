@@ -39,6 +39,11 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   try {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     await trigger.filter({ hasText: "Model 0" }).waitFor();
+    const level = page.locator(".composer-level");
+    await level.click();
+    await page.locator('[data-reasoning] [role="option"]').first().waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await level.evaluate(button => button === document.activeElement));
     if (mobile) {
       const more = page.locator(".chat-extra > button");
       await more.click();
