@@ -1234,8 +1234,8 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
   return <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(ms)}</span>;
 }
 
-function ToolFailureSummary({ text, edit, shell, expanded }: {
-  text: string; edit: boolean; shell: boolean; expanded: boolean;
+function ToolFailureReason({ text, edit, shell }: {
+  text: string; edit: boolean; shell: boolean;
 }) {
   const { t } = useI18n();
   const sample = stripAnsi(text.slice(0, 8192));
@@ -1243,11 +1243,10 @@ function ToolFailureSummary({ text, edit, shell, expanded }: {
   // Only summarize a test assertion with an adjacent pair of numeric values.
   const diff = shell && /^(?:bun test v|.*\(fail\) |[ \t]*FAIL\s)/m.test(sample)
     ? /^Expected:[ \t]*(-?\d{1,20}(?:\.\d{1,12})?)\r?\nReceived:[ \t]*(-?\d{1,20}(?:\.\d{1,12})?)\r?$/m.exec(sample) : null;
-  const label = t(mismatch ? "chat.notWritten" : diff ? "chat.testsFailed" : "chat.toolFailed");
   const reason = mismatch ? t("chat.noExactMatch")
     : diff ? t("chat.testDifference", { expected: diff[1], received: diff[2] })
-    : !expanded && text.trim() ? t("chat.expandFailure") : null;
-  return <div className="tool-failure-summary"><strong>{label}</strong>{reason && <span>{reason}</span>}</div>;
+    : null;
+  return reason && <div className="tool-failure-reason">{reason}</div>;
 }
 
 function FailureOutput({ text }: { text: string }) {
@@ -1360,10 +1359,13 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   // A call that will never run keeps its old look.
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
   const shell = shellCommand !== null;
-  const stopped = isError && (cancelled || (shell && /(?:^|\n\n)Command aborted\s*$/.test(resultText ?? "")));
-  const code = shell && isError ? exitCode ?? resultText?.match(SHELL_STATUS_RE)?.[2] : undefined;
-  const shellState = stopped ? t("chat.operationAborted") : isError ? (code ? t("bgTasks.exitCode", { code }) : t("i18n.failed"))
-    : pending ? t("agentSwitcher.status.running") : null;
+  const status = shell && isError ? resultText?.match(SHELL_STATUS_RE) : null;
+  const stopped = isError && (cancelled || status?.[1] === "Command aborted");
+  // A process exit is not a tool failure: e.g. rg returns 1 when nothing matched.
+  const code = shell && isError ? exitCode ?? status?.[2] : undefined;
+  const failed = isError && !stopped && code === undefined;
+  const stateLabel = stopped ? t("chat.operationAborted") : failed ? t("chat.toolFailed")
+    : code !== undefined ? t("bgTasks.exitCode", { code }) : shell && pending ? t("agentSwitcher.status.running") : null;
   const divider = isError || pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
   // A read call's result is a slice of a file worth the panel's width: the
@@ -1413,7 +1415,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
         <button
           onClick={readSnapshot ? () => onOpenReadSnapshot?.(block.toolCallId, readSnapshot) : toggleExpanded}
           title={readSnapshot ? t("readPanel.open") : !expanded ? shellCommand ?? undefined : undefined}
-          aria-label={shellCommand && shellState ? `${shellCommand}, ${shellState}` : shellCommand ?? undefined}
+          aria-label={shellCommand && stateLabel ? `${shellCommand}, ${stateLabel}` : shellCommand ?? undefined}
           aria-expanded={readSnapshot ? undefined : expanded}
           style={{
             display: "flex",
@@ -1469,8 +1471,15 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           {shellBackground && !expanded && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0 }}>(background)</span>
           )}
-          {shell && shellState && (
-            <span style={{ fontSize: 11, color: isError ? "var(--text-muted)" : "var(--warning)", whiteSpace: "nowrap" }}>{shellState}</span>
+          {stateLabel && (
+            <span className={failed ? "tool-status is-failure" : "tool-status"}>
+              {failed && (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.4" /><path d="M8 4v5m0 1v2" />
+                </svg>
+              )}
+              {stateLabel}
+            </span>
           )}
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
@@ -1508,8 +1517,8 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           </button>
         )}
       </div>
-      {isError && !stopped && (
-        <ToolFailureSummary text={resultText ?? ""} edit={isEditTool} shell={shell} expanded={expanded} />
+      {expanded && isError && !stopped && (isEditTool || shell) && (
+        <ToolFailureReason text={resultText ?? ""} edit={isEditTool} shell={shell} />
       )}
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
@@ -2096,7 +2105,7 @@ function MarkdownResult({ text, isError, cwd, onOpenFile }: {
  * did not exit 0 (`Command exited with code 1`, `Command aborted`, …).
  */
 const SHELL_STATUS_RE =
-  /(?:^|\n\n)(Command (?:exited with code (\d+)|aborted|timed out after [\d.]+ seconds|terminated without an exit code))\s*$/;
+  /(?:^|\r?\n\r?\n)(Command (?:exited with code (-?\d+)|aborted|timed out after [\d.]+ seconds|terminated without an exit code))\s*$/;
 
 /** The output apart from that line: the command's own text, colours and all. */
 function splitShellStatus(text: string): { body: string; status: string | null } {
@@ -2208,7 +2217,7 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
           style={{
             padding: showPre ? "0 10px 8px" : "8px 10px",
             background: "var(--bg)",
-            color: "var(--danger)",
+            color: status.startsWith("Command exited with code") || status === "Command aborted" ? "var(--text-muted)" : "var(--danger)",
             fontFamily: "var(--font-mono)",
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,

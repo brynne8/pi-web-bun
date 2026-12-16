@@ -976,12 +976,13 @@ html.dark .markdown-body strong {
 .chat-content [data-tool-state]:has(> div > button[aria-expanded="true"]):not([data-tool-state] *) {
   background: var(--nd-code-bg) !important;
 }
-.tool-failure-summary {
-  display: flex; align-items: baseline; gap: 8px; padding: 0 11px 7px 23px;
-  font: 13px/1.55 var(--nd-sans); color: var(--text); overflow-wrap: anywhere;
+.tool-status {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap;
+  color: var(--text-muted); font: 500 11px/18px var(--nd-sans); font-variant-numeric: tabular-nums;
 }
-.tool-failure-summary strong, .tool-failure-value { color: var(--nd-negative); font-weight: 550; }
-.tool-failure-summary strong { font-size: 12px; flex: none; }
+.tool-status.is-failure, .tool-failure-value { color: var(--nd-negative); font-weight: 550; }
+[data-tool-state="pending"] > div > button > .tool-status { color: var(--warning); }
+.tool-failure-reason { padding: 0 11px 7px 23px; font: 13px/1.55 var(--nd-sans); color: var(--text); }
 .tool-failure-output { display: flex; justify-content: space-between; align-items: center; padding-inline: 10px; color: var(--text-muted); }
 .tool-failure-output button { min-width: 44px; min-height: 28px; }
 @media (max-width: 640px), (pointer: coarse) {
