@@ -592,6 +592,7 @@ test("a pending edit previews its edits as a diff until the result's diff replac
   const failed = { ...result, content: [{ type: "text", text: "Could not find the exact text" }], details: undefined, isError: true };
   const error = textOf(renderMessage(message, { toolResults: new Map([[block.toolCallId, failed]]) }));
   assert.ok(error.includes("Could not find the exact text"));
+  assert.match(error, /Not written.*No exact match/);
   assert.ok(!error.includes("const a = 2;"));
 });
 
@@ -1125,9 +1126,9 @@ test("marks apply_patch returned failures as errors even when isError is unset",
     content: [block],
   }, { toolResults: new Map([[block.toolCallId, failed]]) });
 
-  assert.match(html, /border:1px solid rgba\(248,113,113,0\.45\)/);
+  assert.match(html, /data-tool-state="error"/);
   assert.match(html, />apply_patch</);
-  assert.doesNotMatch(html, /border:1px solid rgba\(34,197,94,0\.25\)/);
+  assert.match(html, /class="tool-failure-summary"/);
 });
 
 test("collapses a displayed custom message from its header alone", () => {
@@ -1484,10 +1485,16 @@ test("a multiline shell command unfolds once above its independently copyable ou
   assert.match(collapsed, /class="shell-command"[^>]*white-space:nowrap/);
   assert.match(collapsed, /aria-label="Copy Command"/);
   assert.match(textOf(render("Command exited with code 2", true)), /exit 2/);
-  assert.match(textOf(render("Command aborted", true)), /Failed/);
+  assert.match(textOf(render("Command aborted", true)), /Stopped/);
+  const failure = "bun test v1.3.2\nExpected: 4200\nReceived: 5800\n1 fail\n\nCommand exited with code 1";
+  assert.match(textOf(render(failure, true)), /Tests failed.*Expected 4200, received 5800/);
+  assert.match(textOf(render("unrecognized output", true)), /Tool failed/);
 
   setToolCallExpanded(block.toolCallId, true);
   t.after(() => clearExpandedToolCalls());
+  const failed = render(failure, true);
+  assert.match(failed, /class="tool-failure-value">Received: 5800/);
+  assert.ok(textOf(failed).includes(failure));
   const open = render("first\nsecond");
   assert.match(open, /class="shell-command"[^>]*white-space:pre-wrap/);
   assert.equal(textOf(open).split(command).length, 2);
@@ -1508,7 +1515,7 @@ test("a local command keeps its exit code and truncated-output links under the l
     role: "bashExecution", command: "bun test", timestamp: 1234, excludeFromContext: true,
     output: "last line", exitCode: 3, truncated: true, fullOutputPath: "/tmp/output.log",
   }, { sessionId: "session" });
-  assert.match(textOf(html), /bun testexit 3last lineOutput truncated/);
+  assert.match(textOf(html), /bun testexit 3Tool failedlast lineOutput truncated/);
   assert.match(html, /view full output/);
   assert.match(html, /bash-output\?path=%2Ftmp%2Foutput.log&amp;download=1/);
 });

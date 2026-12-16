@@ -214,7 +214,7 @@ export function ModelSelector({
         padding: isMobile ? "8px 3px" : "8px 12px",
         overflow: "hidden",
         border: "none",
-        borderRadius: 9,
+        borderRadius: 6,
         background: open ? "var(--bg-hover)" : "none",
         color: "var(--text-muted)",
         cursor: locked ? "not-allowed" : "pointer",

@@ -976,8 +976,16 @@ html.dark .markdown-body strong {
 .chat-content [data-tool-state]:has(> div > button[aria-expanded="true"]):not([data-tool-state] *) {
   background: var(--nd-code-bg) !important;
 }
-.chat-content [data-tool-state="error"] {
-  border-color: color-mix(in srgb, var(--nd-negative) 35%, transparent) !important;
+.tool-failure-summary {
+  display: flex; align-items: baseline; gap: 8px; padding: 0 11px 7px 23px;
+  font: 13px/1.55 var(--nd-sans); color: var(--text); overflow-wrap: anywhere;
+}
+.tool-failure-summary strong, .tool-failure-value { color: var(--nd-negative); font-weight: 550; }
+.tool-failure-summary strong { font-size: 12px; flex: none; }
+.tool-failure-output { display: flex; justify-content: space-between; align-items: center; padding-inline: 10px; color: var(--text-muted); }
+.tool-failure-output button { min-width: 44px; min-height: 28px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .tool-failure-output button { min-height: 44px; }
 }
 .chat-content [data-tool-state] > div > button[style*="gap: 7px"] {
   padding: 6px 11px 6px 10px !important;
@@ -1007,9 +1015,7 @@ html.dark .markdown-body strong {
   border-radius: 1px;
   background: var(--nd-dim);
 }
-.chat-content [data-tool-state="error"] :is(.tool-call-name, .shell-command)::before {
-  background: var(--nd-negative);
-}
+
 .chat-content div[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],
 .chat-content div[style*="border-top: 1px solid rgba(248, 113, 113, 0.25)"],
 .chat-content pre[style*="border-top: 1px solid rgba(34, 197, 94, 0.2)"],
@@ -1276,13 +1282,13 @@ html.dark .markdown-body strong {
   .chat-write-primary .composer-skills { padding: 0; width: 44px; }
   .chat-write-primary .model-selector > button { padding-inline: 1px !important; }
 }
-.chat-content button[style*="border-radius: 9px"] {
+.chat-content button[style*="border-radius: 9px"]:not(.chat-input-controls button) {
   border-radius: 6px !important;
   font-family: var(--nd-mono);
   font-size: 11px;
   color: var(--nd-muted);
 }
-.chat-content button[style*="border-radius: 9px"]:hover {
+.chat-content button[style*="border-radius: 9px"]:not(.chat-input-controls button):hover {
   background: var(--nd-hover);
   color: var(--nd-text);
 }

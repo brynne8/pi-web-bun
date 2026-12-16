@@ -40,6 +40,8 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     await trigger.filter({ hasText: "Model 0" }).waitFor();
     const level = page.locator(".composer-level");
+    assert.equal(await trigger.evaluate(node => getComputedStyle(node).fontFamily),
+      await level.evaluate(node => getComputedStyle(node).fontFamily), "Model and reasoning use the same UI face");
     await level.click();
     await page.locator('[data-reasoning] [role="option"]').first().waitFor();
     await page.keyboard.press("Escape");

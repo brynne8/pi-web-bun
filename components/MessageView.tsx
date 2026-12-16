@@ -1234,11 +1234,32 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
   return <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(ms)}</span>;
 }
 
+function ToolFailureSummary({ text, edit, shell, expanded }: {
+  text: string; edit: boolean; shell: boolean; expanded: boolean;
+}) {
+  const { t } = useI18n();
+  const sample = stripAnsi(text.slice(0, 8192));
+  const mismatch = edit && /^Could not find the exact text\b/.test(sample);
+  // Only summarize a test assertion with an adjacent pair of numeric values.
+  const diff = shell && /^(?:bun test v|.*\(fail\) |[ \t]*FAIL\s)/m.test(sample)
+    ? /^Expected:[ \t]*(-?\d{1,20}(?:\.\d{1,12})?)\r?\nReceived:[ \t]*(-?\d{1,20}(?:\.\d{1,12})?)\r?$/m.exec(sample) : null;
+  const label = t(mismatch ? "chat.notWritten" : diff ? "chat.testsFailed" : "chat.toolFailed");
+  const reason = mismatch ? t("chat.noExactMatch")
+    : diff ? t("chat.testDifference", { expected: diff[1], received: diff[2] })
+    : !expanded && text.trim() ? t("chat.expandFailure") : null;
+  return <div className="tool-failure-summary"><strong>{label}</strong>{reason && <span>{reason}</span>}</div>;
+}
+
+function FailureOutput({ text }: { text: string }) {
+  return text.split(/(^(?:Received: [^\r\n]{1,100}|[ \t]*[1-9]\d* fail)\r?$)/m).map((part, i) =>
+    i % 2 ? <strong className="tool-failure-value" key={i}>{part}</strong> : part);
+}
+
 // `resultFooter` is drawn under the result, so only while the card is expanded:
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter, exitCode }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode; exitCode?: number }) {
+function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter, cancelled, exitCode }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode; cancelled?: boolean; exitCode?: number }) {
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
@@ -1339,10 +1360,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   // A call that will never run keeps its old look.
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
   const shell = shellCommand !== null;
+  const stopped = isError && (cancelled || (shell && /(?:^|\n\n)Command aborted\s*$/.test(resultText ?? "")));
   const code = shell && isError ? exitCode ?? resultText?.match(SHELL_STATUS_RE)?.[2] : undefined;
-  const shellState = isError ? (code ? t("bgTasks.exitCode", { code }) : t("i18n.failed"))
+  const shellState = stopped ? t("chat.operationAborted") : isError ? (code ? t("bgTasks.exitCode", { code }) : t("i18n.failed"))
     : pending ? t("agentSwitcher.status.running") : null;
-  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
+  const divider = isError || pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
   // A read call's result is a slice of a file worth the panel's width: the
   // header opens it there instead of unfolding the card. Anything the snapshot
@@ -1377,12 +1399,13 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
       ref={attachFolding}
       data-tool-call-id={block.toolCallId}
       data-tool-state={isError ? "error" : pending ? "pending" : "done"}
+      data-stopped={stopped || undefined}
       style={{
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : pending || shell ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
+        border: isError || pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+        background: isError || pending || shell ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
       }}
     >
       {/* ── Tool call header ── */}
@@ -1447,7 +1470,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0 }}>(background)</span>
           )}
           {shell && shellState && (
-            <span style={{ fontSize: 11, color: isError ? "var(--danger)" : "var(--warning)", whiteSpace: "nowrap" }}>{shellState}</span>
+            <span style={{ fontSize: 11, color: isError ? "var(--text-muted)" : "var(--warning)", whiteSpace: "nowrap" }}>{shellState}</span>
           )}
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
@@ -1485,6 +1508,9 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
           </button>
         )}
       </div>
+      {isError && !stopped && (
+        <ToolFailureSummary text={resultText ?? ""} edit={isEditTool} shell={shell} expanded={expanded} />
+      )}
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (
@@ -2002,7 +2028,7 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
         flexWrap: "wrap",
         padding: "10px",
         background: "var(--bg)",
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: `1px solid ${isError ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
       }}
     >
       {images.map((image, index) => {
@@ -2051,13 +2077,13 @@ function MarkdownResult({ text, isError, cwd, onOpenFile }: {
   return (
     <div
       style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
-        background: isError ? "rgba(248,113,113,0.04)" : "var(--bg)",
+        borderTop: `1px solid ${isError ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
+        background: "var(--bg)",
         padding: "8px 10px",
         maxHeight: 400,
         overflow: "auto",
         // A failed run's report keeps the card's error colour: the class sets the muted one.
-        color: isError ? "var(--danger)" : undefined,
+        color: isError ? "var(--text)" : undefined,
       }}
     >
       <SafeMarkdownBody className="markdown-tool-result" cwd={cwd} onOpenFile={onOpenFile}>{text}</SafeMarkdownBody>
@@ -2147,11 +2173,7 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
   pending?: boolean;
 }) {
   const { t } = useI18n();
-  // A `powershell` call colours its own output, so its card prints the text as it
-  // came: the body keeps the muted colour and only the status line pi appended
-  // takes the error one, as `(exit N)` alone does in pi's TUI, where every output
-  // line is painted muted. Painting the whole block red turned output that carries
-  // no colour of its own into a failure too; every other card keeps its colour.
+  // PowerShell supplies its own colours; keep its appended process status separate.
   const shell = shellId !== undefined;
   const shown = shell ? collapseTerminalOverwrites(text) : text;
   const split = powershell ? splitShellStatus(shown) : null;
@@ -2165,9 +2187,7 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
           style={{
             margin: 0,
             padding: "8px 10px",
-            color: powershell
-              ? (isEmpty ? "var(--text-dim)" : "var(--text-muted)")
-              : isError ? "var(--danger)" : (isEmpty ? "var(--text-dim)" : "var(--text-muted)"),
+            color: isEmpty ? "var(--text-dim)" : isError ? "var(--text)" : "var(--text-muted)",
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,
             overflow: shell ? undefined : "auto",
@@ -2180,7 +2200,7 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
             opacity: isEmpty ? 0.6 : 1,
           }}
         >
-          {isEmpty ? t("i18n.noOutput") : powershell ? <PowerShellOutput text={body} succeeded={!isError} /> : body}
+          {isEmpty ? t("i18n.noOutput") : powershell ? <PowerShellOutput text={body} succeeded={!isError} /> : shell && isError ? <FailureOutput text={body} /> : body}
         </pre>
       )}
       {status !== null && (
@@ -2203,9 +2223,15 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
   );
   return (
     <div style={{
-      borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : shell || pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
-      background: shell ? "var(--bg)" : isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
+      borderTop: `1px solid ${isError || shell || pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
+      background: shell || isError ? "var(--bg)" : "var(--bg-subtle)",
     }}>
+      {isError && !shell && !isEmpty && (
+        <div className="tool-failure-output">
+          <span>{t("session.output")}</span>
+          <MessageCopyButton text={text} iconLabel={t("session.copy", { value: t("session.output") })} />
+        </div>
+      )}
       {shell ? (
         <ShellLog id={shellId} output={isEmpty ? "" : powershell ? stripAnsi(shown) : shown} pending={pending}>
           {content}
@@ -2723,7 +2749,7 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
         padding: "5px 10px",
         fontSize: 11,
         color: "var(--text-dim)",
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "var(--border)"}`,
+        borderTop: "1px solid var(--border)",
       }}
     >
       <span role="status">{truncationNote}</span>
@@ -2749,7 +2775,7 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
   // so the row above already ends in its gap.
   return (
     <div style={{ marginBottom: 6 }}>
-      <ToolCallBlock block={block} result={result} resultFooter={fullOutputFooter} exitCode={message.exitCode} />
+      <ToolCallBlock block={block} result={result} resultFooter={fullOutputFooter} cancelled={message.cancelled} exitCode={message.exitCode} />
     </div>
   );
 }
