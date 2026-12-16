@@ -1361,11 +1361,10 @@ function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenFile
   const shell = shellCommand !== null;
   const status = shell && isError ? resultText?.match(SHELL_STATUS_RE) : null;
   const stopped = isError && (cancelled || status?.[1] === "Command aborted");
-  // A process exit is not a tool failure: e.g. rg returns 1 when nothing matched.
   const code = shell && isError ? exitCode ?? status?.[2] : undefined;
-  const failed = isError && !stopped && code === undefined;
-  const stateLabel = stopped ? t("chat.operationAborted") : failed ? t("chat.toolFailed")
-    : code !== undefined ? t("bgTasks.exitCode", { code }) : shell && pending ? t("agentSwitcher.status.running") : null;
+  const failed = isError && !stopped;
+  const stateLabel = stopped ? t("chat.operationAborted") : code !== undefined ? t("bgTasks.exitCode", { code })
+    : failed ? t("chat.toolFailed") : shell && pending ? t("agentSwitcher.status.running") : null;
   const divider = isError || pending || shell ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
   // A read call's result is a slice of a file worth the panel's width: the
@@ -2217,7 +2216,7 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
           style={{
             padding: showPre ? "0 10px 8px" : "8px 10px",
             background: "var(--bg)",
-            color: status.startsWith("Command exited with code") || status === "Command aborted" ? "var(--text-muted)" : "var(--danger)",
+            color: status === "Command aborted" ? "var(--text-muted)" : "var(--danger)",
             fontFamily: "var(--font-mono)",
             fontSize: "calc(12px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.5,

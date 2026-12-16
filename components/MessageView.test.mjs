@@ -1490,7 +1490,8 @@ test("a multiline shell command unfolds once above its independently copyable ou
   for (const output of [failure, "Command exited with code 1", "no matches\r\n\r\nCommand exited with code 1"]) {
     const row = render(output, true);
     assert.match(textOf(row), /exit 1/);
-    assert.doesNotMatch(row, /is-failure|Failed|tool-failure-reason|Expected 4200/);
+    assert.match(row, /class="tool-status is-failure"><svg/);
+    assert.doesNotMatch(row, /Failed|tool-failure-reason|Expected 4200/);
   }
   assert.match(render("unrecognized output", true), /class="tool-status is-failure"/);
   assert.doesNotMatch(render("Command aborted", true), /is-failure|Failed/);
@@ -1522,7 +1523,8 @@ test("a local command keeps its exit code and truncated-output links under the l
     output: "last line", exitCode: 3, truncated: true, fullOutputPath: "/tmp/output.log",
   }, { sessionId: "session" });
   assert.match(textOf(html), /bun testexit 3last lineOutput truncated/);
-  assert.doesNotMatch(html, /is-failure|Failed/);
+  assert.match(html, /class="tool-status is-failure"><svg/);
+  assert.doesNotMatch(html, /Failed/);
   assert.match(html, /view full output/);
   assert.match(html, /bash-output\?path=%2Ftmp%2Foutput.log&amp;download=1/);
 });
