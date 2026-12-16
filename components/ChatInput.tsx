@@ -2256,15 +2256,32 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside);
+    const trigger = thinkingDropdownOpen && !isMobile ? levelTrigger.current : null;
+    const alignLevel = () => {
+      const parent = panel.offsetParent;
+      if (!trigger || !(parent instanceof HTMLElement)) return;
+      const box = parent.getBoundingClientRect();
+      const button = trigger.getBoundingClientRect();
+      panel.style.setProperty("--level-left", (button.left - box.left - parent.clientLeft) + "px");
+      panel.style.setProperty("--level-bottom", (box.top + parent.clientTop + parent.clientHeight - button.top) + "px");
+    };
+    alignLevel();
+    const observer = trigger ? new ResizeObserver(alignLevel) : null;
+    if (trigger && observer) {
+      observer.observe(trigger);
+      if (trigger.previousElementSibling) observer.observe(trigger.previousElementSibling);
+    }
     const unsubscribe = subscribeUpwardMenuMaxHeight(panel, height => {
+      if (trigger) alignLevel();
       panel.style.setProperty("--config-space", height + "px");
     });
     return () => {
+      observer?.disconnect();
       unsubscribe();
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside);
     };
-  }, [panelOpen]);
+  }, [panelOpen, thinkingDropdownOpen, isMobile]);
   useLayoutEffect(() => {
     const panel = configPanel.current;
     const previous = previousPage.current;

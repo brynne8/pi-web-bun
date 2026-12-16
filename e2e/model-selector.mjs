@@ -44,6 +44,17 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       await level.evaluate(node => getComputedStyle(node).fontFamily), "Model and reasoning use the same UI face");
     await level.click();
     await page.locator('[data-reasoning] [role="option"]').first().waitFor();
+    const menu = await page.locator('[data-reasoning]').boundingBox();
+    if (mobile) {
+      const composer = await page.locator('.chat-write').boundingBox();
+      assert.ok(menu.y + menu.height <= composer.y, "Phone reasoning leaves the draft visible");
+    } else {
+      const button = await level.boundingBox();
+      const footer = await page.locator('.chat-write-footer').boundingBox();
+      const left = Math.min(button.x, footer.x + footer.width - menu.width);
+      assert.ok(Math.abs(menu.x - left) < 1, "Reasoning lines up with its trigger within the footer");
+      assert.ok(Math.abs(button.y - menu.y - menu.height - 6) < 1, "Reasoning opens just above the trigger");
+    }
     await page.keyboard.press("Escape");
     assert.ok(await level.evaluate(button => button === document.activeElement));
     if (mobile) {

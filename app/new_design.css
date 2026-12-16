@@ -1265,10 +1265,11 @@ html.dark .markdown-body strong {
 .composer-level::before { content: ""; width: 3px; height: 3px; flex: none; border-radius: 50%; background: currentColor; }
 .composer-level span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-level[aria-expanded=true] { background: var(--bg-hover); color: var(--text); }
-.chat-write-footer:has([data-reasoning]) { position: static; }
 .chat-extra:not([data-phone]) [data-reasoning] {
-  max-width: 260px;
-  left: min(12%, max(0px, 100% - 260px));
+  width: min(260px, 100%);
+  right: auto;
+  left: clamp(0px, var(--level-left, 0px), 100% - 260px);
+  bottom: calc(var(--level-bottom, 100%) + 6px);
   border-radius: 10px;
 }
 @media (pointer: fine) {
