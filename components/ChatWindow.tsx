@@ -12,7 +12,7 @@ import { getAssistantErrorMessage, getTurnAnchors, hasAssistantAnswer, hasTurnRe
 import { extractTurnWrittenFiles } from "@/lib/turn-written-files";
 import type { SplitDiffFile } from "@/lib/patch";
 import { turnFileTabId } from "@/lib/turn-changes";
-import { planTurnRender, splitTurnSegments, turnHasAnswer, unsegmentedTurnMessages } from "@/lib/turn-segments";
+import { planTurnRender, splitTurnSegments, turnHasAnswer, unsegmentedTurnMessages, visibleTurnSegment } from "@/lib/turn-segments";
 import { groupAdjacentToolCalls, toolCallFamily, type ToolFamily, type ToolRunMembership } from "@/lib/tool-call-runs";
 import { isApplyPatchToolName } from "@/lib/tool-names";
 import { applyPatchResultHasFailures } from "@/lib/apply-patch";
@@ -1378,7 +1378,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           const views: SegmentView[] = [];
           let revealSegment = false;
           let segmentRefIdx: number | undefined;
-          for (const [partIdx, part] of segment.parts.entries()) {
+          const visible = visibleTurnSegment(segment, messages, thinkingVisible, liveSegmentIdx === lastLiveSegmentIdx);
+          if (!visible) continue;
+          for (const part of visible.parts) {
             const stored = messages[part.index] as AssistantMessage;
             if (part.custom) {
               revealSegment ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[part.index]);
@@ -1388,15 +1390,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             const view = getTurnPart(turnPartCache, stored, part.start, part.end);
             const partBlocks = view.content ?? [];
             revealSegment ||= Boolean(pendingSearchScroll && entryIds[part.index] === pendingSearchScroll.entryId && (!searchBlock || partBlocks.includes(searchBlock)));
-            // The thought in progress is the last part of the stretch being written; every
-            // other one has been said and moved on from, and a part that is nothing but a
-            // finished thought renders nothing at all — so it is dropped rather than
-            // pushed, because an empty view would still end a run.
-            const thoughtInProgress = liveSegmentIdx === lastLiveSegmentIdx && partIdx === segment.parts.length - 1;
-            if (partBlocks.length > 0 && partBlocks.every((block) => block.type === "thinking")
-                && !thinkingVisible && !thoughtInProgress) {
-              continue;
-            }
             segmentRefIdx ??= visibleRefIndexByMessage.get(part.index);
             views.push({
               node: renderMessage(part.index, {
@@ -1425,7 +1418,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   ref={segmentRefIdx === undefined ? undefined : (el) => { messageRefs.current[segmentRefIdx] = el; }}
                 >
                   <ProcessDetailsGroup
-                    messageCount={segment.messageCount}
+                    messageCount={visible.messageCount}
                     toolCallCount={segment.toolCallCount}
                     durationMs={getTurnDurationMs(messages, firstIdx, lastIdx + 1)}
                     cost={sumCost(segmentMessages)}
@@ -1484,13 +1477,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       // The turn's last part is the one place a part may still show the turn's own
       // row: the model label a part used to repeat for every run of one entry.
       const lastSegmentIdx = segments.length - 1;
-      const lastPartIdx = (segments[lastSegmentIdx]?.parts.length ?? 1) - 1;
+
       for (const [segmentIdx, segment] of segments.entries()) {
         const views: SegmentView[] = [];
         let revealSegment = false;
         let segmentRefIdx: number | undefined;
 
-        for (const [partIdx, part] of segment.parts.entries()) {
+        const visible = visibleTurnSegment(segment, messages, thinkingVisible);
+        if (!visible) continue;
+        const lastPartIdx = visible.parts.length - 1;
+        for (const [partIdx, part] of visible.parts.entries()) {
           const stored = messages[part.index] as AssistantMessage;
           if (part.custom) {
             revealSegment ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[part.index]);
@@ -1500,11 +1496,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           const view = getTurnPart(turnPartCache, stored, part.start, part.end);
           const partBlocks = view.content ?? [];
           revealSegment ||= Boolean(pendingSearchScroll && entryIds[part.index] === pendingSearchScroll.entryId && (!searchBlock || partBlocks.includes(searchBlock)));
-          // A settled stretch has no thought in progress, so every one of them has been
-          // said and moved on from.
-          if (partBlocks.length > 0 && partBlocks.every((block) => block.type === "thinking") && !thinkingVisible) {
-            continue;
-          }
           segmentRefIdx ??= visibleRefIndexByMessage.get(part.index);
           views.push({
             node: renderMessage(part.index, {
@@ -1539,7 +1530,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               ref={segmentRefIdx === undefined ? undefined : (el) => { messageRefs.current[segmentRefIdx] = el; }}
             >
               <ProcessDetailsGroup
-                messageCount={segment.messageCount}
+                messageCount={visible.messageCount}
                 toolCallCount={segment.toolCallCount}
                 durationMs={getTurnDurationMs(messages, firstIdx, lastIdx + 1)}
                 cost={sumCost(segmentMessages)}

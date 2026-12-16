@@ -437,6 +437,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, hid
     && prev.isEditing === next.isEditing
     && prev.showTimestamp === next.showTimestamp
     && prev.prevTimestamp === next.prevTimestamp
+    && prev.hideFinishedThinking === next.hideFinishedThinking
     && prev.blockIndexOffset === next.blockIndexOffset
     && prev.isTurnPart === next.isTurnPart
     && prev.isTurnTail === next.isTurnTail

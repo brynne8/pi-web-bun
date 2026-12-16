@@ -152,6 +152,30 @@ export function splitTurnSegments(
   return segments;
 }
 
+/** Filter after planning: otherwise a hidden entry comes back as a raw live message. */
+export function visibleTurnSegment(
+  segment: TurnSegment,
+  messages: readonly AgentMessage[],
+  thinkingVisible: boolean,
+  liveTail = false,
+): TurnSegment | null {
+  if (thinkingVisible || segment.kind !== "process") return segment;
+  const parts: TurnPart[] = [];
+  for (const part of segment.parts) {
+    if (part.custom || (liveTail && part === segment.parts[segment.parts.length - 1])) {
+      parts.push(part);
+      continue;
+    }
+    // Only calls remain in a finished assistant step. MessageView hides thoughts
+    // before a call but treats a trailing thought as still in progress.
+    const blocks = (messages[part.index] as AssistantMessage).content;
+    let end = part.end;
+    while (end > part.start && blocks[end - 1].type !== "toolCall") end--;
+    if (end > part.start) parts.push(end === part.end ? part : { ...part, end });
+  }
+  return parts.length ? { ...segment, parts, messageCount: parts.length } : null;
+}
+
 /** Whether a turn has output to show, which decides how its last group starts. */
 export function turnHasAnswer(segments: TurnSegment[]): boolean {
   return segments.some((segment) => segment.kind === "answer");

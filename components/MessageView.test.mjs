@@ -365,6 +365,20 @@ test("keys an assistant message's blocks by their place, not the entry id (#1184
   assert.equal(blockRenderKey(7), 7);
 });
 
+test("toggling hidden reasoning updates a cached part without hiding its tool call", () => {
+  const message = { role: "assistant", content: [
+    { type: "thinking", thinking: "Inspect the manifest" },
+    { type: "toolCall", toolCallId: "read-1", toolName: "read", input: { path: "manifest.json" } },
+  ] };
+  const shown = { message, isTurnPart: true, hideFinishedThinking: false };
+  const hidden = { ...shown, hideFinishedThinking: true };
+  assert.equal(MessageView.compare(shown, hidden), false);
+  assert.match(renderMessage(message, shown), /Inspect the manifest/);
+  const html = renderMessage(message, hidden);
+  assert.doesNotMatch(html, /Inspect the manifest/);
+  assert.match(html, /manifest\.json/);
+});
+
 test("marks only the matched text block in the part of the turn that carries it", () => {
   const message = {
     role: "assistant",
