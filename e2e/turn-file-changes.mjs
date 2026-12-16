@@ -5,7 +5,12 @@ export async function checkTurnChanges(page, base, sessionId, { fileName, expect
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
   await page.locator('[aria-label="Files changed"]').getByRole("button", { name: `Open ${fileName}`, exact: true }).click();
   const panel = page.locator("#file-panel");
-  await panel.getByRole("tab", { name: fileName, exact: true, selected: true }).waitFor();
+  // A turn's changes open in the file preview's own header, without a strip of its
+  // own: the picker names the file and the view, and the close button is the shared one.
+  await panel.locator(".file-picker-trigger").waitFor();
+  assert.equal(await panel.getByRole("tablist").count(), 0, "the turn preview has no tab strip of its own");
+  assert.match(await panel.locator(".file-picker-trigger small").innerText(), /This turn's change/);
+  await panel.getByRole("button", { name: "Close current file", exact: true }).waitFor();
   // The tab mounts before its lazy viewer. Syntax highlighting can split a line across spans.
   await panel.getByRole("button", { name: "Open file", exact: true }).waitFor();
   await page.waitForFunction(lines => {

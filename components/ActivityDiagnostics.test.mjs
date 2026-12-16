@@ -729,7 +729,7 @@ test("the activity view is one panel: faults, results, commands, agents, session
   const tabs = between(shellSource, "const panelTabs: Tab[]", "], panelTabOrder)");
   assert.doesNotMatch(tabs, /bg-tasks/);
   assert.match(shellSource, /activeBgTasksTab \? resumePreview.id : "bg-tasks"/);
-  assert.match(shellSource, /const showTabStrip = resumePreview\?\.kind !== undefined && resumePreview\.kind !== "read-snapshot"/);
+  assert.match(shellSource, /const showTabStrip = resumePreview\?\.kind !== undefined\s*&& resumePreview\.kind !== "read-snapshot" && resumePreview\.kind !== "turn-changes"/);
   assert.match(shellSource, /\{showTabStrip && previewTabs && <TabBar/);
   assert.match(shellSource, /showTabStrip \? "activity\.openTabs" : "activity\.preview"/);
   assert.match(shellSource, /<FileTabsContext\.Provider value=\{activeAndOpen \? previewTabs : null\}/);

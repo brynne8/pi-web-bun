@@ -947,7 +947,7 @@ try {
       });
       await checkTurnChanges(page, base, TURN_CHANGES, {
         fileName: "turn-written.txt",
-        expect: ["E2E written head", "E2E written tail", "This turn wrote the whole file"],
+        expect: ["E2E written head", "E2E written tail", "Whole file written"],
         avoid: ["a line no turn here wrote"],
       });
       if (viewport.width > 600) await checkComposerFastTyping(page, { base, sessionId: RICH });

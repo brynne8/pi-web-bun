@@ -1932,7 +1932,8 @@ export function AppShell() {
     if (previewId) setLastPreviewId(previewId);
   }, [previewId]);
   const resumePreview = preview ?? panelTabs.find((tab) => tab.id === lastPreviewId) ?? panelTabs.at(-1);
-  const showTabStrip = resumePreview?.kind !== undefined && resumePreview.kind !== "read-snapshot";
+  const showTabStrip = resumePreview?.kind !== undefined
+    && resumePreview.kind !== "read-snapshot" && resumePreview.kind !== "turn-changes";
   const previewLabel = translate(showTabStrip ? "activity.openTabs" : "activity.preview");
   const activeBgOutputTab = bgOutputTabs.find((tab) => `bg:${tab.taskId}` === activeFileTabId) ?? null;
   // Subagent work tabs: like files, only the active one is mounted.
@@ -2774,15 +2775,17 @@ export function AppShell() {
             </FileTabsContext.Provider>
           )}
           {activeTurnFileTab && (
-            <Suspense fallback={null}>
-              <TurnFileChangesViewer
-                key={activeTurnFileTab.id}
-                file={{ filePath: activeTurnFileTab.filePath, diffs: activeTurnFileTab.diffs, ...(activeTurnFileTab.content !== undefined ? { content: activeTurnFileTab.content } : {}) }}
-                cwd={activeCwd ?? undefined}
-                onOpenFile={handleOpenLinkedFile}
-                onOpenGitDiff={(filePath) => handleOpenFile(filePath, getFileName(filePath), { modeHint: "diff" })}
-              />
-            </Suspense>
+            <FileTabsContext.Provider value={rightPanelOpen ? previewTabs : null}>
+              <Suspense fallback={<FilePickerFallback />}>
+                <TurnFileChangesViewer
+                  key={activeTurnFileTab.id}
+                  file={{ filePath: activeTurnFileTab.filePath, diffs: activeTurnFileTab.diffs, ...(activeTurnFileTab.content !== undefined ? { content: activeTurnFileTab.content } : {}) }}
+                  cwd={activeCwd ?? undefined}
+                  onOpenFile={handleOpenLinkedFile}
+                  onOpenGitDiff={(filePath) => handleOpenFile(filePath, getFileName(filePath), { modeHint: "diff" })}
+                />
+              </Suspense>
+            </FileTabsContext.Provider>
           )}
         </div>
       </div>

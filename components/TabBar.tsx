@@ -174,11 +174,12 @@ export function FilePickerRows({ tabs, activeTabId, onSelectTab, onCloseTab, onR
       : tab.kind === "agent" ? t("subagent.tabLabel", { name: itemName })
       : tab.kind === "side" ? t("sideChat.tabLabel")
       : tab.kind === "read-snapshot" ? [tab.readRange ? t("readPanel.range", { lines: tab.readRange }) : t("readPanel.snapshot"), folder].filter(Boolean).join(" · ")
-      : tab.kind === "turn-changes" ? t("i18n.diff")
+      : tab.kind === "turn-changes" ? t("chat.turnChangesTitle")
       : tab.kind === "extension" ? t("chat.extensionPanel")
       : tab.kind ? t("activity.tab") : folder;
     const accessibleName = !tab.kind ? path
       : tab.kind === "read-snapshot" ? itemName + " · " + description
+      : tab.kind === "turn-changes" ? itemName + " · " + description
       : ["terminal", "agent"].includes(tab.kind) ? description
       : description + ": " + itemName;
     const close = t(tab.kind === "terminal" ? "terminal.close" : "i18n.close");

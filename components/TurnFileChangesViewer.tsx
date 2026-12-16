@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useMemo, useRef, useState } from "react";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
-import { getFileDirectory, getFileName } from "@/lib/file-paths";
+import { getFileName } from "@/lib/file-paths";
 import { getLanguage } from "@/lib/file-types";
-import { relativeToRoot } from "@/lib/display-path";
 import { mergeTurnDiffs, type WrittenFile } from "@/lib/turn-written-files";
+import type { SplitDiffFile } from "@/lib/patch";
 import {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
@@ -19,6 +19,7 @@ import {
 } from "./FileViewer";
 import { PatchDiffFiles } from "./MessageView";
 import { useDiffLayout } from "./FileViewer";
+import { CloseCurrentFileButton, FilePicker, FileTabsContext } from "./TabBar";
 
 /**
  * What one turn did to one file, in a right-panel tab: the diff its own tool
@@ -33,12 +34,16 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
 }) {
   const { t } = useI18n();
   const { isDark } = useTheme();
+  const tabs = useContext(FileTabsContext);
   const filePath = file.filePath;
   const name = getFileName(filePath);
-  const directory = getFileDirectory(filePath);
-  const shownDirectory = directory === cwd?.replace(/[/\\]+$/, "") ? "" : relativeToRoot(directory, cwd) ?? directory;
   const merged = useMemo(() => mergeTurnDiffs(file.diffs ?? []), [file.diffs]);
   const wholeFile = file.content !== undefined;
+  const stats = useMemo(() => turnDiffStats(merged), [merged]);
+  const writtenLines = useMemo(
+    () => file.content === undefined ? 0 : file.content.split("\n").length,
+    [file.content],
+  );
 
   // The scroller as state too, so its width can choose the diff's columns.
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -95,63 +100,36 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
-      <div
-        className="file-viewer-controls"
-        style={{
-          justifyContent: "space-between",
-          padding: "4px 8px",
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-panel)",
-          fontSize: 12,
-          fontFamily: "var(--font-mono)",
-          minWidth: 0,
-        }}
-      >
-        <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <span style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{t("chat.turnChangesTitle")}</span>
-          <span style={{ color: "var(--text)", whiteSpace: "nowrap" }}>{name}</span>
-          {shownDirectory && (
-            <span
-              title={filePath}
-              style={{ color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}
-            >
-              {shownDirectory}
-            </span>
-          )}
-        </span>
-        <span style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-          {!merged && !wholeFile && onOpenGitDiff && (
-            <button type="button" onClick={() => onOpenGitDiff(filePath)} style={headerButtonStyle}>
-              {t("chat.turnChangesCompareHead")}
-            </button>
-          )}
+      <div className="file-viewer-toolbar turn-changes-toolbar">
+        <div className="file-viewer-controls">
+          {tabs && <FilePicker {...tabs} mode={t("chat.turnChangesTitle")} />}
           {onOpenFile && (
-            <button type="button" onClick={() => onOpenFile(filePath)} style={headerButtonStyle}>
+            <button type="button" onClick={() => onOpenFile(filePath)}>
               {t("chat.turnChangesOpenFile")}
             </button>
           )}
+          {!merged && !wholeFile && onOpenGitDiff && (
+            <button type="button" onClick={() => onOpenGitDiff(filePath)}>
+              {t("chat.turnChangesCompareHead")}
+            </button>
+          )}
           {wholeFile && <WrapToggleButton wrapLines={wrapLines} onToggle={toggleWrapLines} />}
-        </span>
+          <CloseCurrentFileButton />
+        </div>
       </div>
+      {(merged || wholeFile) && (
+        <div className="read-excerpt turn-changes-note">
+          <strong>{t(merged ? "chat.turnChangesReported" : "chat.turnChangesWholeTag")}</strong>
+          {merged
+            ? <span dir="ltr">+{stats.added} −{stats.removed}</span>
+            : <span>{t(writtenLines === 1 ? "readPanel.oneLine" : "readPanel.count", { count: writtenLines })}</span>}
+        </div>
+      )}
       <div ref={attachScrollBox} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
         {merged ? (
           <PatchDiffFiles files={[merged]} layout={layout} cwd={cwd} maxHeight={null} />
         ) : wholeFile ? (
-          <>
-            <p
-              style={{
-                margin: 0,
-                padding: "5px 12px",
-                borderBottom: "1px solid var(--border)",
-                color: "var(--text-dim)",
-                fontSize: 11,
-                lineHeight: 1.5,
-              }}
-            >
-              {t("chat.turnChangesWholeFile")}
-            </p>
-            {highlighted}
-          </>
+          highlighted
         ) : (
           <p
             style={{
@@ -170,13 +148,14 @@ export function TurnFileChangesViewer({ file, cwd, onOpenFile, onOpenGitDiff }: 
   );
 }
 
-const headerButtonStyle = {
-  padding: "1px 6px",
-  fontSize: 11,
-  fontFamily: "var(--font-mono)",
-  color: "var(--text-dim)",
-  background: "none",
-  border: "1px solid var(--border)",
-  borderRadius: 5,
-  cursor: "pointer",
-} as const;
+/** Added and removed lines across the hunks one file's turn reported. */
+function turnDiffStats(file: SplitDiffFile | null): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const row of file?.rows ?? []) {
+    if (row.type !== "line") continue;
+    if (row.left.type === "removed") removed++;
+    if (row.right.type === "added") added++;
+  }
+  return { added, removed };
+}
