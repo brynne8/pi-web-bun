@@ -1325,16 +1325,10 @@
 
 .session-sidebar.is-files-below:not(.is-files-collapsed) .sidebar-files-panel,
 .session-sidebar.is-files-below.is-files-folding .sidebar-files-panel {
-  position: absolute;
-  inset: var(--sidebar-header-height, 36px) 0 0;
-  z-index: 2;
+  flex: 0 0 min(68%, max(270px, 49%));
   background: var(--bg);
 }
-
-.session-sidebar.is-files-below.is-files-folding.is-files-collapsed .sidebar-files-panel {
-  background: transparent;
-  pointer-events: none;
-}
+.session-sidebar.is-files-below .sidebar-files-body { overflow: auto; }
 
 .session-sidebar.is-files-below .sidebar-files-section {
   order: 2;
@@ -1477,9 +1471,8 @@
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: normal;
   text-overflow: ellipsis;
-  text-transform: uppercase;
 }
 
 /* The changed files' count, as the pinned section's (.session-tree-pinned-count). */
@@ -1692,6 +1685,7 @@
 }
 
 .session-sidebar.is-files-below .sidebar-files-scroll {
+  min-height: 90px;
   padding-top: 0;
 }
 
@@ -1850,17 +1844,21 @@ html.dark:not([data-theme="contrast-dark"]) .session-sidebar.is-files-below .sid
 .session-sidebar:not(.is-files-below) .sidebar-search { padding-top:8px; }
 .session-sidebar.is-files-below .sidebar-files-section { height:50px; gap:6px; padding:6px 8px; }
 .session-sidebar.is-files-below .sidebar-files-section .sidebar-files-section-toggle {
-  flex:0 1 auto; height:37px; padding:0 8px; gap:6px; font-size:13px; font-weight:550; color:var(--text); flex-wrap:nowrap;
+  flex:1; height:37px; padding:0 8px; gap:7px; font-size:13px; font-weight:550; color:var(--text); flex-wrap:nowrap;
 }
+.sidebar-files-section-toggle > svg:last-child { margin-inline-start:auto; color:var(--text-muted); }
 .sidebar-files-section-toggle[aria-expanded=true] { background:var(--bg-selected); }
-.workspace-project-dock { flex:1; min-width:0; display:flex; align-items:center; gap:6px; }
-.workspace-project-dock::before { content:""; height:20px; border-left:1px solid var(--border); }
-.workspace-project-dock .project-picker-button {
-  display:flex; justify-content:flex-end; align-items:center; gap:7px; min-width:0; flex:1;
-  height:37px; padding:0 8px; font:13px var(--font-mono); color:var(--text);
-  background:transparent; border:0; border-radius:6px;
+.workspace-project-dock { display:flex; align-items:center; gap:4px; padding:3px 8px; }
+.workspace-project-dock strong { flex:1; padding-inline-start:5px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+.workspace-project-dock .project-picker-button, .sidebar-session-project {
+  display:flex; align-items:center; justify-content:center; gap:5px; min-height:34px; padding:0 6px;
+  font:inherit; font-size:12px; color:var(--text); background:transparent; border:0; border-radius:6px; cursor:pointer;
 }
-.workspace-project-dock .project-picker-label { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.sidebar-session-project { color:var(--accent); flex:none; align-self:flex-start; margin-inline:8px; }
+.sidebar-session-project:hover { background:var(--bg-hover); }
+@media (pointer:coarse), (max-width:640px) {
+  .session-sidebar .workspace-project-dock .project-picker-button, .sidebar-session-project { min-height:44px; }
+}
 .session-sidebar.is-files-below .sidebar-files-head:has(.project-picker:empty) { display:none; }
 .session-sidebar.is-files-below .project-picker.is-row .project-picker-button:only-child { flex:1; max-width:100%; }
 .session-tree [data-row-key="recent:work"] .session-tree-pinned-label { color:var(--accent); font-weight:620; }

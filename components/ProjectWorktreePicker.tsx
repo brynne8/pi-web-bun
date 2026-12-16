@@ -542,7 +542,7 @@ export function ProjectWorktreePicker({
           named shows that name; the tooltip keeps the path. */}
       {inline && !projectDock && <FolderIcon size={12} className="project-picker-icon" />}
       {/* A twin's parent folder is cut before its name, the "/" never. */}
-      {inline && project ? (
+      {projectDock ? t("sidebar.switchProject") : inline && project ? (
         <span className="project-picker-name">
           {project.alias === undefined && projectName?.note && <><span className="project-picker-parent">{projectName.note}</span>/</>}
           <span className="project-picker-leaf">{project.alias ?? projectName?.name ?? projectNameOf(project.root)}</span>

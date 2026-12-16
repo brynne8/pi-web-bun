@@ -51,7 +51,8 @@ export async function checkFilesPlacement(page) {
   await files.waitFor();
   assert.equal(await tablist.count(), 0, "Drawer mode needs no tab strip");
   await showSidebarFiles(page);
-  assert.equal(await page.locator("#session-sidebar-panel-sessions").getAttribute("inert"), "");
+  await sessions.locator("#session-search-input").click();
+  assert.ok(await files.locator(".workspace-project-dock button").isVisible());
   const fileSearch = page.getByRole("button", { name: "Search files", exact: true });
   const fileQuery = page.locator("#file-search-input");
   // The drawer always renders search. Only the Files tab has a header toggle.

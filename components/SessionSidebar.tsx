@@ -2483,7 +2483,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // Focus stays put, except where a fork says it may move. Nothing else
   // scrolls the tree: a run, the running poll, a list reload or another
   // tab's change reach the effect only while a selection still waits.
-  const mainTreeShown = (stacked ? filesCollapsed : sidebarTab === "sessions")
+  const mainTreeShown = (stacked || sidebarTab === "sessions")
     && !archiveView
     && !sessionSearchQuery.trim();
   // The selection still to reveal, and the last one seen.
@@ -3531,6 +3531,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   } as const;
 
   const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
+  const drawerName = isManagedWorkspace(explorerCwd) ? t("sidebar.temporary")
+    : newSessionContext?.project?.alias ?? (explorerCwd ? workplaceBasename(newSessionContext?.project?.root ?? explorerCwd) : null);
+  const sessionDirectory = stacked && selectedSessionId
+    ? allSessions.find(session => session.id === selectedSessionId)?.cwd : null;
   locateFileRef.current = (path) => {
     if (stacked) setFilesSectionCollapsed(false);
     else switchTab("files");
@@ -3821,7 +3825,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         aria-label={stacked ? t("sidebar.tabSessions") : undefined}
         aria-labelledby={stacked ? undefined : "session-sidebar-tab-sessions"}
         hidden={!stacked && sidebarTab !== "sessions"}
-        inert={stacked && !filesCollapsed}
         className="sidebar-panel sidebar-sessions-panel"
         onScrollCapture={rememberScroll}
       >
@@ -3951,10 +3954,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         className="sidebar-panel sidebar-files-panel"
         onScrollCapture={rememberScroll}
       >
-        {/* Below the sessions, one row: the section's toggle (its label,
-            then the count, give way first), then the files' keys at its
-            right end, in the files tab's order with the search last. They
-            stay in this row while the section is folded. */}
         {stacked && (
           <div className="sidebar-files-section">
             <button
@@ -3967,11 +3966,11 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
               onClick={() => setFilesSectionCollapsed(!filesCollapsed)}
             >
               <FolderIcon size={16} />
-              <span className="sidebar-files-section-label">{t("sidebar.tabFiles")}</span>
+              <span className="sidebar-files-section-label">{drawerName ? t("sidebar.projectFiles", { project: drawerName }) : t("sidebar.tabFiles")}</span>
               {/* As the pinned section's count; the changes key says it to a screen reader. */}
               {changedFilesTitle && <span className="sidebar-files-section-count" aria-hidden="true">· {changesCount}</span>}
+              <ChevronIcon size={12} className={filesCollapsed ? "sidebar-icon-up" : "sidebar-icon-down"} />
             </button>
-            <div className="workspace-project-dock" ref={setProjectDock} />
           </div>
         )}
         {/* Everything under that header row: hidden while the section is
@@ -3981,6 +3980,17 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
           onAnimationEnd={(event) => { if (event.target === event.currentTarget) endFilesFold(); }}
           onKeyDown={(event) => { if (stacked && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); setFilesSectionCollapsed(true); drawerToggleRef.current?.focus(); } }}
         >
+          {stacked && (
+            <div className="workspace-project-dock">
+              <strong>{drawerName ?? t("sidebar.tabFiles")}</strong>
+              <div ref={setProjectDock} />
+            </div>
+          )}
+          {sessionDirectory && sessionDirectory !== explorerCwd && (
+            <button type="button" className="sidebar-session-project" onClick={() => setSelectedCwd(sessionDirectory)}>
+              <ChevronIcon size={12} className="sidebar-icon-back" />{t("sidebar.sessionProject")}
+            </button>
+          )}
           {stacked && (
             <div className="sidebar-drawer-actions" role="group" aria-label={t("sidebar.fileActions")}>
               {terminalButton}
