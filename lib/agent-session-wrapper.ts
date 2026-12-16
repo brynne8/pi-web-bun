@@ -75,6 +75,7 @@ type ParkedPrompt = {
   settle: () => void;
   /** A flush is waiting for its admission; it stays a queue row (Recall, Stop) until then. */
   delivering?: boolean;
+  stoppedDuringPreflight?: boolean;
 };
 
 /** What Recall and Stop hand back to the composer: the texts by queue, and the parked prompts' images. */
@@ -146,6 +147,11 @@ type CustomUiClaim =
  */
 type CommandPromptScope = { wrapper: AgentSessionWrapper; command: McpCommandCandidate; release: () => void };
 const commandPromptScope = new AsyncLocalStorage<CommandPromptScope>();
+const inputScope = new AsyncLocalStorage<{
+  wrapper: AgentSessionWrapper;
+  epoch: number;
+  parked?: ParkedPrompt;
+}>();
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -428,8 +434,10 @@ export class AgentSessionWrapper {
   private firstWorkAt?: number;
   /** Prompts that reached send() and wait on the extensions or their admission, not counted yet. */
   private arrivingPromptCount = 0;
+  private inputEpoch = 0;
   // Prompts waiting for the running compaction to finish (ParkedPrompt above).
   private parkedDuringCompaction: ParkedPrompt[] = [];
+  private parkedInPreflight?: ParkedPrompt;
   private activeMutatingCommands = 0;
   private sessionReplacement: "fork" | "clone" | null = null;
   private agentRunNeedsCompletion = false;
@@ -480,7 +488,7 @@ export class AgentSessionWrapper {
   // shows each once); null on a subagent's or side chat's wrapper.
   private readonly startupNotices: AgentEvent[] | null;
   /** A `!` command waiting on its `user_bash` handlers, before pi counts it as running. */
-  private userBashPending = false;
+  private userBashPending?: { cancelled: boolean };
   // The armed idle timer is the forced cleanup Stop scheduled.
   private forcedIdleTimerArmed = false;
   private _alive = true;
@@ -507,6 +515,23 @@ export class AgentSessionWrapper {
     options: AgentSessionWrapperOptions = {},
   ) {
     retryTransientErrors(inner);
+    // pi's abort() only marks an active run. During input hooks and auth there is no run
+    // yet, and the same submission can still become either a run or a queued message.
+    // Guard the synchronous commit points, then leave the scope before starting the run.
+    const dispatchMethods = ["_startRun", "_queueSteer", "_queueFollowUp"] as const;
+    type Dispatch = (...args: unknown[]) => Promise<void>;
+    const sdk = inner as unknown as Partial<Record<typeof dispatchMethods[number], Dispatch>>;
+    for (const key of dispatchMethods) {
+      const commit = sdk[key]?.bind(inner);
+      if (!commit) continue;
+      sdk[key] = (...args) => {
+        const input = inputScope.getStore();
+        if (input?.wrapper !== this) return commit(...args);
+        this.checkInputEpoch(input.epoch);
+        if (input.parked && input.parked === this.parkedInPreflight) this.parkedInPreflight = undefined;
+        return inputScope.exit(() => commit(...args));
+      };
+    }
     this.exactSystemPrompt = options.exactSystemPrompt;
     this.chatOnly = options.chatOnly ?? false;
     this.webPlugins = options.webPlugins;
@@ -641,7 +666,7 @@ export class AgentSessionWrapper {
 
   /** A `!` command is under way: its `user_bash` handlers, or pi running it. */
   private get shellRunning(): boolean {
-    return this.inner.isBashRunning || this.userBashPending;
+    return this.inner.isBashRunning || !!this.userBashPending;
   }
 
   get workStartedAt(): number | undefined {
@@ -1038,11 +1063,15 @@ export class AgentSessionWrapper {
       return;
     }
     this.parkedDuringCompaction.splice(index, 1);
+    // Admission hides the row from Recall, but Stop still owns it until SDK dispatch.
+    const epoch = this.inputEpoch;
+    this.parkedInPreflight = entry;
     this.emitQueueUpdate();
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
+      if (this.parkedInPreflight === entry) this.parkedInPreflight = undefined;
       releaseAdmission();
     };
     let disposition: "handled" | "queued" | "started" | undefined;
@@ -1050,7 +1079,8 @@ export class AgentSessionWrapper {
     // Admission is the same chain any prompt takes, so the SDK decides start-or-join for
     // one submission at a time and a prompt sent after compaction_end queues behind them.
     try {
-      await this.inner.prompt(entry.message, {
+      const scope = { wrapper: this, epoch, parked: entry };
+      await inputScope.run(scope, () => this.inner.prompt(entry.message, {
         ...(entry.images?.length ? { images: entry.images } : {}),
         source: "rpc",
         // A plain parked prompt goes as steer: the first starts a run when idle, the rest join it.
@@ -1060,13 +1090,14 @@ export class AgentSessionWrapper {
           if (result === "started") this.recordModelOnBranch();
           release();
         },
-      });
+      }));
       const continuation = this.waitForCompactionContinuation();
       if (continuation) await continuation;
     } catch (error) {
       failure = error;
     }
     release();
+    if (entry.stoppedDuringPreflight) return; // Stop already settled it and returned its text.
     if (failure !== undefined && disposition === undefined && isCompactionInProgressError(failure)) {
       // Another compaction started first: wait for that one's end.
       this.parkDuringCompaction(entry);
@@ -1495,6 +1526,10 @@ export class AgentSessionWrapper {
     }
   }
 
+  private checkInputEpoch(epoch: number): void {
+    if (epoch !== this.inputEpoch) throw refusal("Stopped before dispatch; the message was not sent.", 409);
+  }
+
   private async acquirePromptAdmission(): Promise<() => void> {
     const previous = this.promptAdmissionTail;
     let release!: () => void;
@@ -1699,6 +1734,7 @@ export class AgentSessionWrapper {
     if (tracksMutation) this.activeMutatingCommands += 1;
     // A prompt counts from its arrival: a `!` sent right after it must not start
     // while it waits on the extensions or its admission, and then refuse it.
+    const epoch = this.inputEpoch;
     let arrivingPrompt = type === "prompt";
     if (arrivingPrompt) this.arrivingPromptCount += 1;
     const promptCounted = () => {
@@ -1717,6 +1753,7 @@ export class AgentSessionWrapper {
       }
 
       if (type === "prompt" || type === "steer" || type === "follow_up") {
+        this.checkInputEpoch(epoch);
         const imageError = validateAgentImages(command.images);
         if (imageError) throw refusal(imageError, 400);
       }
@@ -1737,6 +1774,7 @@ export class AgentSessionWrapper {
         // this submission starts a run or joins its streaming queue.
         const releaseAdmission = await this.acquirePromptAdmission();
         try {
+          this.checkInputEpoch(epoch);
           // The composer's # session references (`[title](#session:uuid)`) expand
           // here, once: the model, a parked prompt and the transcript all see the
           // same expanded content (lib/session-reference.ts). Protected tokens
@@ -1762,6 +1800,7 @@ export class AgentSessionWrapper {
               maxChars,
             ),
           );
+          this.checkInputEpoch(epoch);
           // A steer or follow-up joins the run beside a `!` command, as pi's TUI
           // queues it; only a prompt that would start a run waits for the command.
           if (this.shellRunning && !(command.streamingBehavior && this.inner.isStreaming)) {
@@ -1896,9 +1935,10 @@ export class AgentSessionWrapper {
           let prompt: Promise<void>;
           try {
             const command = this.extensionCommandForPrompt(promptMessage);
-            prompt = command
+            this.checkInputEpoch(epoch);
+            prompt = inputScope.run({ wrapper: this, epoch }, () => command
               ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, () => runPrompt(acceptPreflight))
-              : runPrompt(acceptPreflight);
+              : runPrompt(acceptPreflight));
           } catch (error) {
             finishPrompt();
             throw error;
@@ -1923,7 +1963,7 @@ export class AgentSessionWrapper {
             // still runs: the SDK executes commands before it refuses. The parked
             // prompt keeps this admission's count outstanding until it settles,
             // so the wrapper cannot idle out from under it.
-            if (!preflightAccepted && isCompactionInProgressError(error)) {
+            if (!preflightAccepted && epoch === this.inputEpoch && isCompactionInProgressError(error)) {
               this.parkDuringCompaction({
                 message: promptMessage,
                 images: promptImages,
@@ -1967,6 +2007,7 @@ export class AgentSessionWrapper {
       }
 
       case "abort": {
+        this.inputEpoch += 1;
         this.forceShutdownOnIdle = true;
         // Arm the forced cleanup now: the reset above ran before this flag,
         // and the final reset only runs once the SDK run has unwound.
@@ -2000,6 +2041,11 @@ export class AgentSessionWrapper {
         // take at its next turn boundary was still sent, and the rest went out with the
         // next prompt. Prompts parked behind a compaction come back too: Stop ends the
         // compaction, whose end would send them.
+        if (this.parkedInPreflight) {
+          this.parkedInPreflight.stoppedDuringPreflight = true;
+          this.parkedDuringCompaction.unshift(this.parkedInPreflight);
+          this.parkedInPreflight = undefined;
+        }
         const recalled = this.recallParkedPrompts();
         try {
           await this.withFinalIdleReset(() => this.inner.abort());
@@ -2309,13 +2355,15 @@ export class AgentSessionWrapper {
 
       case "steer": {
         const steerImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.steer(command.message as string, steerImages?.length ? steerImages : undefined);
+        await inputScope.run({ wrapper: this, epoch }, () =>
+          this.inner.steer(command.message as string, steerImages?.length ? steerImages : undefined));
         return null;
       }
 
       case "follow_up": {
         const followImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.followUp(command.message as string, followImages?.length ? followImages : undefined);
+        await inputScope.run({ wrapper: this, epoch }, () =>
+          this.inner.followUp(command.message as string, followImages?.length ? followImages : undefined));
         return null;
       }
 
@@ -2453,7 +2501,8 @@ export class AgentSessionWrapper {
         const bashCommand = command.command as string;
         const excludeFromContext = command.excludeFromContext === true;
         // pi counts a command as running only once executeBash starts; the hook comes first.
-        this.userBashPending = true;
+        const pending = { cancelled: false };
+        this.userBashPending = pending;
         this.markWork();
         const liveOutput = this.createBashOutputSnapshots(bashCommand);
         try {
@@ -2470,9 +2519,11 @@ export class AgentSessionWrapper {
             throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: EXTENSION_REPORTED_CODE });
           });
           let result;
-          if (hooked?.result) {
-            this.inner.recordBashResult?.(bashCommand, hooked.result, { excludeFromContext });
-            result = hooked.result;
+          if (hooked?.result || pending.cancelled) {
+            // A handler's own result already happened. Otherwise Stop precedes the SDK's
+            // bash abort controller: record a cancelled command without dispatching it.
+            result = hooked?.result ?? { output: "", cancelled: true, truncated: false };
+            this.inner.recordBashResult?.(bashCommand, result, { excludeFromContext });
           } else {
             result = await this.inner.executeBash(bashCommand, liveOutput.onChunk, {
               excludeFromContext,
@@ -2487,7 +2538,7 @@ export class AgentSessionWrapper {
           this.persistBashOnlySession();
           return result;
         } finally {
-          this.userBashPending = false;
+          this.userBashPending = undefined;
           liveOutput.stop();
           // A run that ended while the command went on reports its end now (isRunning() held it).
           this.notifyAgentRunCompleteIfIdle();
@@ -2500,6 +2551,7 @@ export class AgentSessionWrapper {
         this.forceShutdownOnIdle = true;
         this.forceShutdownCoversShell = true;
         this.resetIdleTimer();
+        if (this.userBashPending) this.userBashPending.cancelled = true;
         this.inner.abortBash();
         return null;
       }
