@@ -450,6 +450,19 @@ test("the idle composer keeps Send after the model and secondary controls", () =
   assert.match(html, /class="chat-write".*<textarea.*chat-write-footer.*chat-input-controls.*chat-extra-actions" hidden="".*aria-label="Send"/s);
 });
 
+test("a shell draft keeps both Stop and shell Send available during a run", () => {
+  const draftKey = "new:/tmp/stop-shell";
+  setDraft(draftKey, { value: "!pwd", images: [] });
+  try {
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+      React.createElement(ChatInput, { draftKey, onSend() {}, onAbort() {}, onSteer() {}, isStreaming: true })));
+    assert.match(html, /aria-label="Stop agent"/);
+    assert.match(html, /aria-label="Send"/);
+  } finally {
+    clearDraft(draftKey);
+  }
+});
+
 test("keeps Stop out of the controls row so a second click cannot reach compaction", () => {
   const html = renderToStaticMarkup(
     React.createElement(I18nProvider, null, React.createElement(ChatInput, {

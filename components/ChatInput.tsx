@@ -3149,9 +3149,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
           />
 
-          {isStreaming && !bashMode ? (
+          {isStreaming ? (
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>
-              {(onSteer || onFollowUp) && (() => {
+              {!bashMode && (onSteer || onFollowUp) && (() => {
                 // One delivery-timing control, so Stop owns the slot at its right.
                 const primaryMode: "steer" | "followup" = onSteer ? "steer" : "followup";
                 const timingRows = [

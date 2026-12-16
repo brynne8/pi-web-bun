@@ -27,9 +27,11 @@ const SESSION = { id: "s1", cwd: "/project", path: "/tmp/s1.jsonl", mtime: 1, si
  * with `abortReply`. Returns what the composer was handed and the requests the hook made.
  * With `stopDuringSend`, Stop is pressed in the same tick as Enter.
  */
-async function stopAfterSend(submitted, abortReply, { stopDuringSend = false } = {}) {
+async function stopAfterSend(submitted, abortReply, { stopDuringSend = false, slow = false, lost = false, statusOnly = false } = {}) {
   const commands = [];
   const reads = [];
+  let release;
+  const reply = new Promise((resolve) => { release = resolve; });
   const sources = [];
   const restored = [];
   globalThis.EventSource = class {
@@ -51,6 +53,13 @@ async function stopAfterSend(submitted, abortReply, { stopDuringSend = false } =
       return json({ session: SESSION, context: { messages: [], entryIds: [] }, leafId: "e0", tree: [] });
     }
     if (url === "/api/agent/s1/running") return json({ running: false });
+    if (url === "/api/agent/s1?systemPrompt=0" && statusOnly) {
+      return json({ running: true, state: { isPromptRunning: true, isStreaming: false } });
+    }
+    if (command?.type === "prompt") {
+      if (slow) await reply;
+      if (lost) throw new TypeError("response lost");
+    }
     if (url === "/api/agent/s1" && command) {
       commands.push(command);
       if (command.type === "abort") return json({ success: true, data: abortReply });
@@ -89,9 +98,16 @@ async function stopAfterSend(submitted, abortReply, { stopDuringSend = false } =
     await settle();
     sources.at(-1)?.connect();
     await settle();
+    if (slow) {
+      if (!statusOnly) sources.at(-1).onmessage({ data: JSON.stringify({ type: "agent_start" }) });
+      if (!stopDuringSend) await hook.result.handleAbort();
+      await settle();
+      release();
+      assert.equal(commands.filter((c) => c.type === "abort").length, 1, "abort before POST returns");
+    }
     await sending;
     await settle();
-    if (!stopDuringSend) await hook.result.handleAbort();
+    if (!stopDuringSend && !slow) await hook.result.handleAbort();
     await settle();
   } finally {
     console.error = originalError;
@@ -100,6 +116,29 @@ async function stopAfterSend(submitted, abortReply, { stopDuringSend = false } =
   }
   return { commands, reads, restored };
 }
+
+for (const stopDuringSend of [true, false]) {
+  test(`Stop ${stopDuringSend ? "before" : "after"} agent_start doesn't wait for the HTTP reply`, async () => {
+    const { commands } = await stopAfterSend({ text: "work" }, null, { slow: true, stopDuringSend });
+    assert.equal(commands.filter((c) => c.type === "abort").length, 1);
+  });
+}
+
+test("Stop can reach prompt preflight before streaming or HTTP acknowledgement", async () => {
+  const { commands } = await stopAfterSend({ text: "work" }, null, { slow: true, statusOnly: true });
+  assert.equal(commands.filter((c) => c.type === "abort").length, 1);
+});
+
+test("a lost prompt response still delivers a pending Stop", async () => {
+  const { commands } = await stopAfterSend({ text: "work" }, null, { lost: true, stopDuringSend: true });
+  assert.equal(commands.filter((c) => c.type === "abort").length, 1);
+});
+
+test("Stop while connecting keeps a shell command local and restores it", async () => {
+  const { commands, restored } = await stopAfterSend({ text: "!!sleep 5" }, null, { stopDuringSend: true });
+  assert.deepEqual(restored.map(({ text }) => text), ["!!sleep 5"]);
+  assert.deepEqual(commands.filter((c) => c.type === "bash" || c.type === "abort_bash"), []);
+});
 
 const EMPTY_QUEUE = { steering: [], followUp: [] };
 const IMAGE = { data: "aGVsbG8=", mimeType: "image/png" };

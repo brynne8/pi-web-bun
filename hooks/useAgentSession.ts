@@ -690,14 +690,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const executeBashRef = useRef<(command: string, excludeFromContext: boolean) => Promise<void> | undefined>(undefined);
   const handleNavigateRef = useRef<((entryId: string) => Promise<boolean>) | undefined>(undefined);
   const resendAfterStopRef = useRef<((queued: QueuedAfterStop[]) => Promise<void>) | undefined>(undefined);
-  // A Stop pressed before this run has an id and its prompt is posted waits here and fires then.
-  const pendingStopRef = useRef(false);
-  // True from the moment a submission optimistically marks the agent running until its prompt
-  // reaches the server (or its send fails). Only this window makes Stop wait: a run the server
-  // resumed on its own (a reload into a streaming session, a settled report that started a turn)
-  // has no submission in flight, so Stop must abort it instead of deferring forever.
-  const promptSubmittingRef = useRef(false);
+  const cancelBashStartRef = useRef<(() => void) | null>(null);
+  const submittingRef = useRef<{ posted: boolean; stop: boolean } | null>(null);
   const handleAbortRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  // A streaming event can beat the POST response. Only the first acknowledgement owns Stop.
+  const acknowledgePrompt = useCallback(() => {
+    const submission = submittingRef.current;
+    if (!submission?.posted) return;
+    submittingRef.current = null;
+    if (submission.stop) return handleAbortRef.current?.();
+  }, []);
   // The last submitted text and images. Stop's retract re-enters the prompt from the session
   // file, which keeps only the text, so the images of the submission it matches come from here.
   const lastSubmissionRef = useRef<{ text: string; images?: AttachedImage[] } | undefined>(undefined);
@@ -1879,7 +1881,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const settleUiStage = useCallback(() => {
     const wasRunning = agentRunningRef.current;
     agentRunningRef.current = false;
-    pendingStopRef.current = false;
+    submittingRef.current = null;
     setAgentRunning(false);
     setAgentPhase(null);
     setRetryInfo(null);
@@ -2052,6 +2054,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const reconcileAgentState = useCallback(async (sid: string) => {
     if (!agentRunningRef.current || sessionIdRef.current !== sid) return;
     const runId = promptRunIdRef.current;
+    const submitting = submittingRef.current;
     const usageRequestId = ++contextUsageRequestIdRef.current;
     try {
       const res = await fetch(agentStatusUrl(sid));
@@ -2073,10 +2076,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const busy = data.running && state
         && (state.isStreaming || state.isPromptRunning || state.isCompacting);
       if (busy) {
+        if (state.isStreaming || state.isPromptRunning) void acknowledgePrompt();
         sdkAgentActiveRef.current = Boolean(state.isStreaming);
         rpcPromptPendingRef.current = Boolean(state.isPromptRunning);
         return;
       }
+      // An idle snapshot taken before admission cannot settle a prompt, even if its ACK
+      // overtook the snapshot on the way back.
+      if (submitting) return;
       if (!agentRunningRef.current) return;
       if (state) {
         if (state.extensionStatuses !== undefined) setExtensionStatuses(state.extensionStatuses ?? []);
@@ -2094,7 +2101,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch {
       // Network still down — the next poll / visibility / online tick retries.
     }
-  }, [applyLiveUsage, finishPromptWithoutStream, syncLiveModel]);
+  }, [acknowledgePrompt, applyLiveUsage, finishPromptWithoutStream, syncLiveModel]);
 
   // Recovery net for missed SSE events: while the agent is running, verify
   // against the server periodically and whenever the tab returns to the
@@ -2218,6 +2225,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // The replay that follows brings each running call's start with its elapsed time.
         setToolClocks(endedToolClocks);
         if (event.isStreaming === true) {
+          void acknowledgePrompt();
           cancelEventStreamGrace();
           sdkAgentActiveRef.current = true;
           agentRunningRef.current = true;
@@ -2250,6 +2258,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
       case "agent_start":
+        void acknowledgePrompt();
         markPromptLanded();
         cancelEventStreamGrace();
         sdkAgentActiveRef.current = true;
@@ -2595,7 +2604,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [acknowledgePrompt, addNotice, applyExtensionDisplays, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2636,8 +2645,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const promptRunId = promptRunIdRef.current + 1;
     cancelEventStreamGrace();
     rpcPromptPendingRef.current = true;
-    pendingStopRef.current = false;
-    promptSubmittingRef.current = true;
+    const submission = { posted: false, stop: false };
+    submittingRef.current = submission;
 
     const imageBlocks = images?.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.mimeType, data: img.data } }));
     const userMsg: AgentMessage = {
@@ -2679,7 +2688,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
     let sentSessionId: string | null = null;
-    let promptRequestStarted = false;
+    const postPrompt = async (sid: string) => {
+      submission.posted = true;
+      const reply = sendAgentCommand<{ queued?: boolean }>(sid, {
+        type: "prompt",
+        message,
+        ...(piImages?.length ? { images: piImages } : {}),
+      });
+      if (submission.stop) void reconcileAgentState(sid);
+      const queuedAck = await reply;
+      if (queuedAck?.queued) dropOptimisticUserMessage();
+    };
 
     try {
       if (isNew && newSessionCwd) {
@@ -2703,48 +2722,31 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             if (sessionHookMountedRef.current) throw error;
           });
         }
-        promptRequestStarted = true;
-        const queuedAck = await sendAgentCommand<{ queued?: boolean }>(sid, {
-          type: "prompt",
-          message,
-          ...(piImages?.length ? { images: piImages } : {}),
-        });
-        promptSubmittingRef.current = false;
-        if (queuedAck?.queued) dropOptimisticUserMessage();
+        await postPrompt(sid);
         promoteNewSession(1, message);
       } else if (session) {
         sentSessionId = session.id;
         await ensureEventsConnected(session.id);
-        promptRequestStarted = true;
-        const queuedAck = await sendAgentCommand<{ queued?: boolean }>(session.id, {
-          type: "prompt",
-          message,
-          ...(piImages?.length ? { images: piImages } : {}),
-        });
-        promptSubmittingRef.current = false;
-        if (queuedAck?.queued) dropOptimisticUserMessage();
+        await postPrompt(session.id);
       } else {
         throw new Error("No active session for the prompt");
       }
-      // A Stop pressed before the prompt was posted belongs to this run; ask pi now.
-      if (pendingStopRef.current) {
-        pendingStopRef.current = false;
-        await handleAbortRef.current?.();
-      }
+      if (submittingRef.current === submission) await acknowledgePrompt();
       setPromptMissingCwd(null);
       if (isSlashCommandPrompt && sentSessionId) {
         void waitForPromptSettlement(sentSessionId, promptRunId);
       }
     } catch (e) {
       console.error("Failed to send message:", e);
-      const definitivelyRejected = !promptRequestStarted || isPromptRejectedError(e);
+      if (promptRunIdRef.current !== promptRunId) return;
+      const definitivelyRejected = !submission.posted || isPromptRejectedError(e);
       // A transport/proxy failure after dispatch is ambiguous: the server may
       // have accepted the prompt before the response was lost. Keep SSE alive
       // and the bubble until server state confirms the run is idle; the text
       // goes back only if the server never got it (settleUnconfirmedSend).
       // Nothing is sent again (#1432).
       if (!definitivelyRejected && sentSessionId) {
-        promptSubmittingRef.current = false;
+        if (submittingRef.current === submission) void acknowledgePrompt();
         if (landedPromptRunIdRef.current !== promptRunId) {
           unconfirmedSendRef.current = {
             runId: promptRunId,
@@ -2764,7 +2766,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         void waitForPromptSettlement(sentSessionId, promptRunId);
         return;
       }
-      promptSubmittingRef.current = false;
+      submittingRef.current = null;
       rpcPromptPendingRef.current = false;
       setMessages((prev) => withoutMessage(prev, userMsg));
       // A folder that no longer exists never reached the model: the composer's
@@ -2786,7 +2788,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel]);
+  }, [acknowledgePrompt, isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
@@ -2796,13 +2798,31 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setPendingBash({ command, excludeFromContext, startedAt });
     setBashRunning(true);
     let deferred: PendingBash | null = null;
+    let cancelled = false;
+    const finish = () => {
+      cancelBashStartRef.current = null;
+      bashRunningRef.current = false;
+      setPendingBash(deferred);
+      setBashRunning(false);
+      const idleRead = idleReadAfterBashRef.current;
+      idleReadAfterBashRef.current = null;
+      if (idleRead) idleMessageReadsRef.current?.(idleRead);
+    };
+    cancelBashStartRef.current = () => {
+      cancelled = true;
+      finish();
+      restoreSubmission(inputText, undefined, composerDraftKey);
+    };
     try {
       const sid = sessionIdRef.current ?? session?.id ?? await ensureNewSession();
+      if (cancelled) return;
       if (!sid) throw new Error("Unable to create a session for the shell command");
       // A `user_bash` handler's dialog (ctx.ui.confirm…) reaches the page only
       // through the stream, which a fresh composer has not opened yet. The
       // output streams through it too; without one it comes at the end.
       await ensureEventsConnected(sid).catch(() => {});
+      if (cancelled) return;
+      cancelBashStartRef.current = null;
       const result = await sendAgentCommand<PendingBash["result"]>(sid, {
         type: "bash",
         command,
@@ -2818,6 +2838,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         promoteNewSession(1, inputText);
       }
     } catch (e) {
+      if (cancelled) return;
       console.error("Failed to execute shell command:", e);
       // A handler's error showed already, as the runner's extension_error.
       if (!(e instanceof AgentCommandError && e.code === EXTENSION_REPORTED_CODE)) {
@@ -2825,12 +2846,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       restoreSubmission(inputText, undefined, composerDraftKey);
     } finally {
-      bashRunningRef.current = false;
-      setPendingBash(deferred);
-      setBashRunning(false);
-      const idleRead = idleReadAfterBashRef.current;
-      idleReadAfterBashRef.current = null;
-      if (idleRead) idleMessageReadsRef.current?.(idleRead);
+      if (!cancelled) finish();
     }
   }, [addNotice, composerDraftKey, ensureEventsConnected, ensureNewSession, loadSession, promoteNewSession, restoreSubmission, session]);
   executeBashRef.current = executeBash;
@@ -2856,22 +2872,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleAbort = useCallback(async () => {
     const sid = sessionIdRef.current;
-    if (!sid) {
-      // A fresh session's id comes with /api/agent/new; nothing can be stopped without it.
-      if (agentRunningRef.current) pendingStopRef.current = true;
+    if (agentRunningRef.current && submittingRef.current) {
+      submittingRef.current.stop = true;
+      if (sid && submittingRef.current.posted) void reconcileAgentState(sid);
       return;
     }
-    if (agentRunningRef.current && promptSubmittingRef.current && !bashRunningRef.current) {
-      // An abort delivered ahead of its prompt reaches a session with no run and stops nothing.
-      pendingStopRef.current = true;
+    if (!agentRunningRef.current && cancelBashStartRef.current) {
+      cancelBashStartRef.current();
       return;
     }
+    if (!sid) return;
+    const reportFailure = (e: unknown) => {
+      if (sessionHookMountedRef.current && sessionIdRef.current === sid) {
+        addNotice({ type: "error", message: translate("bgTasks.stopFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      }
+    };
     // Beside a run, Stop stops the run first, as Esc does in pi's TUI; the command next.
     if (bashRunningRef.current && !agentRunningRef.current) {
       try {
         await sendAgentCommand(sid, { type: "abort_bash" });
       } catch (e) {
-        console.error("Failed to abort bash:", e);
+        reportFailure(e);
       }
       return;
     }
@@ -2918,9 +2939,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (input) input.restoreSubmission(text, images);
       else restoreDraftSubmission(sessionIdRef.current ?? sid, text, images);
     } catch (e) {
-      console.error("Failed to abort:", e);
+      reportFailure(e);
     }
-  }, [loadSession, opts.chatInputRef, restoreRecalledPrompts]);
+  }, [addNotice, loadSession, opts.chatInputRef, reconcileAgentState, restoreRecalledPrompts, translate]);
   handleAbortRef.current = handleAbort;
 
   /** `draft` is what the new session's composer starts with: the forked message, as pi's /fork leaves it in the editor. */

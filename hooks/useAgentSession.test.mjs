@@ -53,7 +53,7 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(agentSettledSource, /onAgentEnd\?\.\(\{ aborted: event\.aborted === true, \.\.\.\(event\.subagentsActive === true \? \{ subagentsActive: true \} : \{\}\) \}\)/);
   assert.match(promptDoneSource, /notifyPromptStage\(runId, event\.aborted === true, event\.subagentsActive === true\)/);
   assert.match(promptDoneSource, /scheduleEventStreamClose\(sid\)/);
-  assert.match(sendSource, /const definitivelyRejected = !promptRequestStarted/);
+  assert.match(sendSource, /const definitivelyRejected = !submission\.posted/);
   assert.match(sendSource, /if \(!definitivelyRejected && sentSessionId\) \{[\s\S]*?waitForPromptSettlement/);
   assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\("send_failed"\)/);
   assert.doesNotMatch(
@@ -277,7 +277,8 @@ test("existing-session prompts rely on the persisted tool selection", () => {
     source.indexOf("  const handleSend = useCallback"),
     source.indexOf("  const executeBash = useCallback"),
   );
-  const existingSessionPrompt = sendSource.slice(sendSource.indexOf("} else if (session)"));
+  assert.match(sendSource, /else if \(session\)[\s\S]*?await postPrompt\(session\.id\)/);
+  const existingSessionPrompt = sendSource.slice(sendSource.indexOf("const postPrompt ="), sendSource.indexOf("const queuedAck ="));
 
   assert.match(existingSessionPrompt, /type: "prompt",\s*message,/);
   assert.doesNotMatch(existingSessionPrompt, /toolNames:/);
