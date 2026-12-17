@@ -10,10 +10,10 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
-import type { ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types.ts";
 import { extensionUiTheme } from "./extension-ui-theme.ts";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame.ts";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
 import {
   rememberWebCards,
   resolveWebCardModule,
@@ -57,12 +57,30 @@ type ActiveExtensionWidget = {
 
 type ActiveCustomUi = {
   component: CustomUiComponent;
+  /** The width the extension asked for, or the default. */
   width: number;
+  /** The columns the page's panel holds, once it said: the component renders to the narrower. */
+  pageColumns?: number;
   resolve: (value: unknown) => void;
   settled: boolean;
   /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
   inPanel: boolean;
+  /** pi's `custom(…, { blocked })`: the extension says it waits on the person, and for what. */
+  blockedMessage?: string;
 };
+
+/**
+ * The message of pi's `custom()` option `blocked` (`{ kind, message }`), which pi's TUI reports
+ * as program status while the component waits for input. Undefined when the extension passed
+ * none: pi then never reports that UI as blocked on the person.
+ */
+function customUiBlockedMessage(options: unknown): string | undefined {
+  if (!options || typeof options !== "object") return undefined;
+  const blocked = (options as { blocked?: unknown }).blocked;
+  if (!blocked || typeof blocked !== "object") return undefined;
+  const message = (blocked as { message?: unknown }).message;
+  return typeof message === "string" ? message : "";
+}
 
 /**
  * The web card answering a custom request (ADR 0008): a tool call's card, or the card a
@@ -88,6 +106,10 @@ type ExtensionUiRequestBody = Record<string, unknown> & {
 };
 
 const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
+
+function firstLine(text: string): string {
+  return text.split(/\r?\n/, 1)[0]?.trim() ?? "";
+}
 
 /** An extension's dialog on a wrapper already disposed, which no page can answer. */
 function closedSessionUiError(): Error {
@@ -149,6 +171,18 @@ export class ExtensionUiHost {
   cancelExtensionUi(): void {
     for (const pending of Array.from(this.pendingUiResponses.values())) pending.cancel();
     for (const id of Array.from(this.activeCustomUis.keys())) this.closeCustomUi(id, undefined);
+  }
+
+  /**
+   * What an open request waits on the person for, as pi's program status reports it
+   * (`ProgramStatusReporter`): a dialog's title, a custom UI's `blocked.message`, each cut to its
+   * first line. Undefined when pi would not report it blocked: a custom UI the extension did not
+   * mark `blocked`, or one already closed.
+   */
+  blockedMessage(request: BlockingExtensionUiRequest): string | undefined {
+    if (request.method !== "custom") return firstLine(request.title);
+    const message = this.activeCustomUis.get(request.id)?.blockedMessage;
+    return message === undefined ? undefined : firstLine(message);
   }
 
   resolveExtensionUiResponse(response: ExtensionUiResponse): void {
@@ -500,14 +534,34 @@ export class ExtensionUiHost {
     if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
     const width = (resolved as { width?: unknown }).width;
     return typeof width === "number" && Number.isFinite(width)
-      ? Math.max(40, Math.min(140, Math.round(width)))
-      : 92;
+      ? Math.max(40, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.round(width)))
+      : DEFAULT_CUSTOM_UI_COLUMNS;
+  }
+
+  /** As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. */
+  private customUiRenderWidth(custom: ActiveCustomUi): number {
+    return custom.pageColumns === undefined ? custom.width : Math.min(custom.width, custom.pageColumns);
+  }
+
+  /**
+   * The page's panel holds `columns` terminal cells: an open custom UI renders again to fit, as
+   * pi's TUI renders again when its terminal is resized.
+   */
+  resizeCustomUi(id: unknown, columns: unknown): void {
+    if (typeof id !== "string" || typeof columns !== "number" || !Number.isFinite(columns)) return;
+    const custom = this.activeCustomUis.get(id);
+    if (!custom || custom.settled) return;
+    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.floor(columns)));
+    if (custom.pageColumns === pageColumns) return;
+    const before = this.customUiRenderWidth(custom);
+    custom.pageColumns = pageColumns;
+    if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
   }
 
   private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
     let lines: string[];
     try {
-      lines = custom.component.render(custom.width);
+      lines = custom.component.render(this.customUiRenderWidth(custom));
     } catch (error) {
       lines = [`Extension custom UI render failed: ${error instanceof Error ? error.message : String(error)}`];
     }
@@ -698,7 +752,10 @@ export class ExtensionUiHost {
           const custom = this.activeCustomUis.get(id);
           if (custom) this.emitCustomUiRender(id, custom);
         },
-        width,
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          return custom ? this.customUiRenderWidth(custom) : width;
+        },
       );
       const finish = (value: T) => {
         if (completed) return;
@@ -752,6 +809,7 @@ export class ExtensionUiHost {
             resolve: (value) => finish(value as T),
             settled: false,
             inPanel,
+            blockedMessage: customUiBlockedMessage(options),
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {
@@ -940,14 +998,9 @@ export class ExtensionUiHost {
         factory,
         (header) => (tui, theme) => header(tui, theme),
       ),
-      setTitle: (title) => {
-        this.options.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "setTitle",
-          title,
-        });
-      },
+      // The tab shows the project, which AppShell keeps in place; a title per session
+      // would be state of its own (#1534, not merged), so this does nothing, as documented.
+      setTitle: () => {},
       custom: <T = unknown>(factory: unknown, options?: unknown) => this.requestExtensionCustomUi<T>(factory, options),
       // pi's RPC mode has no paste and sends set_editor_text; its TUI inserts at the
       // caret. The page is the TUI's editor here, so it gets an event of its own.

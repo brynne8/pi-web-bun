@@ -1716,6 +1716,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, []);
 
+  // The panel's width in terminal cells: the component renders again to fit it.
+  const resizeExtensionCustomUi = useCallback(async (requestId: string, columns: number) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "extension_ui_resize", id: requestId, columns });
+    } catch (e) {
+      console.error("Failed to send extension custom UI size:", e);
+    }
+  }, []);
+
   // A web card's `done(value)` or `cancel()` (ADR 0008): the server settles the claimed request.
   const answerWebCard = useCallback(async (requestId: string, value: unknown) => {
     const sid = sessionIdRef.current;
@@ -4155,11 +4166,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, modelNames, modelList, modelsLoading: !modelsLoaded, reloadModels: reloadModelsQuietly, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    agentRunning, modelNames, modelList, modelsLoading: !modelsLoaded, modelsListed: modelsLoaded, reloadModels: reloadModelsQuietly, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput,
+    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,

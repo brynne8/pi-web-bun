@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
 // The minimap imports a CSS module: its class names stand for themselves. Node needs the
@@ -21,7 +23,7 @@ if (typeof registerHooks === "function") {
 }
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true, tryNative: false });
-const { getTurnPreviewText } = await jiti.import("./ChatMinimap.tsx");
+const { AssistantOutline, countToolCalls, getTurnPreviewText } = await jiti.import("./ChatMinimap.tsx");
 const { BG_TASK_NOTIFICATION_PREFIX } = await jiti.import("@/lib/bg-task-notification");
 const { SUBAGENT_NOTIFICATION_PREFIX } = await jiti.import("@/lib/subagent-notification");
 
@@ -76,4 +78,67 @@ test("never previews a report the guard would have leaked into", () => {
     content: `${BG_TASK_NOTIFICATION_PREFIX}Background bash task completed in 12.4s.\nCommand: bun run dev\nResult: get_result("bash-devlog")\n\nOutput tail:\n\`\`\`\nok\n\`\`\``,
   }, t);
   assert.doesNotMatch(row, /Pi Web|Treat it as tool output|bun run dev|get_result/);
+});
+
+test("renders math in headings without disabling heading navigation", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: String.raw`# Inline $f_{k,t+1}$
+
+## Parentheses \(x^2 + y^2\)`,
+      onHeadingClick() {},
+    }),
+  );
+
+  assert.match(html, /class="katex"/);
+  assert.match(html, /data-preview-heading-index="0"/);
+  assert.match(html, /data-preview-heading-index="1"/);
+  assert.doesNotMatch(html, /disabled=""/);
+});
+
+test("counts tool calls per assistant reply, including replies that also answer", () => {
+  // A reply can both answer and call tools, so counting text-less messages
+  // would undercount this turn.
+  assert.equal(countToolCalls({
+    role: "assistant",
+    content: [
+      { type: "text", text: "Let me check that file." },
+      { type: "toolCall", toolCallId: "1", toolName: "read", input: {} },
+      { type: "toolCall", toolCallId: "2", toolName: "grep", input: {} },
+    ],
+  }), 2);
+
+  assert.equal(countToolCalls({
+    role: "assistant",
+    content: [{ type: "toolCall", toolCallId: "3", toolName: "bash", input: {} }],
+  }), 1);
+
+  assert.equal(countToolCalls({
+    role: "assistant",
+    content: [{ type: "text", text: "Done." }],
+  }), 0);
+});
+
+test("counts no tool calls for non-assistant or string-content messages", () => {
+  assert.equal(countToolCalls({ role: "user", content: "run the tests" }), 0);
+  assert.equal(countToolCalls({ role: "assistant", content: "plain string" }), 0);
+  assert.equal(countToolCalls({ role: "assistant" }), 0);
+});
+
+test("the shared outline renders headings and first paragraphs as jump buttons", () => {
+  const headings = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "# Heading",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(headings, /class="[^"]*heading/);
+  assert.match(headings, /data-preview-heading-index="0"/);
+  const paragraph = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "Paragraph text",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(paragraph, /class="[^"]*paragraph/);
 });

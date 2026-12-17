@@ -30,7 +30,10 @@ import { AssistantNotice, MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInputHandle } from "./ChatInput";
 import { DirectoryPicker } from "./DirectoryPicker";
+import { GetStarted } from "./GetStarted";
+import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
@@ -55,7 +58,7 @@ import { useOffscreenCollapse, useOffscreenCollapseParts } from "@/hooks/useOffs
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
-import type { SettingsSection } from "@/lib/settings-navigation";
+import type { ModelsSettingsTarget, SettingsSection } from "@/lib/settings-navigation";
 import type { ReadSnapshot } from "@/lib/read-snapshot";
 import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
 import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
@@ -76,6 +79,7 @@ import {
 } from "@/lib/chat-lazy-load";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
+import { useTerminalColumns } from "@/hooks/useTerminalColumns";
 
 interface Props {
   session: SessionInfo | null;
@@ -99,6 +103,9 @@ interface Props {
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
   /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */
   panel?: boolean;
+  /** The phone minimap is open from the top bar. */
+  mobileMinimapOpen?: boolean;
+  onMobileMinimapClose?: () => void;
   /** `/side`: a side chat was forked from this session; open its tab. */
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
@@ -117,7 +124,7 @@ interface Props {
   onLongLivedUiFeed?: (feed: LongLivedUiFeed | null) => void;
   onSessionStatsPanelOpen?: () => void;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
-  onOpenSettings?: (section: SettingsSection) => void;
+  onOpenSettings?: (section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Opens the turn's own diff for one of the files its footer lists. */
   onOpenTurnChanges?: (tab: { id: string; filePath: string; diffs: SplitDiffFile[]; content?: string }) => void;
@@ -300,6 +307,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
 }
 
 let composerFocusedOnPageLoad = false;
+const noop = () => {};
 
 /** Whether this page has already put the caret in the main composer once (#1973). */
 
@@ -500,7 +508,7 @@ function mergeSegmentViews(views: SegmentView[], messages: AgentMessage[], toolR
   return out;
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onNotificationsChange, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onOpenTurnChanges, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onNotificationsChange, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onOpenTurnChanges, onFilesUploaded, onOpenSubagent, onOpenReadSnapshot, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t, locale } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -568,11 +576,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, bashRunning, pendingBash, railReports, modelNames, modelList, modelsLoading, reloadModels, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, railReports, modelNames, modelList, modelsLoading, modelsListed, reloadModels, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, setNoticePaused, addNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -1086,8 +1094,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
+  const hasTurns = turnAnchors.some(Boolean);
+  useEffect(() => {
+    toolbarFeed.set({ hasTurns });
+  }, [hasTurns, toolbarFeed]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
+  // While no model is available the fresh page is "Get started" at its model step, in place of the
+  // brand and composer. Until this folder's list answers, the page's last answer stands in, so a
+  // user with no model never sees the composer flash before the providers.
+  const [expectsNoModels] = useState(lastSeenNoModels);
+  const noModelsListed = showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
+  useEffect(() => {
+    if (modelsListed) recordModelAvailability(noModelsListed);
+  }, [modelsListed, noModelsListed]);
+  const offerProviders = isEmptyNew && Boolean(onOpenSettings) && showsModelOnboarding({
+    modelsListed, modelCount: modelList.length, modelError, missingCwd, expectsNone: expectsNoModels,
+  });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -1661,7 +1684,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  const chatInputElement = (
+  // Nothing can be sent without a model: while the providers show, they are the page's one step.
+  const chatInputElement = offerProviders ? null : (
     <ChatInput
       ref={chatInputRef}
       onSend={handleSend}
@@ -1812,6 +1836,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             request={extensionCustomUi}
             waitingCount={waitingExtensionCustomUiCount}
             onInput={sendExtensionCustomInput}
+            onResize={resizeExtensionCustomUi}
             card={commandSessionId && showsPluginUiCard(extensionCustomUi, webCardFallbacks)
               ? { sessionId: commandSessionId, onAnswer: answerWebCard, onMessage: messageWebCard, onFallBack: fallBackWebCard }
               : null}
@@ -1937,19 +1962,29 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         {isEmptyNew && (
           <div className="new-session-hero" style={{ paddingLeft: 16, paddingRight: isMobile ? 16 : 52 }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
-              <div className="new-session-brand">
-                <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
-                <div className="new-session-brand-text">
-                  <span className="new-session-brand-name">Pi Web</span>
-                  <span className="new-session-meta">
-                    <span>web v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</span>
-                    <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
-                    <span aria-hidden="true">·</span>
-                    <span className="new-session-meta-pi">pi v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</span>
-                  </span>
-                </div>
-              </div>
-              {newSessionContextBar}
+              {offerProviders ? (
+                // "Get started" goes on here: the folder is picked, a model is the step left.
+                <GetStarted
+                  project={{ kind: "done", folder: newSessionContextBar }}
+                  model={{ onOpenModelsSettings: (target) => onOpenSettings?.("models", target) }}
+                />
+              ) : (
+                <>
+                  <div className="new-session-brand">
+                    <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
+                    <div className="new-session-brand-text">
+                      <span className="new-session-brand-name">Pi Web</span>
+                      <span className="new-session-meta">
+                        <span>web v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</span>
+                        <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
+                        <span aria-hidden="true">·</span>
+                        <span className="new-session-meta-pi">pi v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</span>
+                      </span>
+                    </div>
+                  </div>
+                  {newSessionContextBar}
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1984,6 +2019,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         </div>
       )}
       {isEmptyNew && <div className="min-h-0 flex-1" />}
+      {isMobile && !panel && (
+        <MobileMinimap
+          open={mobileMinimapOpen}
+          onClose={onMobileMinimapClose ?? noop}
+          messages={messages}
+          getStreamingMessage={getStreamingMessage}
+          scrollContainer={scrollContainerRef}
+          messageRefs={messageRefs}
+          onRevealHistory={revealHistoryForMinimap}
+          turnsBefore={earlierTurnCount}
+          turnAnchors={turnAnchors}
+        />
+      )}
       {forkPickerOpen && (
         <DirectoryPicker
           busy={forkPickerBusy}
@@ -2604,16 +2652,21 @@ function ExtensionDialog({
 
 type ExtensionCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 
+const CUSTOM_UI_RESIZE_DELAY_MS = 120;
+
 function ExtensionCustomPanel({
   request,
   waitingCount,
   onInput,
+  onResize,
   card,
 }: {
   request: ExtensionCustomRequest;
   /** Further custom panels queued behind this one; each opens after this one closes. */
   waitingCount: number;
   onInput: (request: ExtensionCustomRequest, data: string) => void;
+  /** The panel holds this many terminal columns: the component renders again to fit them. */
+  onResize: (requestId: string, columns: number) => void;
   /** The command's web card draws the request instead of its TUI lines (ADR 0008). */
   card: {
     sessionId: string;
@@ -2624,8 +2677,20 @@ function ExtensionCustomPanel({
 }) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [linesElement, setLinesElement] = useState<HTMLPreElement | null>(null);
+  const [frameElement, setFrameElement] = useState<HTMLDivElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const displayLines = normalizeCustomPanelLines(request.lines);
+  // pi renders a component to its terminal's width; here the panel is the terminal, so a
+  // phone gets lines it can show whole instead of 92 columns cut off at the edge.
+  const columns = useTerminalColumns(linesElement, frameElement);
+  const requestId = request.id;
+  useEffect(() => {
+    if (columns === null) return;
+    // A window dragged narrower reports once it settles, not on every column it passes.
+    const timer = setTimeout(() => onResize(requestId, columns), CUSTOM_UI_RESIZE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [requestId, columns, onResize]);
   const summary = displayLines.map(stripAnsi).find((line) => line.trim())?.trim();
   // A phone's soft keyboard has no arrows or Esc, which most panels navigate with.
   // The panel is keyed by its request, so a pending CTRL or ALT ends with it.
@@ -2636,12 +2701,15 @@ function ExtensionCustomPanel({
   // CSI arrows (`ESC [ A`), as a hardware arrow key does here (toTerminalKeyData).
   const sendExtraKey = (key: TerminalExtraKey) => onInput(request, terminalExtraKeySequence(key, consumeModifiers(), false));
 
+  // On a phone the extra keys navigate; focusing the input would open the soft keyboard
+  // over the panel. A tap on the panel still focuses it for typing.
   useEffect(() => {
-    if (!collapsed && !card) inputRef.current?.focus();
-  }, [card, collapsed]);
+    if (!collapsed && !card && !showExtraKeys) inputRef.current?.focus();
+  }, [card, collapsed, showExtraKeys]);
 
   return (
     <div
+      ref={setFrameElement}
       style={{
         position: "absolute",
         inset: 0,
@@ -2785,6 +2853,7 @@ function ExtensionCustomPanel({
           </div>
         ) : (
           <pre
+            ref={setLinesElement}
             style={{
               margin: 0,
               padding: 14,
@@ -2798,10 +2867,10 @@ function ExtensionCustomPanel({
               whiteSpace: "pre",
             }}
           >
-            <AnsiText text={displayLines.join("\n")} />
+            <AnsiText text={displayLines.join("\n")} cells />
           </pre>
         )}
-        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} enterKey />}
       </div>
       )}
     </div>

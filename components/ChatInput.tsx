@@ -3145,7 +3145,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               fontFamily: "inherit",
               minHeight: isMobile || isStreaming ? 24 : 50,
               maxHeight: COMPOSER_MAX_HEIGHT,
-              overflow: "auto",
+              overflowX: "hidden",
+              overflowY: "hidden",
             }}
           />
 

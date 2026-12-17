@@ -67,7 +67,7 @@ The script starts and stops its own Vite dev server (through the vinext CLI) on
 an available loopback port. Run it in a checkout without an active dev server;
 vinext shares `.vinext/dev/lock.json` within a checkout. All fixtures are created
 before startup in a temporary `PI_CODING_AGENT_DIR` and removed on completion.
-No model credentials or existing Pi sessions are needed. Git is required for
+No model credentials or existing Pi sessions are needed: the agent dir's `models.json` gives one model that is never called, so fresh composers show as they do for a user with a model rather than the provider list. Git is required for
 the linked-worktree fixture.
 
 CI runs lint and type checking together and unit tests in two shards. A separate job builds

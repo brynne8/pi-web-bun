@@ -131,6 +131,7 @@ import {
   ArchiveIcon,
   CheckIcon,
   ChevronIcon,
+  CopyIcon,
   DotIcon,
   DotOutlineIcon,
   DownloadIcon,
@@ -157,6 +158,7 @@ import {
   UploadIcon,
 } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
+import { copyText } from "@/lib/clipboard";
 
 interface FileManagerAvailability {
   supported: boolean;
@@ -325,6 +327,8 @@ export interface SessionSidebarControl {
   openFolderForNewSession(onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null): void;
   /** "Use default directory": a fresh private workspace, validated as the folder picker's, goes to `onPicked`. */
   openDefaultDirectoryForNewSession(onPicked: (target: NewSessionTarget) => void): void;
+  /** The no-project page's "Starter project": the agent workspace starter folder, created if missing, validated as above. */
+  openStarterProjectForNewSession(onPicked: (target: NewSessionTarget) => void): void;
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
   /** Creates a worktree of `project` and lists it at once; the caller starts the session in it. */
@@ -1641,9 +1645,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     setCustomPathOpen("files");
     setCustomPathError(null);
   }, []);
-  const handleDefaultCwd = useCallback(async (purpose: "files" | "new-session" = "files") => {
+  const handleCreatedDirectory = useCallback(async (endpoint: "/api/default-cwd" | "/api/starter-project", purpose: "files" | "new-session" = "files") => {
     try {
-      const res = await fetch("/api/default-cwd", { method: "POST" });
+      const res = await fetch(endpoint, { method: "POST" });
       const data = await res.json() as { cwd?: string; error?: string };
       // Select it like any other directory, so validation, project identity and
       // the file allow-list all go through /api/cwd/validate. It is not a path
@@ -1654,8 +1658,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     }
   }, [commitCustomPath]);
   // The composer's bar asks through the handle, which is made once.
-  const handleDefaultCwdRef = useRef(handleDefaultCwd);
-  handleDefaultCwdRef.current = handleDefaultCwd;
+  const handleCreatedDirectoryRef = useRef(handleCreatedDirectory);
+  handleCreatedDirectoryRef.current = handleCreatedDirectory;
 
   // Both pickers create through here: the worktree is listed at once, so
   // projectFor() keeps it in the project before the refetch lands, and
@@ -1785,7 +1789,12 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     openDefaultDirectoryForNewSession: (onPicked) => {
       folderPickRef.current = onPicked;
       folderReturnFocusRef.current = null;
-      void handleDefaultCwdRef.current("new-session");
+      void handleCreatedDirectoryRef.current("/api/default-cwd", "new-session");
+    },
+    openStarterProjectForNewSession: (onPicked) => {
+      folderPickRef.current = onPicked;
+      folderReturnFocusRef.current = null;
+      void handleCreatedDirectoryRef.current("/api/starter-project", "new-session");
     },
     refreshWorktrees,
     createWorktree,
@@ -3213,6 +3222,19 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       disabled: !onAtMention,
       onSelect: () => { onAtMention?.(target.relativePath, target.isDir); },
     },
+    {
+      type: "item",
+      id: "copy-path",
+      label: t("files.copyPath"),
+      icon: <CopyIcon />,
+      shortcut: "C",
+      onSelect: () => {
+        void copyText(target.path).then(
+          () => showToast(t("files.copiedPath")),
+          (failure) => showToast(errorMessage(failure)),
+        );
+      },
+    },
     ...(target.isDir ? [] : [{
       type: "item" as const,
       id: "download",
@@ -4121,7 +4143,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
               worktreeHint={inactiveWorktreeSelector}
               newWorktreeTitle={t("sidebar.createWorktreeTitle")}
               onPick={handleFilesPick}
-              onUseDefaultDirectory={() => { void handleDefaultCwd(); }}
+              onUseDefaultDirectory={() => { void handleCreatedDirectory("/api/default-cwd"); }}
               onOpenFolder={handleCustomPathClick}
               onRefreshWorktrees={refreshWorktrees}
               onCreateWorktree={createWorktree}

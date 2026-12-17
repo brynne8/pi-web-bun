@@ -36,6 +36,7 @@ globalThis.window = emitter({
   },
 });
 globalThis.document = emitter({ body: { style: { cursor: "", userSelect: "" } } });
+
 // One panel at a time: the previous test's stops listening to the window.
 let mounted = null;
 
@@ -92,14 +93,17 @@ test("automatic sizing follows available room until a manual choice, then Enter 
   assert.equal(panel.shown(), 600);
 });
 
-test("by default a window too short for the stored size saves the smaller one", () => {
+test("by default a clamp sticks in this window without changing the browser default", () => {
   const panel = mount({ storedHeight: 400, room: 300 });
   assert.equal(panel.shown(), 300);
-  assert.equal(panel.saved(), "300");
+  assert.equal(panel.saved(), "400");
   panel.resize(250);
-  assert.equal(panel.saved(), "250");
+  assert.equal(panel.shown(), 250);
+  assert.equal(panel.saved(), "400");
   panel.resize(600);
-  assert.equal(panel.shown(), 250, "the stored size was lost");
+  assert.equal(panel.shown(), 250);
+  panel.key("ArrowDown");
+  assert.equal(panel.saved(), "262", "an explicit resize updates the browser default");
 });
 
 test("without persistClamp a short window shows less, saves nothing and grows back", () => {

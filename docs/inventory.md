@@ -41,6 +41,8 @@ app/api/auth/providers/route.ts                                     GET OAuth an
 app/api/cwd/validate/route.ts                                       POST validate/select a cwd
 app/api/cwd/browse/route.ts                                         GET browse any readable directory for the cwd picker | POST create child directory
 app/api/default-cwd/route.ts                                        POST create a private workspace for a chat without a project
+app/api/starter-project/route.ts                                    POST create the starter project with its sample files
+app/api/html-preview/[token]/[...path]/route.ts                     GET a granted HTML preview page and the files it loads
 app/api/home/route.ts                                               GET user home directory
 app/api/open-in-explorer/route.ts                                   GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
 app/api/files/[...path]/route.ts                                    GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete|write
@@ -211,6 +213,10 @@ lib/linked-directory.ts                 directory links leading outside the allo
 lib/file-paths.ts                       client/server path encoding helpers
 lib/file-version.ts                     a watched file's size+mtime version: viewers skip reloading an unchanged file on reconnect
 lib/html-sandbox-polyfill.ts            in-memory localStorage/sessionStorage shim injected into the sandboxed HTML preview's srcDoc
+lib/html-preview.ts                     folder grants for the HTML preview and the page served through them
+lib/html-preview-sandbox.ts             the HTML preview's sandbox policy and path prefix
+lib/html-preview-pick.ts                pick an element in the HTML preview: source-line tagging and the in-page picker script
+lib/html-preview-pick-client.ts         client-safe: viewer/frame messages for picking an element
 lib/delimited-table.ts                  client-safe CSV/TSV parsing (RFC 4180, delimiter detection, file line per record) and table layout
 lib/read-snapshot.ts                    one read tool call's slice (what the panel shows), its line span, and when a card keeps its own body
 lib/read-snapshot-view-state.ts         a read panel's own Source/Preview and wrap choices, kept per card while the page lives
@@ -218,6 +224,10 @@ lib/file-tree-visibility.ts             which entries the file tree lists (git c
 lib/file-tree-expansion.ts              the file tree's open directories per cwd: page-memory LRU of 20 folders
 lib/display-path.ts                     display-only ~ / ./ path shortening for settings panels
 lib/default-cwd.ts                      unique workspaces under the configured agent directory
+lib/starter-project.ts                  create the starter project folder with its sample files
+lib/file-stream-response.ts             streaming file preview responses with range and disposition support
+lib/model-onboarding.ts                 when the "Get started" provider step shows (models listed, availability remembered)
+lib/provider-default-model.ts           pi's defaultModelPerProvider table and the default model for a provider
 lib/home-dir.ts                         homeDir(): $HOME before the user database, which is all Bun's os.homedir() reads
 lib/worktree.ts                         project/worktree resolution and git worktree operations
 lib/git-changes.ts                      the working tree's listing: the status, the line counts, and the untracked files' lines
@@ -291,6 +301,9 @@ components/WorktreeCreateForm.tsx      "New worktree…" form, a SidebarMenu bod
 components/SidebarToast.tsx            sidebar one-line toast: archive Undo/View, failed saves
 components/SidebarIcons.tsx            sidebar stroke icons
 components/ChatWindow.tsx              chat composition + completion sound
+components/GetStarted.tsx              the "Get started" steps: project choices, then model providers
+components/ModelOnboarding.tsx         the provider list for a first session with no model
+components/MobileMinimap.tsx           the phone's full-screen turn navigator
 components/SessionStatsContent.tsx      current context, cumulative totals and expandable session details
 components/panel-reading.ts             per-chat scroll positions and tool selection in the header panels
 components/ChatInput.tsx               input bar + model/thinking/tools/compact controls
@@ -366,4 +379,6 @@ hooks/useResizablePanel.ts     drag/keyboard panel size kept per key; persistCla
 hooks/usePrismLanguages.ts     usePrismLanguage(lang, enabled): load only the requested Prism language
 hooks/useTheme.ts              theme state
 hooks/useTerminalTheme.ts      the terminal's own dark/light choice (localStorage), apart from the app theme
+hooks/useTerminalColumns.ts    measure the terminal columns an extension panel holds
+hooks/useTurnNavigation.ts     measure a transcript's turns and jump to them, shared by the minimap and phone navigator
 ```

@@ -101,9 +101,6 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
           request.widgetPlacement,
         ));
         break;
-      case "setTitle":
-        if (request.title) document.title = stripAnsi(request.title);
-        break;
       case "set_editor_text":
         // pi's editor setText(): the draft is replaced (an empty text clears it).
         chatInputRef?.current?.setText(stripAnsi(request.text));
@@ -158,6 +155,17 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
       });
     } catch (e) {
       console.error("Failed to send extension custom UI input:", e);
+    }
+  }, [sessionIdRef]);
+
+  // The panel's width in terminal cells: the component renders again to fit it.
+  const resizeExtensionCustomUi = useCallback(async (requestId: string, columns: number) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "extension_ui_resize", id: requestId, columns });
+    } catch (e) {
+      console.error("Failed to send extension custom UI size:", e);
     }
   }, [sessionIdRef]);
 
@@ -231,6 +239,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     dropExtensionUiRequests,
     applyExtensionDisplays,
     sendExtensionCustomInput,
+    resizeExtensionCustomUi,
     answerWebCard,
     messageWebCard,
     fallBackWebCard,

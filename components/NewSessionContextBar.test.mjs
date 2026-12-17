@@ -98,8 +98,11 @@ test("the header: the brand and its versions line, then the bar right above the 
   // The composer's side padding and width; the logo, then "Pi Web" over its
   // versions line; then the bar, the header's last child, so the composer
   // follows it. Nothing on the right: no versions block, no float.
-  const shape = hero.match(/^\{isEmptyNew && \(\s*<div className="new-session-hero" style=\{\{ paddingLeft: 16, paddingRight: isMobile \? 16 : 52 \}\}>\s*<div className="new-session-hero-inner" style=\{\{ maxWidth: "var\(--chat-content-max-width, 820px\)" \}\}>\s*<div className="new-session-brand">\s*<Image src="\/icons\/icon-192\.png" width=\{40\} height=\{40\} alt="" priority className="new-session-logo" \/>\s*<div className="new-session-brand-text">\s*<span className="new-session-brand-name">Pi Web<\/span>\s*<span className="new-session-meta">([\s\S]*?)<\/span>\s*<\/div>\s*<\/div>\s*\{newSessionContextBar\}\s*<\/div>\s*<\/div>\s*\)\}\s*$/);
+  const shape = hero.match(/<div className="new-session-brand">\s*<Image src="\/icons\/icon-192\.png" width=\{40\} height=\{40\} alt="" priority className="new-session-logo" \/>\s*<div className="new-session-brand-text">\s*<span className="new-session-brand-name">Pi Web<\/span>\s*<span className="new-session-meta">([\s\S]*?)<\/span>\s*<\/div>\s*<\/div>\s*\{newSessionContextBar\}/);
   assert.ok(shape, hero);
+  // With no model available the hero becomes the "Get started" steps, with
+  // the folder done step carrying the same bar.
+  assert.match(hero, /\{offerProviders \? \([\s\S]*?<GetStarted[\s\S]*?project=\{\{ kind: "done", folder: newSessionContextBar \}\}/);
   // The versions line: the version in use, the update link when there is
   // one (→ v<latest> ↗), then pi's.
   assert.match(shape[1], /^\s*<span>web v\{process\.env\.NEXT_PUBLIC_APP_VERSION \?\? "0\.0\.0"\}<\/span>\s*<NewSessionUpdateLink label=\{\(version\) => t\("appUpdate\.releaseNotes", \{ version \}\)\} \/>\s*<span aria-hidden="true">·<\/span>\s*<span className="new-session-meta-pi">pi v\{process\.env\.NEXT_PUBLIC_PI_VERSION \?\? "0\.0\.0"\}<\/span>\s*$/);
@@ -132,7 +135,8 @@ test("client code stays parseable by Safari 16.2 and its CSS flat", () => {
   const header = css.slice(css.indexOf(".new-session-hero-inner {"), css.indexOf("/* The project and worktree picker (ProjectWorktreePicker)"));
   const rules = css.slice(css.indexOf(".new-session-hero-inner {"), css.indexOf(".file-viewer-icon-button {"));
   assert.ok(header.length > 0 && rules.length > header.length);
-  assert.doesNotMatch(rules.replace(/@media[^{]*\{/g, ""), /\{[^}]*\{|&/, "no nested rules");
+  // An @media or @container block is not nesting; Safari 16.2 reads both.
+  assert.doesNotMatch(rules.replace(/@(?:media|container)[^{]*\{/g, ""), /\{[^}]*\{|&/, "no nested rules");
   // The link's box: padding offset by equal negative margins, so hover and
   // focus never move the line.
   const update = header.match(/\.new-session-update \{[^}]*\smargin: -(\d+)px -(\d+)px;\s*padding: (\d+)px (\d+)px;/);

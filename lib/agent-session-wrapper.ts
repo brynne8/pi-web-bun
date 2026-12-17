@@ -26,10 +26,10 @@ import { expandSessionReferences, resolveSessionReferenceForSend } from "./sessi
 import { computeLiveSessionTotalActiveMs } from "./session-timing.ts";
 import { getProjectTrustStatus } from "./project-trust.ts";
 import { hasActiveSessionLivenessProvider } from "./session-liveness.ts";
-import { type AgentSessionLike, type ExtensionUiContextLike, type ToolInfo } from "./pi-types.ts";
-import { type ExtensionUiRequest, type ExtensionUiResponse, type ExtensionWidgetItem, type SessionEntry, type SessionMessageEntry, type TextContent, type WebCardOnRequest } from "./types.ts";
+import { type AgentSessionLike, type ExtensionUiContextLike, type NavigateTreeOptions, type ToolInfo } from "./pi-types.ts";
+import { type BlockingExtensionUiRequest, type ExtensionUiRequest, type ExtensionUiResponse, type ExtensionWidgetItem, type SessionEntry, type SessionMessageEntry, type TextContent, type WebCardOnRequest } from "./types.ts";
 import { extensionUiTheme } from "./extension-ui-theme.ts";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, type ExtensionFrameFactory, type GitBranchSource, prepareGitBranchSource } from "./extension-frame.ts";
 import { type RailNotificationEvent } from "./background-notifications.ts";
 import { pendingNotificationsFor } from "./pending-notifications.ts";
@@ -86,6 +86,11 @@ type RecalledPrompts = {
 };
 /** `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan. */
 type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined) => void;
+/** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
+type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
+
+/** A run's dialog unanswered this long is pushed: someone at the page answers sooner. */
+const AWAITING_INPUT_PUSH_DELAY_MS = 20_000;
 
 type PendingUiResponse = {
   resolve: (response: ExtensionUiResponse) => void;
@@ -117,12 +122,34 @@ type ActiveExtensionWidget = {
 
 type ActiveCustomUi = {
   component: CustomUiComponent;
+  /** The width the extension asked for, or the default. */
   width: number;
+  /** The columns the page's panel holds, once it said: the component renders to the narrower. */
+  pageColumns?: number;
   resolve: (value: unknown) => void;
   settled: boolean;
   /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
   inPanel: boolean;
+  /** pi's `custom(…, { blocked })`: the extension says it waits on the person, and for what. */
+  blockedMessage?: string;
 };
+
+/**
+ * The message of pi's `custom()` option `blocked` (`{ kind, message }`), which pi's TUI reports
+ * as program status while the component waits for input. Undefined when the extension passed
+ * none: pi then never reports that UI as blocked on the person.
+ */
+function customUiBlockedMessage(options: unknown): string | undefined {
+  if (!options || typeof options !== "object") return undefined;
+  const blocked = (options as { blocked?: unknown }).blocked;
+  if (!blocked || typeof blocked !== "object") return undefined;
+  const message = (blocked as { message?: unknown }).message;
+  return typeof message === "string" ? message : "";
+}
+
+function firstLine(text: string): string {
+  return text.split(/\r?\n/, 1)[0]?.trim() ?? "";
+}
 
 /**
  * The web card answering a custom request (ADR 0008): a tool call's card, or the card a
@@ -145,7 +172,13 @@ type CustomUiClaim =
  * in the panel calls `release`: the prompt is handed back, so the session is idle beside the
  * card, as pi's TUI reports it, instead of running until the UI closes.
  */
-type CommandPromptScope = { wrapper: AgentSessionWrapper; command: McpCommandCandidate; release: () => void };
+type CommandPromptScope = {
+  wrapper: AgentSessionWrapper;
+  command: McpCommandCandidate;
+  release: () => void;
+  /** The command was typed while an agent run was going: its own dialogs are not that run's. */
+  duringRun: boolean;
+};
 const commandPromptScope = new AsyncLocalStorage<CommandPromptScope>();
 const inputScope = new AsyncLocalStorage<{
   wrapper: AgentSessionWrapper;
@@ -168,7 +201,7 @@ type ExtensionCommandContextActionsLike = {
   waitForIdle: () => Promise<void>;
   newSession: () => Promise<{ cancelled: boolean }>;
   fork: () => Promise<{ cancelled: boolean }>;
-  navigateTree: (targetId: string, options?: { summarize?: boolean }) => Promise<{ cancelled: boolean }>;
+  navigateTree: (targetId: string, options?: NavigateTreeOptions) => Promise<{ cancelled: boolean }>;
   switchSession: () => Promise<{ cancelled: boolean }>;
   reload: () => Promise<void>;
 };
@@ -187,6 +220,9 @@ type AgentSessionWrapperOptions = {
   exactSystemPrompt?: () => string;
   chatOnly?: boolean;
   onAgentRunComplete?: AgentRunCompleteListener;
+  /** A run parked on a dialog that nobody answered within the delay, once per request. */
+  onAwaitingInput?: AwaitingInputListener;
+  awaitingInputPushDelayMs?: number;
   suppressCompletionNotifications?: boolean;
   /**
    * Called once a prompt sent through `send()` is accepted. A subagent session returns a run
@@ -311,6 +347,7 @@ const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
   "get_argument_completions",
   "extension_ui_response",
   "extension_ui_input",
+  "extension_ui_resize",
   "custom_ui_result",
   "custom_ui_message",
 ]);
@@ -459,6 +496,11 @@ export class AgentSessionWrapper {
   private forcedSystemPrompt?: { toolNames: string; prompt: string | undefined };
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
+  private readonly onAwaitingInput?: AwaitingInputListener;
+  private readonly awaitingInputPushDelayMs: number;
+  // One entry per request already scheduled, kept after its timer fired (null) while the request
+  // is open: a custom UI re-sends its request on every render, and must not push again.
+  private readonly awaitingInputPushes = new Map<string, ReturnType<typeof setTimeout> | null>();
   private readonly onPromptAccepted?: (task: string) => DirectSubagentPromptRun | undefined;
   private readonly onDirectTurnSettled?: (aborted: boolean) => void;
   private readonly onAbortRequested?: (stop: { handedOver: boolean }) => void;
@@ -538,6 +580,8 @@ export class AgentSessionWrapper {
     this.rememberWebCardsForCwd = options.rememberWebCards === true;
     this.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
     this.onAgentRunComplete = options.onAgentRunComplete;
+    this.onAwaitingInput = options.onAwaitingInput;
+    this.awaitingInputPushDelayMs = options.awaitingInputPushDelayMs ?? AWAITING_INPUT_PUSH_DELAY_MS;
     this.onPromptAccepted = options.onPromptAccepted;
     this.onDirectTurnSettled = options.onDirectTurnSettled;
     this.onAbortRequested = options.onAbortRequested;
@@ -1337,7 +1381,7 @@ export class AgentSessionWrapper {
    */
   private async navigateTreeKeepingToolSelection(
     targetId: string,
-    options: { summarize?: boolean },
+    options: NavigateTreeOptions,
   ): Promise<{ cancelled: boolean; editorText?: string }> {
     const activeBefore = this.inner.getActiveToolNames();
     const result = await this.inner.navigateTree(targetId, options);
@@ -1486,6 +1530,41 @@ export class AgentSessionWrapper {
     }
   }
 
+  /**
+   * A main session's run parked on a dialog until the person answers: pushed once per request
+   * if it is still unanswered after the delay, so whoever sits at the page is not alerted.
+   * Nothing else is: a command's own dialog (the person just typed it), a dialog with a timeout
+   * (it answers itself, the run goes on), a custom UI pi would not report blocked, a side chat's
+   * or subagent's.
+   */
+  private scheduleAwaitingInputPush(request: BlockingExtensionUiRequest): void {
+    if (!this.onAwaitingInput || this.suppressCompletionNotifications || !this.inner.isStreaming) return;
+    // pi runs a command typed mid-run at once, so `isStreaming` alone would count its dialog as the
+    // run's. A run the command starts itself (sendUserMessage while idle) still counts.
+    const command = commandPromptScope.getStore();
+    if (command?.wrapper === this && command.duringRun) return;
+    if (this.awaitingInputPushes.has(request.id)) return;
+    if ("expiresAt" in request && request.expiresAt !== undefined) return;
+    if (this.ui.blockedMessage(request) === undefined) return;
+    for (const [id, timer] of this.awaitingInputPushes) {
+      if (timer === null && !this.ui.pendingUiRequests.has(id)) this.awaitingInputPushes.delete(id);
+    }
+    const timer = setTimeout(() => {
+      this.awaitingInputPushes.set(request.id, null);
+      const open = this.ui.pendingUiRequests.get(request.id);
+      if (!this._alive || !open || !isBlockingExtensionUiRequest(open as unknown as ExtensionUiRequest) || !this.isAwaitingInput()) return;
+      const message = this.ui.blockedMessage(open as unknown as BlockingExtensionUiRequest);
+      if (message === undefined) return;
+      try {
+        this.onAwaitingInput?.(this.sessionId, this.inner.sessionManager.getSessionName(), request.id, message);
+      } catch (error) {
+        console.error("[pi-web] awaiting-input listener failed:", error instanceof Error ? error.message : error);
+      }
+    }, this.awaitingInputPushDelayMs);
+    timer.unref?.();
+    this.awaitingInputPushes.set(request.id, timer);
+  }
+
   private emit(event: AgentEvent): void {
     // A session_start handler that throws as the session starts is one of its startup issues, as
     // pi's TUI shows it then: every stream the page opens hears it, not only one open at that moment.
@@ -1514,6 +1593,7 @@ export class AgentSessionWrapper {
       if (this.isRunning()) this.markWork();
       for (const release of this.blockingUiWaiters) release();
     }
+    if (event.type === "extension_ui_request" && isBlockingExtensionUiRequest(event)) this.scheduleAwaitingInputPush(event);
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -1937,7 +2017,7 @@ export class AgentSessionWrapper {
             const command = this.extensionCommandForPrompt(promptMessage);
             this.checkInputEpoch(epoch);
             prompt = inputScope.run({ wrapper: this, epoch }, () => command
-              ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, () => runPrompt(acceptPreflight))
+              ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt, duringRun: this.inner.isStreaming }, () => runPrompt(acceptPreflight))
               : runPrompt(acceptPreflight));
           } catch (error) {
             finishPrompt();
@@ -2475,6 +2555,11 @@ export class AgentSessionWrapper {
         return null;
       }
 
+      case "extension_ui_resize": {
+        this.ui.resizeCustomUi(command.id, command.columns);
+        return null;
+      }
+
       case "custom_ui_result": {
         this.settleClaimedCustomUi(command.id, command.value);
         return null;
@@ -2593,6 +2678,8 @@ export class AgentSessionWrapper {
     // EventSource errors and reconnects instead of staying OPEN on a dead wrapper.
     if (!this.extensionShutdownRequested) this.emit({ type: "session_shutdown" });
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    for (const timer of this.awaitingInputPushes.values()) if (timer) clearTimeout(timer);
+    this.awaitingInputPushes.clear();
     this.idleDeadlineAt = null;
     if (this.inner.isBashRunning) this.inner.abortBash();
     this.unsubscribe?.();
@@ -2731,6 +2818,38 @@ export class AgentSessionWrapper {
   private cancelExtensionUi(): void {
     for (const pending of Array.from(this.pendingUiResponses.values())) pending.cancel();
     for (const id of Array.from(this.activeCustomUis.keys())) this.closeCustomUi(id, undefined);
+  }
+
+  /**
+   * What an open request waits on the person for, as pi's program status reports it
+   * (`ProgramStatusReporter`): a dialog's title, a custom UI's `blocked.message`, each cut to its
+   * first line. Undefined when pi would not report it blocked: a custom UI the extension did not
+   * mark `blocked`, or one already closed.
+   */
+  blockedMessage(request: BlockingExtensionUiRequest): string | undefined {
+    if (request.method !== "custom") return firstLine(request.title);
+    const message = this.activeCustomUis.get(request.id)?.blockedMessage;
+    return message === undefined ? undefined : firstLine(message);
+  }
+
+  /** As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. */
+  private customUiRenderWidth(custom: ActiveCustomUi): number {
+    return custom.pageColumns === undefined ? custom.width : Math.min(custom.width, custom.pageColumns);
+  }
+
+  /**
+   * The page's panel holds `columns` terminal cells: an open custom UI renders again to fit, as
+   * pi's TUI renders again when its terminal is resized.
+   */
+  resizeCustomUi(id: unknown, columns: unknown): void {
+    if (typeof id !== "string" || typeof columns !== "number" || !Number.isFinite(columns)) return;
+    const custom = this.activeCustomUis.get(id);
+    if (!custom || custom.settled) return;
+    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.floor(columns)));
+    if (custom.pageColumns === pageColumns) return;
+    const before = this.customUiRenderWidth(custom);
+    custom.pageColumns = pageColumns;
+    if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
   }
 
   private resolveExtensionUiResponse(response: ExtensionUiResponse): void {
@@ -3090,14 +3209,14 @@ export class AgentSessionWrapper {
     if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
     const width = (resolved as { width?: unknown }).width;
     return typeof width === "number" && Number.isFinite(width)
-      ? Math.max(40, Math.min(140, Math.round(width)))
+      ? Math.max(40, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.round(width)))
       : 92;
   }
 
   private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
     let lines: string[];
     try {
-      lines = custom.component.render(custom.width);
+      lines = custom.component.render(this.customUiRenderWidth(custom));
     } catch (error) {
       lines = [`Extension custom UI render failed: ${error instanceof Error ? error.message : String(error)}`];
     }
@@ -3294,7 +3413,10 @@ export class AgentSessionWrapper {
           const custom = this.activeCustomUis.get(id);
           if (custom) this.emitCustomUiRender(id, custom);
         },
-        width,
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          return custom ? this.customUiRenderWidth(custom) : width;
+        },
       );
       const finish = (value: T) => {
         if (completed) return;
@@ -3348,6 +3470,7 @@ export class AgentSessionWrapper {
             resolve: (value) => finish(value as T),
             settled: false,
             inPanel,
+            blockedMessage: customUiBlockedMessage(options),
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {
@@ -3578,10 +3701,14 @@ export class AgentSessionWrapper {
       },
       newSession: async () => ({ cancelled: true }),
       fork: async () => ({ cancelled: true }),
-      // pi's own extension action answers `{ cancelled }` and puts the navigated user message's
-      // text in its editor itself, so nothing here passes `editorText` out to an extension.
+      // Every option goes through, as pi's TUI and RPC modes pass them.
       navigateTree: async (targetId, options) => ({
-        cancelled: (await this.navigateTreeKeepingToolSelection(targetId, { summarize: options?.summarize })).cancelled,
+        cancelled: (await this.navigateTreeKeepingToolSelection(targetId, {
+          summarize: options?.summarize,
+          customInstructions: options?.customInstructions,
+          replaceInstructions: options?.replaceInstructions,
+          label: options?.label,
+        })).cancelled,
       }),
       switchSession: async () => ({ cancelled: true }),
       reload: async () => {

@@ -57,7 +57,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | A plugin's keyboard shortcuts | Do not work | Use the plugin's `/` command |
 | Startup flags (`pi --xxx`) | Cannot be passed | Use the plugin's command or environment variable |
 | Taking over the terminal, full-screen programs | Does not work; shows an error | Use Pi Web's own terminal |
-| Display width | Fixed at 92 characters | Narrow screens cut it off |
+| Display width | Footers, headers and widgets: 92 characters. Panels: as wide as they fit, at most 92 or the width asked for | Narrow screens cut footers, headers and widgets off |
 | pi themes | Not applied | Change the theme in Pi Web's settings |
 | A plugin's own look for tools and messages | Pi Web's cards are used | The content is the same |
 | A plugin fills the input box | It replaces what you typed | Send what you are writing first |
@@ -87,7 +87,7 @@ A dialog shows only in its own session. Open that session.
 
 **It is cut off on my phone**
 
-Footers, widgets and panels have a fixed width. A footer and a header can be swiped sideways.
+Footers, headers and widgets have a fixed width. A footer and a header can be swiped sideways. Panels are drawn to the width of the screen.
 
 **One session open in two tabs**
 
@@ -123,13 +123,12 @@ What `ctx.ui` does in Pi Web:
 | `setWidget` | An entry in the status bar; click to open |
 | `setFooter` | Under the input box, in place of the status bar. The footer reads the statuses from `footerData` and draws them |
 | `setHeader` | Above the first message |
-| `setTitle` | The browser tab's title |
 | `custom` | A panel above the input box; keys go to the component |
 | `setEditorText` | Replaces the draft |
 | `pasteToEditor` | Inserts at the caret |
-| `setWorkingMessage`, `setWorkingIndicator`, `setEditorComponent`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
+| `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `setEditorComponent`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
 
 Other limits:
 
-- A component's `tui` has no real terminal. It is 92 columns wide, and 40 rows for `custom()`.
+- A component's `tui` has no real terminal. It is 92 columns wide, and 40 rows for `custom()`. A `custom()` panel narrower than that on the page (a phone) renders again at the columns it holds, as pi does when its terminal is resized; `tui.terminal.columns` says the same.
 - `registerMessageRenderer`, `renderCall` and `renderResult` are not run. For your own UI, make a [web card](./integrations.md#web-cards-for-extension-tools-and-commands).

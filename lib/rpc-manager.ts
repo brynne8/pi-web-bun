@@ -11,7 +11,7 @@ import { cacheSessionPath, catalogFirstMessage, findSessionIdsByShortId, getLate
 import { appendSessionNameSource } from "./session-name-source.ts";
 import { realPathOrResolved } from "./paths.ts";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust.ts";
-import { notifySessionComplete } from "./web-push.ts";
+import { notifySessionComplete, notifySessionWaiting } from "./web-push.ts";
 import { type SessionEntry, type SessionInfo, type SessionMessageEntry, type SubagentSessionStatus } from "./types.ts";
 import { prepareGitBranchSource } from "./extension-frame.ts";
 import { createSettledReportSink } from "./settled-report-note.ts";
@@ -1198,6 +1198,11 @@ export async function startRpcSession(
       onAgentRunComplete: (completedSessionId, sessionName) => {
         void notifySessionComplete(completedSessionId, sessionName).catch((error) => {
           console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
+        });
+      },
+      onAwaitingInput: (waitingSessionId, sessionName, requestId, message) => {
+        void notifySessionWaiting(waitingSessionId, sessionName, requestId, message).catch((error) => {
+          console.error("[pi-web] failed to send waiting push:", error instanceof Error ? error.message : error);
         });
       },
       suppressCompletionNotifications: Boolean(subagentResources) || isSideChat,
