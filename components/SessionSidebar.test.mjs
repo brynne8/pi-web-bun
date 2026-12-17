@@ -169,11 +169,11 @@ test("the default desktop sidebar opens on sessions with a closed files drawer",
   assert.match(html, /aria-expanded="false" aria-controls="session-sidebar-files-body"/);
   assert.match(openingTag(html, "session-sidebar-files-body"), /hidden=""/);
   assert.match(html, /<select class="sidebar-list-mode-select"[^>]*><option value="recent" selected="">By date<\/option>/);
-  assert.match(html, /<dialog class="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true">/);
+  assert.match(html, /<dialog closedby="any" class="sidebar-workplace" aria-labelledby="sidebar-workplace-title" aria-modal="true"/);
 });
 
 test("New without a project puts Choose or create first and temporary work last", () => {
-  const dialog = render().match(/<dialog class="sidebar-workplace".*?<\/dialog>/s)?.[0];
+  const dialog = render().match(/<dialog[^>]*class="sidebar-workplace"[^>]*>.*?<\/dialog>/s)?.[0];
   assert.ok(dialog);
   assert.match(dialog, /<strong>Choose or create a project<\/strong>.*class="sidebar-workplace-footer"/s);
   assert.match(dialog, /class="sidebar-workplace-scratch" title="Temporary chat · Files are saved separately and kept until deleted\.">Work outside a project<\/button>/);

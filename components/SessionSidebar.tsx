@@ -71,6 +71,7 @@ import {
   worktreeCreateFailure,
 } from "@/lib/sidebar-actions";
 import { shortenPath } from "@/lib/display-path";
+import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
@@ -2040,6 +2041,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const workplaceMatches = useMemo(() => projectPage
     ? workplaceProjects(projectPage.projects, projectPage.primary, projectPage.query) : [], [projectPage]);
   const workplaceDisabled = workplaceBusy || customPathValidating;
+  const workplaceBackdrop = useBackdropDismiss(() => {
+    if (!workplaceDisabled) closeWorkplace();
+  });
   const term = projectPage?.query.trim();
   const workplaceFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -3753,7 +3757,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
     >
-      <dialog ref={workplaceDialogRef} className={browsing ? "sidebar-workplace is-browsing" : "sidebar-workplace"} aria-labelledby={browsing ? undefined : "sidebar-workplace-title"} aria-modal="true"
+      <dialog ref={workplaceDialogRef} closedby="any" className={browsing ? "sidebar-workplace is-browsing" : "sidebar-workplace"} aria-labelledby={browsing ? undefined : "sidebar-workplace-title"} aria-modal="true"
+        {...workplaceBackdrop} onClose={() => setProjectPage(null)}
         aria-label={browsing ? t("directoryPicker.selectDirectory") : undefined}
         onKeyDown={workplaceKeyDown} onCancel={(event) => { event.preventDefault(); escapeWorkplace(); }}>
         {browsing ? (

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 
 interface ImagePreviewProps {
   src: string;
@@ -44,6 +45,7 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
     if (dialogRef.current?.open) dialogRef.current.close();
     setOpen(false);
   };
+  const backdropDismiss = useBackdropDismiss(closePreview);
 
   return (
     <>
@@ -71,6 +73,7 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
       {open && (
         <dialog
           ref={dialogRef}
+          closedby="any"
           className="image-preview-dialog"
           aria-label={t("chat.previewImage")}
           onCancel={(event) => {
@@ -84,9 +87,8 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
             event.stopPropagation();
             closePreview();
           }}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) closePreview();
-          }}
+          {...backdropDismiss}
+          onClose={() => setOpen(false)}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="image-preview-image motion-open-dialog" src={src} alt={alt} />

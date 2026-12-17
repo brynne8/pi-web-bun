@@ -10,6 +10,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { copyText } from "@/lib/clipboard";
+import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 import { takeHighlightBudget, waitForHighlight } from "@/lib/highlight-queue";
 import { prismLanguageReady } from "@/lib/prism-languages";
 
@@ -303,6 +304,7 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(1);
+  const backdropDismiss = useBackdropDismiss(onClose);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -321,7 +323,9 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
   return (
     <dialog
       ref={dialogRef}
+      closedby="any"
       className="mermaid-zoom-dialog"
+      {...backdropDismiss}
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
@@ -332,6 +336,7 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
         event.preventDefault();
         onClose();
       }}
+      onClose={onClose}
     >
       <div className="mermaid-zoom-layout motion-open-dialog">
         <div className="mermaid-zoom-toolbar">
