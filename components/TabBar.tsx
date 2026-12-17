@@ -151,7 +151,7 @@ export function FilePicker({ tabs, activeTabId, onSelectTab, onCloseTab, onReord
         <SidebarMenu open sheet={mobile} title={label} ariaLabel={label} cancelLabel={t("sidebar.cancel")}
           width={Math.min(420, opener.parentElement?.clientWidth ?? 300)}
           anchor={{ kind: "rect", rect, align: "start" }} returnFocusTo={opener} onClose={() => setOpener(null)}>
-          <div className="file-picker-list" style={mobile ? undefined : { maxHeight: Math.min(400, window.innerHeight - rect.bottom - 24) }}>
+          <div className="file-picker-list" style={mobile ? undefined : { maxHeight: Math.min(336, window.innerHeight - rect.bottom - 24) }}>
             {!mobile && <div className="sidebar-menu-header">{label}</div>}
             <FilePickerRows tabs={tabs} activeTabId={activeTabId} onReorderTab={onReorderTab}
               onSelectTab={activate} onCloseTab={id => activate(id, true)} />

@@ -15,8 +15,9 @@
   z-index: 400;
   box-sizing: border-box;
   max-width: calc(100vw - 16px);
-  /* A long project list scrolls under its filter instead of covering the page. */
-  max-height: min(calc(var(--app-viewport-height, 100dvh) - 16px), 480px);
+  /* A long project list scrolls under its filter instead of covering the page;
+     a dropdown stays short enough to read as one. */
+  max-height: min(calc(var(--app-viewport-height, 100dvh) - 16px), 336px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
