@@ -572,7 +572,7 @@ export function createSubagentExtension(
           run_in_background: Type.Optional(Type.Boolean({ description: "Return immediately and notify this session when complete; this is the default. Set false to wait in the foreground, within wait_timeout. `explore` and `plan` should always run in the foreground." })),
           wait_timeout: waitTimeoutParameter(),
           model: Type.Optional(Type.String({ description: 'Optional provider/modelId override. Append ":<level>" (off, minimal, low, medium, high, xhigh, max) to also set the thinking level for this run, e.g. "provider/model:high".' })),
-          isolation: Type.Optional(Type.String({ description: 'Set to "worktree" to run the subagent in an isolated git worktree.' })),
+          isolation: Type.Optional(Type.Boolean({ description: "Set true to run the subagent in an isolated git worktree; false or omitted runs it in this checkout." })),
         }),
         async execute(toolCallId, params, signal, onUpdate, ctx) {
           // Runtime cancellation follows this signal only while the Agent call is attached.
@@ -606,7 +606,7 @@ export function createSubagentExtension(
             if (resume) {
               const creationOptions = [
                 params.model?.trim() && "model",
-                params.isolation?.trim() && "isolation",
+                params.isolation === true && "isolation",
               ].filter(Boolean);
               if (creationOptions.length > 0) {
                 throw new Error(`${creationOptions.join(", ")} only apply to new subagents. Omit them to resume the existing session, or start a new subagent.`);
@@ -631,7 +631,7 @@ export function createSubagentExtension(
               description: params.description,
               ...(params.run_in_background !== undefined ? { runInBackground: params.run_in_background } : {}),
               ...(params.model ? { model: params.model } : {}),
-              ...(params.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
+              ...(params.isolation === true ? { isolation: "worktree" as const } : {}),
               signal: childAbort.signal,
               onUpdate: update,
                 });
