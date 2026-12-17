@@ -11,9 +11,11 @@ import type { SessionInfo } from "@/lib/types";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import type { SessionSearchResponse } from "@/lib/session-search";
 
-export function SessionSearch({ open, query, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
+export function SessionSearch({ open, query, projectKey, onClearQuery, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
   open: boolean;
   query: string;
+  projectKey?: string;
+  onClearQuery?: () => void;
   children: ReactNode;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, entryId?: string, blockIndex?: number) => void;
@@ -28,7 +30,8 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
 }) {
   const { t, locale } = useI18n();
   const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
-  const search = query.trim();
+  const term = query.trim();
+  const search = term ? new URLSearchParams(projectKey ? { q: term, projectKey } : { q: term }).toString() : "";
   const response = state.query === search ? state.response : undefined;
   const failed = state.query === search && state.failed;
 
@@ -48,7 +51,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
     setState({ query: search });
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/sessions/search?${new URLSearchParams({ q: search })}`, { signal: controller.signal });
+        const res = await fetch(`/api/sessions/search?${search}`, { signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json() as SessionSearchResponse;
         if (!controller.signal.aborted) setState({ query: search, response: data });
@@ -69,6 +72,11 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
           : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
           : t("sidebar.sessionSearchCount", { count: response.results.length })}
       </div>
+      {projectKey && response?.results.length === 0 && onClearQuery && (
+        <div className="sidebar-filter-empty">
+          <button type="button" onClick={onClearQuery}>{t("sidebar.clearSearch")}</button>
+        </div>
+      )}
       {response?.truncated && (
         <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>
       )}

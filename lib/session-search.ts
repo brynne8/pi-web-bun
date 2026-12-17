@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { SIDE_BOUNDARY_MESSAGE_TYPE, SIDE_SESSION_NAME } from "./session-family.ts";
+import { workspaceKeyOf } from "./workspace-memory.ts";
 import { sliceText } from "./text-cut.ts";
 import type { SessionInfo } from "./types.ts";
 
@@ -263,6 +264,7 @@ export async function searchSessionContents(
   sessions: readonly SessionInfo[],
   query: string,
   requestSignal?: AbortSignal,
+  projectKey?: string | null,
 ): Promise<SessionSearchResponse> {
   const response: SessionSearchResponse = { results: [], truncated: false };
   const needle = query.trim();
@@ -278,7 +280,7 @@ export async function searchSessionContents(
   const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
   const sessionIds = new Set(sessions.map((session) => session.id));
   const candidates = sessions
-    .filter((session) => !session.transient && session.path)
+    .filter((session) => !session.transient && session.path && (!projectKey || workspaceKeyOf(session) === projectKey))
     // A side chat whose parent is gone has no family row in the sidebar either:
     // a hit here could not be opened.
     .filter((session) => session.relation?.kind !== "side" || sessionIds.has(session.relation.parentSessionId))

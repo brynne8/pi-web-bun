@@ -1915,6 +1915,11 @@ html.dark:not([data-theme="contrast-dark"]) .session-sidebar.is-files-below .sid
 .sidebar-project-filter ~ .sidebar-list-mode-select {
   grid-area:1 / 4; margin-left:6px; max-width:38cqi;
 }
+@container (max-width: 208px) {
+  .sidebar-search:has(.sidebar-project-filter) > svg { display:none; }
+  .sidebar-project-filter { grid-column:1 / 3; margin-left:3px; gap:3px; padding-inline:4px; }
+  .sidebar-project-filter ~ .sidebar-list-mode-select { margin-left:2px; max-width:34cqi; }
+}
 .sidebar-filter-empty {
   min-height:0; overflow:auto; overflow-wrap:anywhere; padding:26px 10px;
   text-align:center; font-size:13px; color:var(--text-muted);

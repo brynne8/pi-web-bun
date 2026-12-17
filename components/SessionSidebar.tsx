@@ -15,6 +15,7 @@ import {
   archivedFamilyIds,
   buildArchiveRows,
   buildSessionTree,
+  projectNameOf,
   effectiveGroupExpansion,
   familiesToArchive,
   familiesToDelete,
@@ -683,6 +684,11 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     searchKeyRef.current?.focus({ preventScroll: true });
   }, []);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
+  const [projectFilter, setProjectFilter] = useState<(ProjectSelection & { sessionId: string | null }) | null>(null);
+  const clearProjectFilter = () => {
+    setProjectFilter(null);
+    searchInputRef.current?.focus();
+  };
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
   const [showIgnoredFiles, setShowIgnoredFiles] = useState(false);
@@ -774,6 +780,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   archiveViewRef.current = archiveView;
   const setArchiveView = useCallback((open: boolean) => {
     if (open !== archiveViewRef.current) startArchiveMotion(open ? "in" : "out");
+    if (open) setProjectFilter(null);
     setArchiveViewState(open);
   }, [startArchiveMotion]);
   const filesFold = filesFoldState(filesCollapsed, filesFoldPhase);
@@ -1433,6 +1440,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // The project of the sidebar's cwd: the files tab shows it, and its group in
   // the sessions tab exists even before it has a session.
   const selectedProject = useMemo(() => projectFor(selectedCwd), [projectFor, selectedCwd]);
+  // Navigation elsewhere (including Back to session project) ends this one-shot scope.
+  if (projectFilter && (projectFilter.key !== selectedProject?.key || projectFilter.sessionId !== selectedSessionId)) {
+    setProjectFilter(null);
+  }
   const visitsRef = useRef(visits);
   const setSelectedCwd = useCallback((cwd: string, key?: string) => {
     adoptCwd(cwd);
@@ -1566,6 +1577,18 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     : undefined;
   const currentWorktreePath = currentWorktree?.path ?? null;
 
+  // Only a project pick in Files starts a filter. Cwd sync and worktree picks do not.
+  const handleFilesPick = useCallback(({ cwd, projectKey, projectRoot }: NewSessionTarget, from: "project" | "worktree" | "search") => {
+    if (projectKey && projectRoot) {
+      setValidatedProject({ cwd, root: projectRoot, key: projectKey });
+      if (from === "project" && projectKey !== selectedProject?.key) {
+        setProjectFilter({ key: projectKey, root: projectRoot, sessionId: selectedSessionIdRef.current });
+        setArchiveView(false);
+      }
+    }
+    setSelectedCwd(cwd, projectKey);
+  }, [selectedProject?.key, setArchiveView, setSelectedCwd]);
+
   // `purpose`: who asked, the folder picker's opener by default ("Use default directory" names its own).
   const commitCustomPath = useCallback(async (candidate?: string, { remember = true, purpose = customPathOpen } = {}) => {
     const path = (candidate ?? customPathValue).trim();
@@ -1606,18 +1629,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         focusAfterCommit(() => (opener?.isConnected ? opener : null));
         return;
       }
-      setValidatedProject({
-        cwd: data.cwd,
-        root: data.projectRoot,
-        key: data.projectKey,
-      });
-      setSelectedCwd(data.cwd, data.projectKey);
+      handleFilesPick({ cwd: data.cwd, projectRoot: data.projectRoot, projectKey: data.projectKey }, "project");
     } catch (e) {
       setCustomPathError(errorMessage(e));
     } finally {
       setCustomPathValidating(false);
     }
-  }, [customPathOpen, customPathValue, customPathValidating, focusAfterCommit, setSelectedCwd]);
+  }, [customPathOpen, customPathValue, customPathValidating, focusAfterCommit, handleFilesPick]);
 
   const handleCustomPathClick = useCallback(() => {
     setCustomPathOpen("files");
@@ -1691,14 +1709,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
 
   const refreshWorktrees = useCallback(() => setWtRefreshKey((k) => k + 1), []);
 
-  // The files tab's picks move the sidebar's cwd, with the identity the
-  // picker read from the project list or the worktree listing: a pinned
-  // project without sessions keeps its server key, as in startNewSessionIn.
-  const handleFilesPick = useCallback(({ cwd, projectKey, projectRoot }: NewSessionTarget) => {
-    if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
-    setSelectedCwd(cwd, projectKey);
-  }, [setSelectedCwd]);
-
   // The shell moves the effective cwd on selection to that session's worktree.
   // This happens on the click path (not via the selectedCwd prop sync) so it also
   // works when the prop value won't change — e.g. re-clicking the already
@@ -1709,12 +1719,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const handleSelectSessionFromList = useCallback((s: SessionInfo, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
     const select = () => {
       setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
-      setSessionSearchQuery("");
+      if (!projectFilter) setSessionSearchQuery("");
+      setProjectFilter(null);
       onSelectSession(s, false, entryId, blockIndex, options);
     };
     if (s.id === selectedSessionIdRef.current) select();
     else selectWhenSessionViewReady(s.id, select, SELECT_WAIT_MS, Date.parse(s.modified));
-  }, [onSelectSession]);
+  }, [onSelectSession, projectFilter]);
 
   // A row the pointer rests on, or presses, is read ahead. Never the open
   // session: its view is cached when the chat leaves it, wider than a read.
@@ -1733,6 +1744,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     // A worktree without sessions has no other source of identity yet.
     if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
     setSelectedCwd(cwd, projectKey);
+    setProjectFilter(null);
     onNewSession?.(createTempSessionId(), cwd, projectKey, carryComposer ? { carryComposer: true } : undefined);
   }, [onNewSession, setSelectedCwd]);
   // The handle below is made once: it calls the newest closure.
@@ -1744,8 +1756,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   openSessionRef.current = (sessionId) => {
     const session = allSessions.find((item) => item.id === sessionId);
     if (!session) return false;
-    if (session.relation?.kind === "side" && session.id !== selectedSessionId) onSelectSideChat(session);
-    else {
+    if (session.relation?.kind === "side" && session.id !== selectedSessionId) {
+      setProjectFilter(null);
+      onSelectSideChat(session);
+    } else {
       if (stacked && !filesCollapsed) setFilesSectionCollapsed(true);
       if (!stacked) switchTab("sessions");
       setArchiveView(false);
@@ -1927,6 +1941,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     projectVisits: visits.projects,
     initialActivity,
     projectDock: stacked,
+    projectFilter: projectFilter?.key,
     sessions: allSessions,
     uiState,
     runningIds: runningSessionIds,
@@ -1939,7 +1954,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     pinnedCollapsed,
     listMode,
     recent: recentList,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked, visits.projects, initialActivity]);
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, stacked, visits.projects, initialActivity, projectFilter]);
   useEffect(() => {
     if (sessionDetailsLoaded && model.initialActivity !== initialActivity) setInitialActivity(model.initialActivity);
   }, [sessionDetailsLoaded, model.initialActivity, initialActivity]);
@@ -1989,6 +2004,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // project menus of the files tab and of the bar above a fresh composer,
   // with the names the user gave them.
   const projectNames = uiState.projectNames;
+  const filterName = projectFilter && (withProjectAlias(projectFilter, projectNames).alias ?? projectNameOf(projectFilter.root));
+  const clearFilterLabel = filterName ? t("sidebar.clearProjectFilter", { project: filterName }) : "";
   const projectChoiceList = useMemo(
     () => orderProjects(mergeProjectChoices(recentProjects, model.projects, projectNames), visits.projects),
     [model.projects, recentProjects, projectNames, visits.projects],
@@ -2009,8 +2026,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   );
   const workplaceTiles = useMemo(() => workplaceProjects(availableProjects, primary?.project, "").slice(0, 4),
     [availableProjects, primary?.project]);
-  const projectHits = useMemo(() => sessionSearchQuery.trim()
-    ? searchProjects(projectChoiceList, sessionSearchQuery).slice(0, 5) : [], [projectChoiceList, sessionSearchQuery]);
+  const projectHits = useMemo(() => !projectFilter && sessionSearchQuery.trim()
+    ? searchProjects(projectChoiceList, sessionSearchQuery).slice(0, 5) : [], [projectChoiceList, sessionSearchQuery, projectFilter]);
   const workplaceMatches = useMemo(() => projectPage
     ? workplaceProjects(projectPage.projects, projectPage.primary, projectPage.query) : [], [projectPage]);
   const workplaceDisabled = workplaceBusy || customPathValidating;
@@ -3887,6 +3904,12 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       >
         <div className="sidebar-search">
           <SearchIcon size={15} />
+          {filterName && (
+            <button type="button" className="sidebar-project-filter" onClick={clearProjectFilter}
+              title={clearFilterLabel} aria-label={clearFilterLabel}>
+              <span>{filterName}</span> ×
+            </button>
+          )}
           <input
             id="session-search-input"
             type="search"
@@ -3895,12 +3918,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             value={sessionSearchQuery}
             maxLength={200}
             aria-label={t("sidebar.findWork")}
-            placeholder={t("sidebar.findWork")}
+            placeholder={t(projectFilter ? "sidebar.filteredSearchPlaceholder" : "sidebar.findWork")}
             onChange={(event) => setSessionSearchQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.stopPropagation();
-                setSessionSearchQuery("");
+                if (sessionSearchQuery) setSessionSearchQuery("");
+                else setProjectFilter(null);
               }
             }}
             className="sidebar-search-input"
@@ -3920,7 +3944,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             {projectHits.map(({ key, root, alias }) => (
               <button type="button" key={key} title={root} onClick={() => {
                 setSessionSearchQuery("");
-                handleFilesPick({ cwd: root, projectKey: key, projectRoot: root });
+                handleFilesPick({ cwd: root, projectKey: key, projectRoot: root }, "search");
               }}><FolderIcon size={15} /><span>{alias ?? workplaceBasename(root)}</span></button>
             ))}
           </div>
@@ -3928,9 +3952,11 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         <SessionSearch
           open
           query={sessionSearchQuery}
+          projectKey={projectFilter?.key}
+          onClearQuery={() => { setSessionSearchQuery(""); searchInputRef.current?.focus(); }}
           selectedSessionId={selectedSessionId}
           onSelectSession={handleSelectSessionFromList}
-          onSelectSideChat={onSelectSideChat}
+          onSelectSideChat={(session) => { setProjectFilter(null); onSelectSideChat(session); }}
           sessions={allSessions}
           archivedSessionIds={archiveIndex.ids}
           projectNames={projectNames}
@@ -3943,8 +3969,14 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             <div className="sidebar-sessions-view" hidden={archiveMotion.mainHidden} inert={archiveMotion.mainInert}>
               <SessionTree
                 {...treeProps}
+                key={projectFilter?.key}
                 rows={model.rows}
-                emptyLabel={t("sidebar.noSessions")}
+                emptyLabel={filterName ? (
+                  <div className="sidebar-filter-empty">
+                    <p>{t("sidebar.noProjectSessions", { project: filterName })}</p>
+                    <button type="button" onClick={clearProjectFilter}>{t("sidebar.showAllSessions")}</button>
+                  </div>
+                ) : t("sidebar.noSessions")}
                 reveal={treeReveal}
                 onRevealHandled={handleRevealHandled}
               />

@@ -104,7 +104,7 @@ export interface SessionTreeProps {
   rows: SidebarRow[];
   layout: SidebarLayout;
   /** Shown above the footer rows when there are no session/group rows; null = none. */
-  emptyLabel: string | null;
+  emptyLabel: ReactNode;
   /** Shows t("sidebar.loading") instead of rows. */
   loading: boolean;
   error: string | null;
@@ -409,7 +409,8 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     }
     return counts;
   }, [rows]);
-  const hasTreeRows = rows.some((row) => row.kind === "session" || row.kind === "group" || row.kind === "archive-group");
+  const hasTreeRows = rows.some((row) => row.kind === "session" || row.kind === "group" || row.kind === "archive-group"
+    || row.kind === "pinned-header" || row.kind === "recent-header");
   const showEmpty = !loading && !error && emptyLabel !== null && !hasTreeRows;
   // While dragging: the group's block is dimmed in place (groups never fold
   // up under the pointer), a line marks the drop, and a faded copy of the
@@ -568,7 +569,7 @@ const SessionRowView = memo(function SessionRowView({
   const points = Array.from((root.name || skillExpansionToCommand(root.firstMessage) || root.firstMessage || title).split(/\r?\n/, 1)[0]);
   const displayTitle = duplicatePrefix && points.length > 18 ? points.slice(0, 8).join("") + "…" + points.slice(-9).join("") : title;
   const projectLabel = row.project.key === UNASSIGNED ? t("sidebar.temporary") : row.project.name;
-  const twoLines = context === "recent" || row.dateLayout;
+  const twoLines = row.dateLayout ?? context === "recent";
   const nowDate = new Date(now);
   const className = [
     "session-tree-row session-tree-session",

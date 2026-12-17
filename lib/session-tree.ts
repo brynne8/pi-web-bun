@@ -118,6 +118,8 @@ export interface SessionTreeInput {
   /** The recent list's inputs: see RecentListInput. */
   recent?: RecentListInput;
   projectDock?: boolean;
+  /** Restrict visible families, never the project catalog or global activity order. */
+  projectFilter?: string;
 }
 
 /**
@@ -359,12 +361,12 @@ function sessionRow(
   context: SessionRowContext,
   project: SidebarProject,
   input: FamilyFlagsInput,
-  dateLayout = false,
+  dateLayout?: boolean,
 ): SidebarRow {
   return {
     kind: "session",
     key: `session:${context}:${family.root.id}`,
-    ...(dateLayout ? { dateLayout } : {}),
+    ...(dateLayout !== undefined ? { dateLayout } : {}),
     family,
     context,
     project,
@@ -514,7 +516,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     const activity = timeOf(family.latestModified);
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
     if (isFamilyPinned(family, uiState, runningIds)) {
-      pinnedFamilies.push(family);
+      if (!input.projectFilter || key === input.projectFilter) pinnedFamilies.push(family);
       continue;
     }
     otherFamilies.push(family);
@@ -538,7 +540,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     if (!input.pinnedCollapsed) {
       const { visible, revealed, nextShown } = visibleFamilies(sorted, PINNED_VISIBLE_LIMIT, shownMoreFor(input.moreShown, PINNED_MORE_KEY), input);
       for (const family of visible) {
-        rows.push(sessionRow(family, "pinned", resolver.get(familyProjectKey(family)), input, input.listMode === "recent"));
+        rows.push(sessionRow(family, "pinned", resolver.get(familyProjectKey(family)), input, !input.projectFilter && input.listMode === "recent"));
       }
       const more = moreRowState(sorted.length, visible.length, revealed);
       if (more) rows.push({ kind: "pinned-more", key: "pinned-more", ...more, nextShown });
@@ -597,7 +599,10 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     return { rows, workOrder, ...groups };
   }
 
-  for (const [index, project] of orderedProjects.entries()) {
+  const visibleProjects = input.projectFilter
+    ? orderedProjects.filter(project => project.key === input.projectFilter && projectFamilies.has(project.key))
+    : orderedProjects;
+  for (const [index, project] of visibleProjects.entries()) {
     // A gap between two groups, open or folded (#1338): headers right on the
     // rows above them read as one list.
     if (index > 0) rows.push({ kind: "spacer", key: `group-spacer:${project.key}` });
@@ -620,7 +625,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   // One spacer parts the groups from the footer, as one parts the pinned
   // section from them.
-  if (orderedProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
+  if (visibleProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
   if (!input.projectDock) rows.push({ kind: "footer-open", key: "footer-open" });
   if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
 
@@ -656,8 +661,9 @@ function pushRecentRows(
   }
   let shown = false;
   for (const section of RECENT_SECTIONS) {
-    const sectionFamilies = bySection.get(section);
-    if (!sectionFamilies) continue;
+    const members = bySection.get(section);
+    const sectionFamilies = input.projectFilter ? members?.filter(family => familyProjectKey(family) === input.projectFilter) : members;
+    if (!sectionFamilies?.length) continue;
     if (shown) rows.push({ kind: "spacer", key: `recent-spacer:${section}` });
     shown = true;
     if (section === "work") {
@@ -672,7 +678,7 @@ function pushRecentRows(
     const collapsed = recent.collapsed.has(section);
     rows.push({ kind: "recent-header", key: `recent:${section}`, section, count: sectionFamilies.length, collapsed, ...activityCounts(sectionFamilies, input) });
     if (collapsed) continue;
-    for (const family of sectionFamilies) rows.push(sessionRow(family, "recent", projectOf(family), input));
+    for (const family of sectionFamilies) rows.push(sessionRow(family, "recent", projectOf(family), input, !input.projectFilter));
   }
   return { shown, workOrder };
 }
@@ -821,7 +827,7 @@ export function getRowOffsets(rows: readonly SidebarRow[], layout: SidebarLayout
   offsets[0] = 0;
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const extra = row.kind === "session" && (row.context === "recent" || row.dateLayout) ? (layout === "mobile" ? 8 : 20) : 0;
+    const extra = row.kind === "session" && (row.dateLayout ?? row.context === "recent") ? (layout === "mobile" ? 8 : 20) : 0;
     offsets[index + 1] = offsets[index] + heights[row.kind] + extra;
   }
   return offsets;
