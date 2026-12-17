@@ -3,7 +3,7 @@
 // project or browsing. Its group + opens the standalone picker directly.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newTestContext, noteBrowserError } from "./browser.mjs";
 import { showSidebarSessions } from "./sidebar.mjs";
@@ -93,7 +93,9 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       if (cwd) await chooser.getByRole("button", { name: /^Continue in / }).getByText(cwd, { exact: true }).waitFor();
       else await chooser.getByRole("button", { name: /^Last used · / }).waitFor();
     };
-    const choose = chooser.getByRole("button", { name: "Choose or create a project", exact: true });
+    const tiles = chooser.locator("button.sidebar-workplace-tile");
+    const scratch = chooser.locator("button.sidebar-workplace-scratch");
+    const choose = chooser.getByRole("button", { name: "Find or create a project", exact: true });
     const browse = chooser.getByRole("button", { name: "Browse or create a folder…", exact: true });
     const search = chooser.getByRole("searchbox");
     const browseFromWorkplace = async () => {
@@ -160,12 +162,28 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A removed worktree whose repository is known: Continue offers the root.
       await open(fixture.worktree);
       await openWorkplace(fixture.worktree.root);
-      await expectFocus(chooser.getByRole("button", { name: /^Continue in / }));
-      await page.keyboard.press("ArrowDown");
-      await expectFocus(choose);
+      const primary = chooser.getByRole("button", { name: /^Continue in / });
+      await expectFocus(primary);
+      await tiles.nth(3).waitFor();
+      const roots = await tiles.evaluateAll(items => items.map(item => item.title));
+      assert.equal(roots.length, 4);
+      const [a, b, c, d] = await tiles.evaluateAll(items => items.map(item => item.getBoundingClientRect()));
+      assert.ok(a.right <= b.left && a.bottom <= c.top && a.top === b.top && c.top === d.top && a.left === c.left && b.left === d.left);
+      assert.equal(await scratch.innerText(), "Work outside a project");
+      assert.match(await scratch.getAttribute("title"), /Files are saved separately and kept until deleted/);
+      await chooser.screenshot({ path: join(artifacts, `workplace-${viewport.width}.png`) });
+      for (const [key, target] of [
+        ["ArrowDown", tiles.nth(0)], ["ArrowRight", tiles.nth(1)], ["ArrowDown", tiles.nth(3)],
+        ["ArrowLeft", tiles.nth(2)], ["ArrowDown", choose],
+      ]) {
+        await page.keyboard.press(key);
+        await expectFocus(target);
+      }
       await page.keyboard.press("Enter");
       await search.waitFor();
       await expectFocus(search);
+      const recent = await chooser.locator(".sidebar-workplace-projects button small").allTextContents();
+      assert.deepEqual(roots, recent.slice(0, 4), "shortcuts follow the full list's recent project order");
       const repo = chooser.getByText(fixture.worktree.root, { exact: true });
       assert.equal(await repo.count(), 0, "the primary project is omitted from recents");
       await search.fill(fixture.worktree.root);
@@ -177,7 +195,10 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await expectFocus(search);
       await page.keyboard.press("Escape");
       await expectFocus(choose);
-      await page.keyboard.press("ArrowUp");
+      for (const target of [tiles.nth(3), tiles.nth(1), primary]) {
+        await page.keyboard.press("ArrowUp");
+        await expectFocus(target);
+      }
       await page.keyboard.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
@@ -251,6 +272,30 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       assert.equal(await picker.count(), 0);
       assert.equal(new URL(page.url()).searchParams.get("cwd"), fixture.chosen);
+
+      // Some recent roots in this fixture have deliberately been removed.
+      await showSessions();
+      await openWorkplace(fixture.chosen);
+      const root = (await tiles.evaluateAll(items => items.map(item => item.title))).find(path => existsSync(path));
+      assert.ok(root, "a recent project exists on disk");
+      await tiles.and(page.getByTitle(root, { exact: true })).click();
+      await chooser.waitFor({ state: "hidden" });
+      await page.waitForURL(url => url.searchParams.get("cwd") === root);
+      await page.locator(".new-session-hero").waitFor();
+
+      await showSessions();
+      await openWorkplace(root);
+      const workspace = page.waitForResponse(response =>
+        new URL(response.url()).pathname === "/api/default-cwd" && response.request().method() === "POST");
+      await scratch.click();
+      const { cwd } = await (await workspace).json();
+      assert.match(cwd, /workspaces[/\\]pi-web-[\da-f]{8}$/);
+      await chooser.waitFor({ state: "hidden" });
+      await page.waitForFunction(expected => {
+        const open = JSON.parse(sessionStorage.getItem("pi-web:tab-open-session") || "null");
+        return open?.kind === "new" && open.cwd === expected && !location.search;
+      }, cwd);
+      await page.locator(".new-session-hero").waitFor();
 
       assert.deepEqual(created, [], "no session was created");
       assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);
