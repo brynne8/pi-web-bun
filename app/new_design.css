@@ -405,7 +405,7 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 .chat-heading-popover {
   width: max-content;
   min-width: min(220px, 100% - 16px);
-  max-height: calc(var(--app-viewport-height, 100dvh) - 72px - env(safe-area-inset-top));
+  max-height: min(336px, calc(var(--app-viewport-height, 100dvh) - 72px - env(safe-area-inset-top)));
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -450,7 +450,7 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
   inset: 100% 0 auto;
   display: flex;
   flex-direction: column;
-  max-height: min(62dvh, var(--app-viewport-height, 100dvh) - 76px - env(safe-area-inset-top));
+  max-height: min(50dvh, 420px, var(--app-viewport-height, 100dvh) - 76px - env(safe-area-inset-top));
   background: var(--bg-panel);
   color: var(--text);
   border-bottom: 1px solid var(--border);
@@ -628,13 +628,11 @@ svg :is(path, line, circle, rect, polyline, polygon, ellipse) {
 }
 .session-tree-session.is-selected {
   background: var(--row-current);
-  box-shadow: inset 2px 0 var(--accent);
 }
 .session-tree-session.is-selected .session-tree-title {
   color: var(--nd-text);
   font-weight: 600;
 }
-.session-tree .session-tree-session.is-selected:not(.is-confirming)::before { content: none; }
 .session-tree-session.is-confirming {
   background: color-mix(in srgb, var(--nd-negative) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nd-negative) 45%, transparent);
@@ -1946,8 +1944,7 @@ input[type="range"]::-moz-range-thumb {
   .debug-resident.is-current:has(> button.debug-resident-link:hover, .debug-resident-summary:hover),
   .session-tree-session.is-selected:not(.is-confirming):hover,
   .settings-section-tab[aria-current="page"]:not(:disabled):hover,
-  .config-sidebar-item[aria-current="page"]:not(:disabled):hover,
-  .sidebar-files-section-toggle[aria-expanded="true"]:hover {
+  .config-sidebar-item[aria-current="page"]:not(:disabled):hover {
     background-color: var(--row-current-hover);
   }
 }
