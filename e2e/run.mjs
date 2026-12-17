@@ -966,6 +966,8 @@ try {
         expect: ["E2E written head", "E2E written tail", "Whole file written"],
         avoid: ["a line no turn here wrote"],
       });
+      // The interactions suite reverts this file to HEAD before the desktop Diff check.
+      if (viewport.width > 600) writeFileSync(trackedFile, editedText);
       await checkPreviewSelectAll(page, base, { turnSession: TURN_CHANGES, readSession: READ_SESSION, gitSession: REVERT, gitFile: trackedFile.replace(/\\/g, "/") });
       if (viewport.width > 600) await checkComposerFastTyping(page, { base, sessionId: RICH });
     }

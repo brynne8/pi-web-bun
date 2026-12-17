@@ -221,6 +221,9 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
           await expectOrder(empty.projectKey, current.projectKey, other.projectKey);
           const previous = page.locator(`button.session-tree-main[data-session-id="${otherSessionId}"]`);
+          const more = page.locator(`[data-row-key=${JSON.stringify(`more:${other.projectKey}`)}] [data-more-action="more"]`);
+          await previous.or(more).first().waitFor();
+          if (!await previous.isVisible()) await more.click();
           await previous.click();
           await expectOrder(empty.projectKey, other.projectKey, current.projectKey);
           assert.equal(await selected(page).getAttribute("data-session-id"), otherSessionId);
