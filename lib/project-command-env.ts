@@ -38,6 +38,14 @@ const POWERSHELL_HOST_EXTENSION_PATH = `<inline:${POWERSHELL_HOST_EXTENSION_NAME
 // Pi's own abort path settles well within this once the process tree is gone.
 const ABORT_SETTLE_GRACE_MS = 1000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const TERMINATION_SIGNALS = new Set([1, 2, 3, 9, 15]);
+
+/** A termination signal (128 + signal) is a kill, not a result worth reporting. */
+function wasTerminatedBySignal(exitCode: number | null, error?: string): boolean {
+  if (error) return false;
+  if (exitCode === null) return true;
+  return exitCode > 128 && TERMINATION_SIGNALS.has(exitCode - 128);
+}
 
 type ProjectShellSettings = {
   getShellCommandPrefix(): string | undefined;
@@ -246,6 +254,10 @@ export function createProjectCommandBashOperations(
               (result) => {
                 if (bgController) settleBgTask(bgController, { exitCode: result.exitCode ?? null });
                 if (bgController && wasBgTaskKilled(bgController)) return;
+                if (wasTerminatedBySignal(result.exitCode ?? null)) {
+                  void drainLog(stream);
+                  return;
+                }
                 void reportBgTask(bgTask, command, logPath, startedAtMs, result.exitCode ?? null, undefined, stream);
               },
               (error: unknown) => {
@@ -484,7 +496,7 @@ function startBackgroundCommand(
     }
     await drainLog(stream);
     if (sessionId) settleBgTask(controller, { exitCode, error });
-    if (sessionId && options.bgTasks && !wasBgTaskKilled(controller)) {
+    if (sessionId && options.bgTasks && !wasBgTaskKilled(controller) && !wasTerminatedBySignal(exitCode, error)) {
       try {
         const tail = await readLogTail(logPath);
         const outcome: BgTaskOutcome = {
