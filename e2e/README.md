@@ -35,7 +35,7 @@ Set `E2E_SUITE` when changing one of these features:
 | `interactions` | HTML previews, file menus, extension UI, composer focus and toolbar |
 | `settings` | Themes on messages, fonts, sidebar placement and model management |
 | `sessions` | Cross-tab navigation, menus, pins and archive |
-| `projects` | Worktrees, directories, missing folders and recovery |
+| `projects` | Temporary project filtering, worktrees, directories, missing folders and recovery |
 
 Combine suites with commas or request `all` explicitly. `E2E_VIEWPORT=desktop`
 or `mobile` restricts the regular page checks; standalone navigation suites

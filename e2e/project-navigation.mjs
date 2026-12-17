@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
 import { filePanelFixture } from "./file-panel.mjs";
 import { newTestContext, noteBrowserError } from "./browser.mjs";
@@ -69,6 +69,95 @@ export async function checkCoreProjectNavigation(page, fixture) {
   await clickProjectNew(page, fixture.root);
   await expectNewComposer(page, fixture.root);
   await page.waitForFunction((key) => document.querySelector('[data-row-key^="group:"]')?.dataset.rowKey === "group:" + key, fixture.root);
+}
+
+async function checkProjectFilter(page, fixture, other, mobile) {
+  const files = page.locator("#session-sidebar-panel-files");
+  const sessions = page.locator("#session-sidebar-panel-sessions");
+  const filter = sessions.locator(".sidebar-search button.sidebar-project-filter");
+  const search = sessions.locator("#session-search-input");
+  const picker = files.locator(".project-picker-button.is-project");
+  const checkout = (cwd) => files.getByTitle(`Worktree: ${cwd}`, { exact: true });
+  const choose = (cwd) => page.getByRole("menuitemradio").and(page.getByTitle(cwd, { exact: true })).click();
+  const pickProject = async (root) => {
+    await showSidebarFiles(page);
+    await picker.click();
+    await choose(root);
+    await picker.and(files.getByTitle(root, { exact: true })).waitFor();
+    await showSidebarSessions(page);
+    await filter.waitFor();
+    assert.equal(await filter.getAttribute("aria-label"), `Clear project filter: ${basename(root)}`);
+  };
+
+  await showNavigationSessions(page);
+  const original = projectGroup(page, other.projectKey);
+  await original.waitFor();
+  assert.equal(await filter.count(), 0, "following the initial session is not a project pick");
+  const url = page.url();
+  await pickProject(fixture.empty);
+  await original.waitFor({ state: "hidden" });
+  assert.equal(await sessions.locator(".session-tree-main").count(), 0);
+  await sessions.getByRole("button", { name: "Show all sessions", exact: true }).click();
+  await filter.waitFor({ state: "hidden" });
+  await original.waitFor();
+
+  await pickProject(fixture.root);
+  const linked = sessions.locator(`.session-tree-main[data-session-id="${fixture.id}"]`);
+  await linked.waitFor();
+  assert.equal(await original.count(), 0, "only the picked project, including its linked worktree");
+  await filter.click();
+  await original.waitFor();
+  assert.ok(await search.evaluate(input => document.activeElement === input));
+  await showSidebarFiles(page);
+  await checkout(fixture.root).click(); // Clearing the filter left Files on this project.
+  await choose(fixture.worktree);
+  await checkout(fixture.worktree).waitFor();
+  await showSidebarSessions(page);
+  assert.equal(await filter.count(), 0, "a worktree switch stays within the project");
+  await original.waitFor();
+  await showSidebarFiles(page);
+  await files.locator(".sidebar-session-project").click();
+  await picker.and(files.getByTitle(other.projectRoot, { exact: true })).waitFor();
+  await showSidebarSessions(page);
+  assert.equal(await filter.count(), 0, "returning to the chat's project does not filter sessions");
+
+  const hit = sessions.getByRole("button").filter({ hasText: "E2E project navigation" });
+  const outside = sessions.getByRole("button").filter({ hasText: "E2E offscreen collapse" });
+  await search.fill("E2E");
+  await outside.waitFor();
+  await hit.waitFor();
+  await pickProject(fixture.root);
+  assert.equal(await search.inputValue(), "E2E");
+  await hit.waitFor();
+  await outside.waitFor({ state: "hidden" });
+  await filter.click();
+  await outside.waitFor();
+  assert.equal(await search.inputValue(), "E2E");
+  assert.equal(page.url(), url, "browsing projects did not change the chat");
+  await pickProject(fixture.empty);
+  await hit.waitFor({ state: "hidden" });
+  await pickProject(fixture.root);
+  await hit.click();
+  await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
+  await showNavigationSessions(page);
+  await outside.waitFor();
+  assert.equal(await filter.count(), 0);
+  assert.equal(await search.inputValue(), "E2E");
+
+  // Recent mode uses individual rows rather than project groups. Reopening
+  // the current session must clear the filter even without a URL change.
+  await search.fill("");
+  await sessions.locator(".sidebar-list-mode-select").selectOption("recent");
+  await pickProject(fixture.empty);
+  await pickProject(fixture.root);
+  await linked.waitFor();
+  assert.equal(await sessions.locator(".session-tree-main").count(), 1);
+  await linked.click();
+  await showNavigationSessions(page);
+  await filter.waitFor({ state: "hidden" });
+  await sessions.locator(".session-tree-main").nth(1).waitFor();
+  await sessions.locator(".sidebar-list-mode-select").selectOption("projects");
+  console.log(`PASS: ${mobile ? "mobile" : "desktop"} Files project filter, empty state, worktrees, follow, clear and open with search preserved`);
 }
 
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {
@@ -146,6 +235,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         // memory may override the new tab's explicit cwd (including reload).
         await page.goto(`${base}/?session=${otherSessionId}`, { waitUntil: "domcontentloaded" });
         await page.waitForFunction((id) => JSON.parse(sessionStorage.getItem("pi-web:tab-open-session") || "null")?.sessionId === id, otherSessionId);
+        await checkProjectFilter(page, fixture, other, mobile);
         await page.goto(`${base}/?session=${fixture.id}`, { waitUntil: "domcontentloaded" });
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         await input.fill("Keep this source-tab draft");
