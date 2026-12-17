@@ -1,6 +1,6 @@
 # Pi Web
 
-[English](../README.md) | [简体中文](./README.zh-CN.md) | [Русский](./README.ru.md)
+[English](../README.md) | [简体中文](./README.zh-CN.md)
 
 > **これは [agegr/pi-web](https://github.com/agegr/pi-web) の Bun 特化フォークです。** Node.js、`npm`、`npx` をインストールせずに [Bun](https://bun.sh) だけで動作し、コーディングエージェントをブラウザでどう読むかについて、自分たちの設計を持っています。長いコマンドはターンをふさがずにバックグラウンドへ委譲し、`read` カードは実際に読み取った範囲そのものを開き、入力欄は指の下でボタンの正体を変えず、リレーが HTTP/2 ストリームを切っても実行を失いません。今何が変わっているのか、逆に上流が後になって自分で実装した部分はどこなのかは、すべて英語版の [Differences from upstream](../README.md#differences-from-upstream) にまとめてあります。インストール手順は [Bun setup](../README.md#bun-setup) を参照してください。このページの本文は上流のドキュメントのままで、フォーク固有の節は未翻訳です。
 

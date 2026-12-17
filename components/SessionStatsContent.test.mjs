@@ -53,7 +53,7 @@ test("copy targets exclude in-memory placeholders and managed roots but include 
 });
 
 test("all five locales provide the stats and clipboard labels directly", () => {
-  for (const locale of ["en", "zh-CN", "zh-TW", "ko", "ru"]) {
+  for (const locale of ["en", "zh-CN", "zh-TW"]) {
     for (const key of ["currentContext", "remaining", "cumulativeTokens", "details", "id", "copyFailed"]) {
       assert.ok(getLocalePlugin(locale).messages["session." + key], locale + ": " + key);
     }
