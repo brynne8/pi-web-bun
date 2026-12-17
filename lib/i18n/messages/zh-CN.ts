@@ -478,6 +478,7 @@ export const zhCNLocale: LocalePlugin = {
     "activity.idle": "当前会话没有后台命令或结果通知",
     "activity.loadFailed": "未能更新后台活动。",
     "sidebar.unassigned": "未归属项目",
+    "sidebar.findOrCreateProject": "查找或新建项目",
     "sidebar.chooseNewProject": "选择或新建项目",
     "sidebar.chooseWorkplace": "这次在哪儿工作？",
     "sidebar.currentWork": "当前工作",

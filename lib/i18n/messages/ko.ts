@@ -469,6 +469,7 @@ export const koLocale: LocalePlugin = {
     "activity.idle": "현재 대화에 백그라운드 명령이나 결과 알림이 없습니다.",
     "activity.loadFailed": "백그라운드 활동을 업데이트하지 못했습니다.",
     "sidebar.unassigned": "프로젝트 없음",
+    "sidebar.findOrCreateProject": "프로젝트 찾기 또는 만들기",
     "sidebar.chooseNewProject": "프로젝트 선택 또는 만들기",
     "sidebar.chooseWorkplace": "어디에서 작업할까요?",
     "sidebar.currentWork": "현재 작업",

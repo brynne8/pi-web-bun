@@ -175,9 +175,8 @@ test("the default desktop sidebar opens on sessions with a closed files drawer",
 test("New without a project puts Choose or create first and temporary work last", () => {
   const dialog = render().match(/<dialog class="sidebar-workplace".*?<\/dialog>/s)?.[0];
   assert.ok(dialog);
-  assert.deepEqual([...dialog.matchAll(/<strong>(.*?)<\/strong>/g)].map(match => match[1]), [
-    "Choose or create a project", "Work outside a project",
-  ]);
+  assert.match(dialog, /<strong>Choose or create a project<\/strong>.*class="sidebar-workplace-footer"/s);
+  assert.match(dialog, /class="sidebar-workplace-scratch" title="Temporary chat · Files are saved separately and kept until deleted\.">Work outside a project<\/button>/);
   assert.match(dialog, /class="sidebar-workplace-door is-next is-primary"/);
 });
 

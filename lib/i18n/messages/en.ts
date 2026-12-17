@@ -474,6 +474,7 @@ export const enMessages = {
   "activity.idle": "No background commands or result notifications for this chat.",
   "activity.loadFailed": "Could not refresh background activity.",
   "sidebar.unassigned": "Unassigned",
+  "sidebar.findOrCreateProject": "Find or create a project",
   "sidebar.chooseNewProject": "Choose or create a project",
   "sidebar.chooseWorkplace": "Where will you work?",
   "sidebar.currentWork": "Current work",

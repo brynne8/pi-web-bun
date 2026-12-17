@@ -1999,11 +1999,16 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // tree is rebuilt on every refresh and running poll; the bar above a fresh
   // composer hears of it only when something it shows changed.
   const workplaceBasename = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
+  const availableProjects = useMemo(() => newSessionCwdGone
+    ? projectChoiceList.filter(item => item.root !== newSessionCwd) : projectChoiceList,
+  [projectChoiceList, newSessionCwdGone, newSessionCwd]);
   const primary = workplacePrimary(
     explicitCwd && !newSessionCwdGone ? newSessionCwd : null,
     selectedProject && withProjectAlias(selectedProject, projectNames),
-    newSessionCwdGone ? projectChoiceList.filter(item => item.root !== newSessionCwd) : projectChoiceList,
+    availableProjects,
   );
+  const workplaceTiles = useMemo(() => workplaceProjects(availableProjects, primary?.project, "").slice(0, 4),
+    [availableProjects, primary?.project]);
   const projectHits = useMemo(() => sessionSearchQuery.trim()
     ? searchProjects(projectChoiceList, sessionSearchQuery).slice(0, 5) : [], [projectChoiceList, sessionSearchQuery]);
   const workplaceMatches = useMemo(() => projectPage
@@ -2051,6 +2056,18 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     if (event.key === "Enter" && !browsing && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       if (workplaceMatches[0]) pickWorkplace(workplaceMatches[0].root);
+      return;
+    }
+    const target = event.target as HTMLElement;
+    if (target.matches(".sidebar-workplace-tile") && event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".sidebar-workplace-tile"));
+      const i = tiles.indexOf(target as HTMLButtonElement);
+      const down = event.key === "ArrowDown";
+      if (down || event.key === "ArrowUp") {
+        (tiles[i + (down ? 2 : -2)] ?? event.currentTarget.querySelector<HTMLElement>(down ? ".is-next" : ".is-primary"))?.focus();
+      } else if (event.key === "ArrowRight" && i % 2 === 0) tiles[i + 1]?.focus();
+      else if (event.key === "ArrowLeft" && i % 2 === 1) tiles[i - 1]?.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -3716,6 +3733,21 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
                 <small>{primary.cwd}</small>
               </button>
             )}
+            {workplaceTiles.length > 0 && <>
+              <p className="sidebar-workplace-recent" id="workplace-recent">{t("sidebar.recentProjects")}</p>
+              <div className="sidebar-workplace-grid" role="group" aria-labelledby="workplace-recent">
+                {workplaceTiles.map(item => {
+                  const parent = item.root.replace(/[/\\][^/\\]+[/\\]?$/, "") || "/";
+                  return (
+                    <button type="button" key={item.key} className="sidebar-workplace-tile" title={item.root}
+                      disabled={workplaceDisabled} onClick={() => pickWorkplace(item.root)}>
+                      <span>{item.alias ?? workplaceBasename(item.root)}</span>
+                      <small>{shortenPath(parent)}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </>}
             <button type="button" className={primary ? "sidebar-workplace-door is-next" : "sidebar-workplace-door is-next is-primary"} disabled={workplaceDisabled} onClick={() => {
               setCustomPathError(null);
               setWorkplaceError(null);
@@ -3723,12 +3755,14 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
                 ? [primary.project, ...projectChoiceList] : projectChoiceList;
               setProjectPage({ projects, primary: primary?.project, query: "", browsing: false });
             }}>
-              <strong>{t("sidebar.chooseNewProject")}</strong>
+              <strong>{t(workplaceTiles.length ? "sidebar.findOrCreateProject" : "sidebar.chooseNewProject")}</strong>
             </button>
-            <button type="button" className="sidebar-workplace-door" disabled={workplaceDisabled} onClick={() => void createScratchWorkplace()}>
-              <strong>{t("sidebar.outsideProject")}</strong>
-              <small>{t("sidebar.temporaryHint")}</small>
-            </button>
+            <div className="sidebar-workplace-footer">
+              <button type="button" className="sidebar-workplace-scratch" title={t("sidebar.temporaryHint")}
+                disabled={workplaceDisabled} onClick={() => void createScratchWorkplace()}>
+                {t("sidebar.outsideProject")}
+              </button>
+            </div>
           </> : <>
             <input type="search" autoFocus={projectPage.projects.length > 0} value={projectPage.query} disabled={workplaceDisabled} maxLength={200}
               aria-label={t("sidebar.searchKnownProjects")} placeholder={t("sidebar.searchKnownProjects")}

@@ -477,6 +477,7 @@ export const ruLocale: LocalePlugin = {
     "activity.idle": "В этом чате нет фоновых команд или уведомлений о результатах.",
     "activity.loadFailed": "Не удалось обновить фоновую активность.",
     "sidebar.unassigned": "Без проекта",
+    "sidebar.findOrCreateProject": "Найти или создать проект",
     "sidebar.chooseNewProject": "Выбрать или создать проект",
     "sidebar.chooseWorkplace": "Где будем работать?",
     "sidebar.currentWork": "В работе",
