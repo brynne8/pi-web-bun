@@ -628,18 +628,6 @@
 .debug-row.has-detail {
   border-radius: 4px 4px 0 0;
 }
-/* The sidebar's mark of the selected session (app/sidebar.css): a short bar on the left edge,
-   on the first line however many lines the row takes. */
-.debug-row.is-current::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  left: 0;
-  width: 3px;
-  height: 14px;
-  border-radius: 0 2px 2px 0;
-  background: var(--accent);
-}
 .debug-row-status {
   display: inline-flex;
   width: 14px;

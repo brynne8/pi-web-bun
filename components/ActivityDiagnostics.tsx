@@ -1845,7 +1845,7 @@ export const DIAGNOSTICS_CSS = `
     font-variant-numeric: tabular-nums;
   }
   .debug-resident { position: relative; border-radius: 6px; }
-  .debug-resident.is-current { background: var(--row-current); box-shadow: inset 3px 0 var(--accent); }
+  .debug-resident.is-current { background: var(--row-current); }
   .debug-resident-link { display: grid; text-align: start; width: calc(100% - 36px); padding: 7px 6px; gap: 4px; font: inherit; color: var(--text); background: none; border: none; border-radius: 6px; }
   .debug-resident-summary { position: absolute; right: 0; top: 6px; display: grid; place-items: center; width: 36px; height: 40px; border-radius: 6px; list-style: none; color: var(--text-muted); }
   .debug-resident-summary::-webkit-details-marker { display: none; }
@@ -1887,18 +1887,6 @@ export const DIAGNOSTICS_CSS = `
   }
   .debug-row.has-detail {
     border-radius: 4px 4px 0 0;
-  }
-  /* The sidebar's mark of the selected session (app/sidebar.css): a short bar on the left edge,
-     on the first line however many lines the row takes. */
-  .debug-row.is-current::before {
-    content: "";
-    position: absolute;
-    top: 5px;
-    left: 0;
-    width: 3px;
-    height: 14px;
-    border-radius: 0 2px 2px 0;
-    background: var(--accent);
   }
   .debug-row-status {
     display: inline-flex;
