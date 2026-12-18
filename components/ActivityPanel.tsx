@@ -429,11 +429,10 @@ const ACTIVITY_PANEL_CSS = `
     min-width: 0;
     align-items: center;
     gap: 4px;
-    border-left: 2px solid transparent;
     border-radius: 4px;
   }
   .agent-row:hover { background: var(--bg-hover); }
-  .agent-row.is-selected { border-left-color: var(--accent); background: var(--bg-selected); }
+  .agent-row.is-selected { background: var(--bg-selected); }
   .agent-open {
     display: flex;
     min-width: 0;
