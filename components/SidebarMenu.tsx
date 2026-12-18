@@ -56,7 +56,6 @@ export type SidebarMenuItem =
       /** A choice: shows a check mark (true) or an empty slot (false) instead of `icon`. */
       checked?: boolean;
       checkbox?: boolean;
-      mono?: boolean;
       /** A path (or a branch): cut at its left, where it differs least. */
       path?: boolean;
       danger?: boolean;
@@ -421,11 +420,10 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
   const choice = item.checked !== undefined;
   const className = [
     "composer-popup-row",
-    choice ? "is-choice" : "",
     item.danger ? "is-danger" : "",
     item.checked ? "is-active" : "",
   ].filter(Boolean).join(" ");
-  const labelClassName = ["composer-popup-row-label", item.mono ? "is-mono" : "", item.path ? "is-path" : ""].filter(Boolean).join(" ");
+  const labelClassName = item.path ? "composer-popup-row-label is-path" : "composer-popup-row-label";
   let trailing: ReactNode = null;
   if (item.disabled && item.disabledReason) {
     trailing = <span className="composer-popup-row-note">{item.disabledReason}</span>;
@@ -459,7 +457,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
   const secondary = item.secondary;
   if (!secondary) return button;
   return (
-    <div className={`composer-popup-row-group${choice ? " is-choice" : ""}${item.checked ? " is-active" : ""}`} role="none">
+    <div className={`composer-popup-row-group${item.checked ? " is-active" : ""}`} role="none">
       {button}
       <button
         type="button"

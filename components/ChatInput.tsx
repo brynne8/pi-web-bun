@@ -854,7 +854,6 @@ function paletteShellStyle(maxHeight: string): React.CSSProperties {
     right: 0,
     bottom: "calc(100% + 8px)",
     zIndex: 120,
-    boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
     maxHeight,
   };
 }

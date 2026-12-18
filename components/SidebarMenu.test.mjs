@@ -36,8 +36,8 @@ const noop = () => {};
 const items = [
   { type: "header", id: "head", label: "New session in which worktree?" },
   { type: "item", id: "pin", label: "Pin", icon: h(PinIcon), shortcut: "P", onSelect: noop },
-  { type: "item", id: "main", label: "main", mono: true, note: "main", checked: true, onSelect: noop },
-  { type: "item", id: "feature", label: "feature/x", mono: true, checked: false, title: "/work/app-worktrees/feature-x", onSelect: noop },
+  { type: "item", id: "main", label: "main", note: "main", checked: true, onSelect: noop },
+  { type: "item", id: "feature", label: "feature/x", checked: false, title: "/work/app-worktrees/feature-x", onSelect: noop },
   { type: "item", id: "archive", label: "Archive", shortcut: "A", disabled: true, disabledReason: "Running", onSelect: noop },
   { type: "separator", id: "sep" },
   { type: "item", id: "delete", label: "Delete…", shortcut: "D", danger: true, onSelect: noop },
@@ -90,8 +90,8 @@ test("desktop menu markup: menu roles, check marks, shortcuts, notes and disable
 
   const main = html.match(/<button[^>]*aria-checked="true"[^>]*>.*?<\/button>/)?.[0] ?? "";
   assert.match(main, /role="menuitemradio"/);
-  assert.match(main, /class="composer-popup-row is-choice is-active"/);
-  assert.match(main, /<span class="composer-popup-row-label is-mono">main<\/span>/);
+  assert.match(main, /class="composer-popup-row is-active"/);
+  assert.match(main, /<span class="composer-popup-row-label">main<\/span>/);
   assert.match(main, /<span class="composer-popup-row-note">main<\/span>/);
   assert.match(main, /<path d="M20 6 9 17l-5-5"><\/path>/, "a checked choice shows the check mark");
 
@@ -295,7 +295,7 @@ test("a filter shows once a menu has enough choices, and narrows only the choice
 test("pinned footer items sit under the scrolling list, not inside it", () => {
   const html = surface({
     classic: true,
-    items: [{ type: "item", id: "app", label: "~/work/app", mono: true, path: true, checked: true, onSelect: noop }],
+    items: [{ type: "item", id: "app", label: "~/work/app", path: true, checked: true, onSelect: noop }],
     footerItems: [
       { type: "item", id: "default-directory", label: "Outside a project", onSelect: noop },
       { type: "item", id: "open-folder", label: "Custom path", onSelect: noop },
@@ -382,7 +382,7 @@ test("an item's secondary action is its own menu item at the row's end; a badge 
     { type: "item", id: "app", label: "app", checked: true, note: "Workspace", badge: h("span", { className: "badge" }, "2"), onSelect: noop },
   ];
   const html = surface({ items: removeItems });
-  assert.match(html, /<div class="composer-popup-row-group is-choice" role="none"><button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" title="\/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row is-choice">[\s\S]*?<\/button><button type="button" role="menuitem" aria-label="Remove worktree checkout \/work\/app-worktrees\/feature-x" tabindex="-1" title="Remove worktree checkout \/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row-secondary is-danger"><svg/);
+  assert.match(html, /<div class="composer-popup-row-group" role="none"><button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" title="\/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row">[\s\S]*?<\/button><button type="button" role="menuitem" aria-label="Remove worktree checkout \/work\/app-worktrees\/feature-x" tabindex="-1" title="Remove worktree checkout \/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row-secondary is-danger"><svg/);
   assert.match(html, /aria-label="Remove busy" aria-disabled="true" tabindex="-1"[^>]*class="composer-popup-row-secondary"/);
   // Arrow keys reach both: each is a data-sidebar-menu-item.
   assert.equal((html.match(/data-sidebar-menu-item=""/g) ?? []).length, 5);

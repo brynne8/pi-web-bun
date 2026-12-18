@@ -229,10 +229,6 @@ html[data-keyboard-open] .sidebar-sheet {
   font-size: 15px;
 }
 
-.sidebar-sheet .composer-popup-row-label.is-mono {
-  font-size: 14px;
-}
-
 .sidebar-sheet .composer-popup-row-note {
   font-size: 13px;
 }

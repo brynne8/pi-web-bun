@@ -388,7 +388,7 @@ export function ModelSelector({
               </div>
             )}
             </>}
-            footer={onManage && <button type="button" className="composer-manage-models" onClick={() => {
+            footer={onManage && <button type="button" className="composer-manage" onClick={() => {
               setOpen(false);
               setFilter("");
               onManage();
