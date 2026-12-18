@@ -144,7 +144,7 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **服务停了，故障证据还在。** 生产启动会留下本地诊断日志，终端输出丢失后仍可查看。日志记录实际运行时、进程关系、资源趋势和会话/事件流数量；独立父进程另存子进程的退出状态。重启时，未完成的日志会标出中断的运行。日志自动轮转，不记录对话正文或凭据。原版直接启动生产服务器，不保留持久化故障日志。（[说明](./agents/sessions.md#persistent-runtime-diagnostics)）
 
-**断流不再赔上整次运行。** 有些中继会在响应中途掐断 HTTP/2 流，运行就连同写到一半的回答一起停下。pi 自己的重试表从 1.4.0 起收录了常见的措辞，本分支再补上它还没收的那些，沿用 pi 自己的重试次数与退避，同时仍然把你按下的「停止」、额度被拒、上下文装满当作致命错误处理。原版的立场是浏览器应当和终端里的 pi 重试得一模一样（[#1134](https://github.com/agegr/pi-web/pull/1134)）。（[重试什么、不重试什么](./agents/sessions.md#agentsession-lifecycle-librpc-managerts)）
+**断流不再赔上整次运行。** 如果回答写到一半，中继报出 `The upstream stream ended before completing.`，会自动重试。HTTP/2 流被重置或收到 `522 status code (no body)` 时也一样。重试次数和退避时间沿用 pi 的设置。按下「停止」、额度耗尽或上下文已满都不会触发重试。原版的立场是浏览器应当和终端里的 pi 重试得一模一样（[#1134](https://github.com/agegr/pi-web/pull/1134)）。（[重试什么、不重试什么](./agents/sessions.md#agentsession-lifecycle-librpc-managerts)）
 
 **一眼能读懂的 shell 命令。** Bash 卡片和其他工具一样以状态小方块开头，后续每条命令前也有小方块。命令名用正文色加粗，选项和字符串保留语法配色。单行命令原位展开，超时信息显示在输出上方。连续调用合并后，组标题仍显示工具名。模型主动要求放到后台跑的命令另有 `(background)` 标记。原版会在参数行里随着流量显示出命令的文字（[#1396](https://github.com/agegr/pi-web/pull/1396)），其余部分仍选择不带样式（[#1135](https://github.com/agegr/pi-web/pull/1135)）。（[说明](./agents/sessions.md#tool-execution-events-on-the-sse-stream)）
 

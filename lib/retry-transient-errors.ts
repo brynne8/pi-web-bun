@@ -40,6 +40,7 @@ export function retryTransientErrors(session: object): void {
     if (message.stopReason !== "error" || !message.errorMessage) return false;
     if (isContextOverflow(message) || ACCOUNT_LIMIT_MARKERS.test(message.errorMessage)) return false;
     return UPSTREAM_HTTP2_STREAM_DROP.test(message.errorMessage)
+      || /\bupstream stream ended before completing\b/i.test(message.errorMessage)
       || TRANSIENT_GATEWAY_STATUS.test(message.errorMessage);
   };
 }
