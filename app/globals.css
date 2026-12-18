@@ -3884,6 +3884,7 @@ button + .shell-action { border-left: 1px solid var(--border); }
 }
 .markdown-frontmatter-row dd {
   margin: 0;
+  white-space: pre-wrap;
   color: var(--text);
   min-width: 0;
   word-break: break-word;

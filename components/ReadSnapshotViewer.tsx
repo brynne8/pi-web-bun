@@ -8,6 +8,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { useI18n } from "@/hooks/useI18n";
 import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
+import { splitMarkdownMetadata } from "@/lib/frontmatter";
 import { getLanguage } from "@/lib/file-types";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { getFileDirectory } from "@/lib/file-paths";
@@ -26,6 +27,7 @@ import {
   WrapToggleButton,
   fileViewerDarkTheme,
 } from "./FileViewer";
+import { FrontmatterCard } from "./FrontmatterCard";
 import { MarkdownBody } from "./MarkdownBody";
 
 interface Props extends ReadSnapshot {
@@ -78,6 +80,10 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
   const hasRecords = content.trim() !== "";
   const isTable = isDelimitedTablePath(filePath) && hasRecords;
   const showPreview = isMarkdown && displayMode === "preview";
+  const metadata = useMemo(
+    () => (showPreview && firstLine === 1 ? splitMarkdownMetadata(content) : null),
+    [showPreview, firstLine, content],
+  );
   const excerpt = useMemo(() => readExcerpt({ content, offset, hasMore }), [content, offset, hasMore]);
   // Cmd/Ctrl+A selects this slice, not the page; Copy takes its raw text
   // when the source is what is shown.
@@ -172,7 +178,8 @@ export function ReadSnapshotViewer({ filePath, content, offset, hasMore, toolCal
           </>
         ) : showPreview ? (
           <div className="markdown-file-preview" style={{ padding: "24px 32px" }}>
-            <MarkdownBody cwd={getFileDirectory(filePath)} onOpenFile={onOpenFile}>{content}</MarkdownBody>
+            {metadata?.data && <FrontmatterCard data={metadata.data} />}
+            <MarkdownBody cwd={getFileDirectory(filePath)} onOpenFile={onOpenFile}>{metadata?.body ?? content}</MarkdownBody>
           </div>
         ) : (
           source

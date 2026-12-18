@@ -34,6 +34,20 @@ test("markdown renders as markdown, and never as a numbered source view", () => 
   assert.doesNotMatch(html, /react-syntax-highlighter-line-number/);
 });
 
+test("a Markdown read shows complete frontmatter only at the start of the file", () => {
+  const filePath = "/tmp/modern-web-guidance/SKILL.md";
+  const content = "---\nname: modern-web-guidance\ndescription: |-\n  First line\n  - Second line\n---\n# Instructions";
+  const html = render({ filePath, content, offset: 1, hasMore: true });
+  assert.match(html, /<dt>description<\/dt><dd>First line\n- Second line<\/dd>/);
+  assert.equal(html.split("modern-web-guidance").length, 2);
+  assert.match(html, /<h1>Instructions<\/h1>/);
+
+  const middle = render({ filePath, content, offset: 20 });
+  assert.match(middle, /name: modern-web-guidance/);
+  const partial = render({ filePath, content: "---\nname: modern-web-guidance", hasMore: true });
+  assert.match(partial, /name: modern-web-guidance/);
+});
+
 test("source keeps the file's line numbers, continuing from the read's offset", () => {
   // The gutter's own span, not the row's data-line-number attribute: what a reader
   // sees in the gutter is what the test asks about.
