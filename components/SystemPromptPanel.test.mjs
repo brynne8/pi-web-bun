@@ -36,9 +36,25 @@ test("prompt navigation wraps in either direction and handles no matches", () =>
   assert.equal(nextPromptMatch(0, -1, 0), 0);
 });
 
+test("prompt sections keep Markdown in order, including nested and multiline skill fields", () => {
+  const prompt = ["# Start", '<rules path="one &amp; two">', "- **First**", "<skill>",
+    "  <name>demo</name>", "  <description>Read", "*carefully*</description>",
+    "</skill>", "</rules>", "After `rules`"].join("\n");
+  const html = renderToStaticMarkup(React.createElement(SystemPromptPanel, { translate, prompt }));
+  assert.match(html, /<h1>Start<\/h1>.*<details><summary>rules<span> path=&quot;one &amp; two&quot;.*<strong>First<\/strong>.*<summary>skill<span> demo<\/span><\/summary>.*<summary>name<\/summary>.*<p>demo<\/p>.*<summary>description<\/summary>.*<em>carefully<\/em>.*<\/details>.*After <code>rules<\/code>/s);
+});
+
+test("fenced examples, escaped tags and unpaired tags stay readable", () => {
+  const prompt = ["```xml", "<sample>example</sample>", "```", "&lt;foo&gt;literal&lt;/foo&gt;", "", "<unclosed>", "still here"].join("\n");
+  const html = renderToStaticMarkup(React.createElement(SystemPromptPanel, { translate, prompt }));
+  assert.match(html, /<code class="language-xml">&lt;sample&gt;example&lt;\/sample&gt;/);
+  assert.match(html, /&lt;foo&gt;literal&lt;\/foo&gt;.*&lt;unclosed&gt;.*still here/s);
+});
+
 test("the reader offers find and copy and displays decoded markup as plain text", () => {
   const render = (props) => renderToStaticMarkup(React.createElement(SystemPromptPanel, { translate, ...props }));
-  const html = render({ prompt: "&lt;script&gt;" });
+  const html = render({ prompt: "&lt;script&gt; &amp;quot; `&lt;tag&gt;`" });
+  assert.match(html, /&amp;quot; <code>&lt;tag&gt;<\/code>/);
   assert.match(html, /aria-label="system.find"/);
   assert.match(html, /aria-label="system.copy"/);
   assert.match(html, /&lt;script&gt;/);

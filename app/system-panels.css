@@ -212,8 +212,29 @@
   max-width: 92ch;
   padding: 16px 20px 22px;
   color: var(--text);
-  font: 13px/1.78 var(--font-mono);
+  font-size: 14px;
   overflow-wrap: anywhere;
+}
+.system-prompt-text .markdown-body { margin-block: 8px; }
+.system-prompt-text .markdown-body p { white-space: pre-line; }
+.system-prompt-text pre { overflow: auto; }
+.system-prompt-text table { display: block; overflow: auto; }
+.system-prompt-text details + details { border-top: 1px solid var(--border); }
+.system-prompt-text summary {
+  padding: 9px 4px;
+  cursor: pointer;
+  font: 600 13px/1.5 var(--font-mono);
+}
+.system-prompt-text summary::marker { color: var(--text-muted); }
+.system-prompt-text summary:hover { background: var(--bg-hover); }
+.system-prompt-text summary span { color: var(--text-muted); font-weight: 400; }
+.prompt-section {
+  margin: 0 0 8px 8px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+}
+.prompt-plain {
+  font: 13px/1.78 var(--font-mono);
   white-space: pre-wrap;
 }
 .system-prompt-empty textarea {

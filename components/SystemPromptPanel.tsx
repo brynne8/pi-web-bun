@@ -1,6 +1,8 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, Fragment, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
 import { ActionIcon } from "./ActionIcon";
@@ -32,6 +34,99 @@ const promptEntityText: Record<string, string> = {
 export function decodePromptEntities(text: string): string {
   return text.replace(promptEntities, (entity) => promptEntityText[entity] ?? entity);
 }
+
+interface PromptSection {
+  name: string;
+  attributes: string;
+  start: number;
+  body: number;
+  end: number;
+  after: number;
+  children: PromptSection[];
+}
+
+// Only whole blocks delimit sections. Inline examples and fenced code belong to Markdown.
+function promptSections(prompt: string) {
+  const sections: PromptSection[] = [];
+  const stack: PromptSection[] = [];
+  let fence = "";
+  for (const match of prompt.matchAll(/[^\r\n]+/g)) {
+    const line = match[0].trim();
+    if (fence) {
+      if (line.startsWith(fence) && /^(?:`+|~+)$/.test(line)) fence = "";
+      continue;
+    }
+    fence = /^(?:`{3,}|~{3,})/.exec(line)?.[0] ?? "";
+    const open = /^<([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*>/.exec(line);
+    const close = /<\/([\w.:-]+)\s*>$/.exec(line);
+    if (!open && !close) continue;
+    const start = match.index + match[0].indexOf(line);
+    if (open) {
+      if (close && (open[1] !== close[1] || line.indexOf(close[0]) !== close.index)) continue;
+      if (stack.length >= 64) return [];
+      const body = start + open[0].length;
+      stack.push({ name: open[1], attributes: open[2].trim(), start, body, end: body, after: body, children: [] });
+    }
+    if (!close) continue;
+    const index = stack.findLastIndex(section => section.name === close[1]);
+    if (index < 0) continue;
+    const section = stack[index];
+    stack.length = index;
+    section.end = start + close.index;
+    section.after = start + line.length;
+    (stack.at(-1)?.children ?? sections).push(section);
+  }
+  // An unmatched opener is prose; its complete child sections are still usable.
+  for (const section of stack) sections.push(...section.children);
+  return sections;
+}
+
+class PromptMarkdown extends Component<{ text: string }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    const { text } = this.props;
+    if (this.state.failed) return <div className="prompt-plain">{decodePromptEntities(text)}</div>;
+    return (
+      <div className="markdown-body">
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+          // Markdown decodes entities in prose but leaves code literal. Never fetch prompt images.
+          code: ({ children, className }) => (
+            <code className={className}>{typeof children === "string" ? decodePromptEntities(children) : children}</code>
+          ),
+          img: ({ alt, src }) => <span>{alt || String(src ?? "")}</span>,
+        }}>
+          {text}
+        </ReactMarkdown>
+      </div>
+    );
+  }
+}
+
+const PromptDocument = memo(function PromptDocument({ prompt }: { prompt: string }) {
+  function render(start: number, end: number, sections: PromptSection[]) {
+    const nodes: ReactNode[] = [];
+    function prose(until: number) {
+      const text = prompt.slice(start, until);
+      if (text.trim()) nodes.push(<PromptMarkdown key={`${start}:${text}`} text={text} />);
+    }
+    for (const section of sections) {
+      prose(section.start);
+      const name = section.children.find(child => child.name === "name");
+      const hint = section.attributes || (name && prompt.slice(name.body, name.end).trim());
+      nodes.push(
+        <details key={section.start}>
+          <summary>{section.name}{hint && <span> {decodePromptEntities(hint)}</span>}</summary>
+          <div className="prompt-section">{render(section.body, section.end, section.children)}</div>
+        </details>,
+      );
+      start = section.after;
+    }
+    prose(end);
+    return nodes;
+  }
+  return render(0, prompt.length, promptSections(prompt));
+});
 
 export function SystemPromptPanel({ prompt, loading, translate, error, onRetry, ...props }: Props) {
   if (!prompt || error) {
@@ -130,12 +225,13 @@ function PromptReader({ prompt, translate: t, actionsHost, readingRef }: Omit<Pr
       )}
       <div className="system-prompt-scroll" tabIndex={0} ref={scroll}>
         <div className="system-prompt-text">
-          {parts.map((part, i) => (
+          <div hidden={!!query}><PromptDocument prompt={prompt} /></div>
+          {query && <div className="prompt-plain">{parts.map((part, i) => (
             <Fragment key={i}>
               {part}
               {i < count && <mark ref={i === current ? mark : null} aria-current={i === current || undefined}>{query}</mark>}
             </Fragment>
-          ))}
+          ))}</div>}
         </div>
       </div>
     </section>

@@ -2,6 +2,8 @@
 
 ## Chat header panels
 
+The prompt reader recognizes paired XML blocks before decoding entities, leaving fenced examples in Markdown. Native disclosures start closed. Each stretch of Markdown has its own plain-text error fallback. A nonempty search shows the decoded full text so matches include tags, attributes and collapsed content. Clearing it reveals the same mounted disclosures. Copy uses the full decoded text in either view.
+
 - The chat heading positions the action menu and a single non-modal panel. Neither changes the transcript height. Session stats use the panel's inline size: three columns at 820 CSS pixels and up, the current context above two columns from 560, one column below. The context window and cumulative session totals are independent. File paths and identifiers are in the disclosure, not in the grid.
 - The More button opens a vertical menu on desktop and phones. Arrow keys wrap over enabled actions; Home, End, Enter and Escape work from the keyboard. Full history still opens the export in another tab. Generate title acts on the current session. While the agent runs, the branch list remains readable but switching is locked.
 - The header and close button sit outside the scroll area. Escape ends prompt search before dismissing the panel; a handled key never reaches the window's abort shortcut. Explicit dismissal returns focus to More or the context meter. Outside pointer presses keep their target, and resizing either rail keeps the panel open.
