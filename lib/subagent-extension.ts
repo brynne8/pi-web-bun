@@ -138,7 +138,7 @@ const AGENT_TOOL_NAME = SUBAGENT_CONTROL_TOOL_NAMES[0];
  * (`pi-l`'s) drops entirely. The block tags itself: pi wraps nothing around forced text. The
  * System panel reports a forced prompt (sessions.md); the rest is in subagents.md.
  */
-const DELEGATION_INTRO = `\`${AGENT_TOOL_NAME}\` runs a whole task in a fresh session and returns only the result, so this conversation stays small. Delegate as soon as the goal is clear; a goal and known paths are enough.`;
+const DELEGATION_INTRO = `\`${AGENT_TOOL_NAME}\` runs a whole task in a fresh session and returns only the result, so this conversation stays small. Delegate work worth a session of its own. Do the work yourself when a few tool calls finish it.`;
 
 /** How to write the delegated task itself: what the parent has and wants, and nothing more. */
 const DELEGATION_BRIEF_RULES = [
@@ -150,6 +150,8 @@ const DELEGATION_BRIEF_RULES = [
 ];
 
 const DELEGATION_RULES = [
+  // A child's report is a claim about the work, so the parent reads it before relying on it.
+  "Check each delegated result before building on it.",
   "Split independent implementation across subagents; scopes may overlap, and an isolated run can use a worktree.",
   "Do not duplicate work already delegated.",
 ];
