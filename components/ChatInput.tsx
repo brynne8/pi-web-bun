@@ -64,7 +64,8 @@ import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { getToolNamesForPreset, type ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
-import { SidebarMenu } from "./SidebarMenu";
+import { ComposerPopup } from "./ComposerPopup";
+import { SkillMenu } from "./SkillMenu";
 import { MobileSkillPicker } from "./MobileSkillPicker";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { COMPOSER_MAX_HEIGHT, autoGrowTextarea } from "@/lib/composer-textarea";
@@ -845,20 +846,15 @@ export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
 
 // Keep the slash and argument-completion palettes visually consistent.
 function paletteShellStyle(maxHeight: string): React.CSSProperties {
+  // Position only: ComposerPopup supplies the shared shell (border, background,
+  // fixed header/footer, scrolling body).
   return {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: "calc(100% + 8px)",
     zIndex: 120,
-    background: "var(--bg)",
-    border: "1px solid var(--border)",
-    borderRadius: 8,
     boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
-    overflow: "hidden",
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
     maxHeight,
   };
 }
@@ -2337,11 +2333,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }
           : undefined}
       >
-        <span style={{ flex: 1 }}>
+        <span className="composer-popup-row-label">
           {isMobile && !showOriginal ? t(`chat.level.${lvl}`) : displayLabel}
           {showOriginal && <span style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)", marginLeft: 5 }}>({lvl})</span>}
         </span>
-        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 8 }}>{isMobile && !showOriginal ? lvl : desc}</span>
+        <span className="composer-popup-row-note">{isMobile && !showOriginal ? lvl : desc}</span>
       </SelectorRow>
     );
   }));
@@ -2641,33 +2637,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         )}
         <div style={{ position: "relative", minWidth: 0 }}>
           {historyMenuOpen && !extensionUiOpen && inputHistory.length > 0 && (
-            <div
+            <ComposerPopup
               ref={historyMenuRef}
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: "calc(100% + 8px)",
-                zIndex: 120,
-                background: "var(--bg)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
-                overflow: "hidden",
-                maxHeight: "min(44vh, 360px)",
-              }}
-            >
-              <div
-                title={t("chat.inputHistory")}
-                style={{
-                  height: 30,
-                  padding: "0 10px",
-                  borderBottom: "1px solid var(--border)",
-                  display: "flex",
-                  alignItems: "center",
-                  color: "var(--text-dim)",
-                }}
-              >
+              style={paletteShellStyle("min(44vh, 360px)")}
+              header={(
+                <div
+                  title={t("chat.inputHistory")}
+                  style={{
+                    height: 30,
+                    padding: "0 10px",
+                    borderBottom: "1px solid var(--border)",
+                    display: "flex",
+                    alignItems: "center",
+                    color: "var(--text-dim)",
+                  }}
+                >
                 <svg
                   width="14"
                   height="14"
@@ -2683,8 +2667,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   <path d="M3 4v5h5" />
                   <path d="M12 7v5l3 2" />
                 </svg>
-              </div>
-              <div style={{ maxHeight: "calc(min(44vh, 360px) - 31px)", overflowY: "auto", padding: 4 }}>
+                </div>
+              )}
+              bodyStyle={{ padding: 4 }}
+            >
                 {inputHistory.map((item, index) => {
                   const active = index === historyActiveIndex;
                   return (
@@ -2724,16 +2710,22 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     </button>
                   );
                 })}
-              </div>
-            </div>
+            </ComposerPopup>
           )}
           {argumentCompletionVisible && !extensionUiOpen && (
-            <div ref={argumentCompletionMenuRef} role="listbox" aria-label={t("chat.slashCommands", { label: slashCommandCountLabel })} style={{ ...paletteShellStyle(argumentCompletionMaxHeight === null ? "min(48vh, 360px)" : `min(48vh, 360px, ${argumentCompletionMaxHeight}px)`), zIndex: 121 }}>
-              <div style={paletteHeaderStyle()}>
-                <span>{t("chat.slashCommands", { label: argumentCompletions.length === 1 ? t("chat.match") : t("chat.matches", { count: argumentCompletions.length }) })}</span>
-                <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
-              </div>
-              <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <ComposerPopup
+              ref={argumentCompletionMenuRef}
+              role="listbox"
+              aria-label={t("chat.slashCommands", { label: slashCommandCountLabel })}
+              style={{ ...paletteShellStyle(argumentCompletionMaxHeight === null ? "min(48vh, 360px)" : `min(48vh, 360px, ${argumentCompletionMaxHeight}px)`), zIndex: 121 }}
+              header={(
+                <div style={paletteHeaderStyle()}>
+                  <span>{t("chat.slashCommands", { label: argumentCompletions.length === 1 ? t("chat.match") : t("chat.matches", { count: argumentCompletions.length }) })}</span>
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                </div>
+              )}
+              bodyStyle={{ padding: 8, display: "flex", flexDirection: "column", gap: 6 }}
+            >
                 {argumentCompletions.map((item, index) => (
                   <button key={`${item.value}:${index}`} ref={(node) => { argumentCompletionItemRefs.current[index] = node; }} type="button" role="option" aria-selected={index === argumentCompletionIndex}
                     onMouseDown={(event) => { event.preventDefault(); applyArgumentCompletion(item); }}
@@ -2743,22 +2735,23 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     {item.description && <span style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.35 }}>{item.description}</span>}
                   </button>
                 ))}
-              </div>
-            </div>
+            </ComposerPopup>
           )}
           {slashMenuOpen && slashQuery !== null && !extensionUiOpen && (
-            <div
+            <ComposerPopup
               ref={slashMenuRef}
               style={paletteShellStyle(slashMenuMaxHeight === null
                 ? "min(72.8vh, 598px)"
                 : `min(72.8vh, 598px, ${slashMenuMaxHeight}px)`)}
+              header={(
+                <div style={paletteHeaderStyle()}>
+                  {cwd && onOpenSkillSettings && <button type="button" className="composer-manage-skills" onMouseDown={event => event.preventDefault()} onClick={() => { closeSlashMenu(); onOpenSkillSettings(); }}>{t("chat.manageSkills")}</button>}
+                  <span>{slashCommandsLoading ? t("chat.loadingCommands") : t("chat.slashCommands", { label: slashCommandCountLabel })}</span>
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                </div>
+              )}
+              bodyStyle={{ padding: 10 }}
             >
-              <div style={paletteHeaderStyle()}>
-                 {cwd && onOpenSkillSettings && <button type="button" className="composer-manage-skills" onMouseDown={event => event.preventDefault()} onClick={() => { closeSlashMenu(); onOpenSkillSettings(); }}>{t("chat.manageSkills")}</button>}
-                 <span>{slashCommandsLoading ? t("chat.loadingCommands") : t("chat.slashCommands", { label: slashCommandCountLabel })}</span>
-                 <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
-              </div>
-              <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 10 }}>
                 {!slashCommandsLoading && filteredSlashCommands.length === 0 ? (
                   <div style={{ padding: "2px 2px 4px", fontSize: 12, color: "var(--text-dim)" }}>
                      {t("chat.noCommands")}
@@ -2857,8 +2850,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     </section>
                   ))
                 )}
-              </div>
-            </div>
+            </ComposerPopup>
           )}
           {atMenuOpen && atQuery !== null && !extensionUiOpen && (() => {
             // Provisional rows stand in while a listing loads; only a prefix
@@ -2875,48 +2867,23 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                ? (atQuery.query ? t("chat.searchingAll") : t("chat.indexTruncated"))
               : "";
             return (
-              <div
+              <ComposerPopup
                 ref={atMenuRef}
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  bottom: "calc(100% + 8px)",
-                  zIndex: 120,
-                  background: "var(--bg)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
-                  overflow: "hidden",
-                  boxSizing: "border-box",
-                  display: "flex",
-                  flexDirection: "column",
-                  maxHeight: atMenuMaxHeight === null
-                    ? "min(48vh, 400px)"
-                    : `min(48vh, 400px, ${atMenuMaxHeight}px)`,
-                }}
+                style={paletteShellStyle(atMenuMaxHeight === null
+                  ? "min(48vh, 400px)"
+                  : `min(48vh, 400px, ${atMenuMaxHeight}px)`)}
+                header={(
+                  <div style={paletteHeaderStyle()}>
+                    <span>
+                      {indexLoading
+                         ? t("chat.loadingFiles")
+                         : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
+                    </span>
+                     <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                  </div>
+                )}
+                bodyStyle={{ padding: 4 }}
               >
-                <div
-                  style={{
-                    padding: "8px 10px",
-                    borderBottom: "1px solid var(--border)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    fontSize: 11,
-                    color: "var(--text-dim)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <span>
-                    {indexLoading
-                       ? t("chat.loadingFiles")
-                       : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
-                  </span>
-                   <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
-                </div>
-                <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
                   {!indexLoading && atMatches.length === 0 ? (
                     <div style={{ padding: "6px 8px", fontSize: 12, color: "var(--text-dim)" }}>
                        {needsServerSearch && !serverResultInUse ? t("chat.searching") : t("chat.noMatchingFiles")}
@@ -2966,56 +2933,30 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       );
                     })
                   )}
-                </div>
-              </div>
+              </ComposerPopup>
             );
           })()}
           {hashMenuOpen && hashQuery !== null && !extensionUiOpen && (() => {
             const loading = hashLoading && hashSessions === null;
             const matchCountLabel = hashMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: hashMatches.length });
             return (
-              <div
+              <ComposerPopup
                 ref={hashMenuRef}
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  bottom: "calc(100% + 8px)",
-                  zIndex: 120,
-                  background: "var(--bg)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
-                  overflow: "hidden",
-                  boxSizing: "border-box",
-                  display: "flex",
-                  flexDirection: "column",
-                  maxHeight: hashMenuMaxHeight === null
-                    ? "min(48vh, 400px)"
-                    : `min(48vh, 400px, ${hashMenuMaxHeight}px)`,
-                }}
+                style={paletteShellStyle(hashMenuMaxHeight === null
+                  ? "min(48vh, 400px)"
+                  : `min(48vh, 400px, ${hashMenuMaxHeight}px)`)}
+                header={(
+                  <div style={paletteHeaderStyle()}>
+                    <span>
+                      {loading
+                        ? t("chat.loadingSessions")
+                        : t("chat.sessions", { label: matchCountLabel })}
+                    </span>
+                    <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                  </div>
+                )}
+                bodyStyle={{ padding: 4 }}
               >
-                <div
-                  style={{
-                    padding: "8px 10px",
-                    borderBottom: "1px solid var(--border)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    fontSize: 11,
-                    color: "var(--text-dim)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <span>
-                    {loading
-                      ? t("chat.loadingSessions")
-                      : t("chat.sessions", { label: matchCountLabel })}
-                  </span>
-                  <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
-                </div>
-                <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
                   {!loading && hashMatches.length === 0 ? (
                     <div style={{ padding: "6px 8px", fontSize: 12, color: "var(--text-dim)" }}>
                       {t("chat.noMatchingSessions")}
@@ -3070,8 +3011,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       );
                     })
                   )}
-                </div>
-              </div>
+              </ComposerPopup>
             );
           })()}
           <div
@@ -3418,20 +3358,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   <ActionIcon name="skills" /><span>{t("chat.skills")}</span>
                 </button>
                 {skillAnchor && !isMobile && (
-                  <SidebarMenu open sheet={false} title={t("chat.skills")} ariaLabel={t("chat.skills")}
-                    anchor={{ kind: "rect", rect: skillAnchor.rect, align: "start" }} width={310}
-                    maxHeight="min(320px, calc(var(--app-viewport-height, 100dvh) * .4))"
-                    returnFocusTo={skillAnchor.opener} onClose={() => setSkillAnchor(null)} cancelLabel={t("sidebar.cancel")}
-                    filter={{ placeholder: t("chat.skills"), emptyLabel: t("chat.noSkills"), minChoices: 6 }}
-                    items={[
-                      ...(skillCommands.length ? skillCommands.map(command => ({
-                        type: "item" as const, id: command.name, label: "/" + command.name, checked: false,
-                        title: command.description, note: isDormantSkillCommand(command, skillDormancy) ? t("chat.manualSkill") : undefined,
-                        onSelect: () => applySlashCommand(command, true),
-                      })) : [{ type: "header" as const, id: "empty", label: t(slashCommandsLoading ? "chat.loadingCommands" : "chat.noSkills") }]),
-                      { type: "separator", id: "separator" },
-                      { type: "item", id: "manage", label: t("chat.manageSkills"), onSelect: onOpenSkillSettings },
-                    ]} />
+                  <SkillMenu
+                    opener={skillAnchor.opener}
+                    rect={skillAnchor.rect}
+                    commands={skillCommands}
+                    loading={slashCommandsLoading}
+                    dormancy={skillDormancy}
+                    onClose={() => setSkillAnchor(null)}
+                    onSelect={(command) => applySlashCommand(command, true)}
+                    onManage={onOpenSkillSettings}
+                  />
                 )}
               </>
             )}

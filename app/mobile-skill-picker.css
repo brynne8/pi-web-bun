@@ -65,7 +65,18 @@
 }
 .mobile-skill-list small { white-space: nowrap; }
 .mobile-skill-list small, .mobile-skill-list p, .mobile-skill-manage { color: var(--text-muted); }
-.mobile-skill-manage { border-top: 1px solid var(--border); }
+.mobile-skill-manage {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 17px;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font-size: 14px;
+  line-height: 1.35;
+}
 :is(.mobile-skill-picker, .mobile-composer-settings) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 :is(.mobile-skill-picker, .mobile-composer-settings) button:active { background: var(--bg-hover); }
 html[data-keyboard-open] :is(.mobile-skill-search, .composer-settings-head) { padding-block: 0; }

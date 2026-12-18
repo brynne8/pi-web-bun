@@ -210,7 +210,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await row.locator("button[aria-haspopup='menu']").click();
         const menu = page.getByRole("menu");
         await menu.waitFor();
-        const names = await menu.getByRole("menuitem").locator(".sidebar-menu-label").allTextContents();
+        const names = await menu.getByRole("menuitem").locator(".composer-popup-row-label").allTextContents();
         const at = names.indexOf("Open in new tab");
         assert.ok(at > 0, "the action is not the first item");
         assert.equal(names[at - 1], "Open in Files");

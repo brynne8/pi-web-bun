@@ -362,14 +362,13 @@ export function ProjectWorktreePicker({
     const choices = describeProjectChoices(menu?.projects ?? []).filter(({ choice }) => !projectDock || choice.key !== project?.key).map(({ choice, name, note }): SidebarMenuItem => {
       const activity = projectActivity?.get(choice.key);
       // A desktop shows the whole path, unless the user named the project:
-      // then that name alone, in the same code type; the tooltip keeps the path.
+      // then that name alone; the tooltip keeps the path.
       const wholePath = classic && !projectDock && choice.alias === undefined;
       return {
         type: "item",
         id: `project:${choice.key}`,
         label: wholePath ? displayPath(choice.root, homeDir) : name,
         note: wholePath ? undefined : note ?? undefined,
-        mono: classic,
         path: wholePath,
         title: choice.root,
         checked: choice.key === project?.key,
@@ -380,27 +379,26 @@ export function ProjectWorktreePicker({
         },
       };
     });
-    // No project yet (a first run): the two folder items alone, no line above them.
-    const separator: SidebarMenuItem[] = choices.length > 0 ? [{ type: "separator", id: "separator" }] : [];
-    return [
-      ...choices,
-      ...separator,
-      {
-        type: "item",
-        id: "default-directory",
-        label: t("sidebar.outsideProject"),
-        icon: <FolderIcon size={13} />,
-        onSelect: () => onUseDefaultDirectory(),
-      },
-      {
-        type: "item",
-        id: "open-folder",
-        label: t(classic ? "sidebar.customPath" : "sidebar.openOtherProject"),
-        icon: classic ? <PlusIcon size={13} /> : <FolderPlusIcon size={13} />,
-        onSelect: () => onOpenFolder(menu?.opener ?? null),
-      },
-    ];
+    return choices;
   };
+
+  // Pinned under the projects, so neither action hides below a long list.
+  const projectFooterItems = (): SidebarMenuItem[] => [
+    {
+      type: "item",
+      id: "default-directory",
+      label: t("sidebar.outsideProject"),
+      icon: <FolderIcon size={13} />,
+      onSelect: () => onUseDefaultDirectory(),
+    },
+    {
+      type: "item",
+      id: "open-folder",
+      label: t(classic ? "sidebar.customPath" : "sidebar.openOtherProject"),
+      icon: classic ? <PlusIcon size={13} /> : <FolderPlusIcon size={13} />,
+      onSelect: () => onOpenFolder(menu?.opener ?? null),
+    },
+  ];
 
   const worktreeItems = (): SidebarMenuItem[] => [
     ...(worktrees ?? []).map((worktree): SidebarMenuItem => classic && body?.kind === "remove" && body.dirty && body.worktree.path === worktree.path ? {
@@ -417,7 +415,6 @@ export function ProjectWorktreePicker({
       type: "item",
       id: `worktree:${worktree.path}`,
       label: classic ? worktree.branch ?? displayPath(worktree.path, homeDir) : worktreeLabel(worktree),
-      mono: classic,
       path: classic,
       note: worktree.isMain ? t("sidebar.main") : undefined,
       title: worktree.path,
@@ -438,7 +435,7 @@ export function ProjectWorktreePicker({
         }
       },
     }),
-    // Classic: no line of its own (the rows have theirs), and gone while its form shows below.
+    // Classic: no separator line of its own, and gone while its form shows below.
     ...(classic ? [] : [{ type: "separator", id: "separator" } as const]),
     ...(classic && body?.kind === "create" ? [] : [{
       type: "item",
@@ -455,6 +452,7 @@ export function ProjectWorktreePicker({
   const body = menu?.kind === "worktree" ? menu.body : null;
   let menuTitle = "";
   let menuItems: SidebarMenuItem[] | undefined;
+  let menuFooterItems: SidebarMenuItem[] | undefined;
   // The form or question in place of the list, as one child that is null for
   // a list: the menu would take two side by side (an array) for a body.
   let menuBody: ReactNode = null;
@@ -505,6 +503,7 @@ export function ProjectWorktreePicker({
   } else if (menu?.kind === "project") {
     menuTitle = t("workspace.project");
     menuItems = projectItems();
+    menuFooterItems = projectFooterItems();
   } else if (menu?.kind === "worktree") {
     menuTitle = t("sidebar.switchWorktree");
     menuItems = worktreeItems();
@@ -605,6 +604,7 @@ export function ProjectWorktreePicker({
         width={menu?.width}
         classic={classic}
         footer={menuFooter}
+        footerItems={menuFooterItems}
         focusKey={body ? `${body.kind}:${body.kind === "remove" && body.dirty}` : "list"}
       >
         {menuBody}

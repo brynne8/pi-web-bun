@@ -1778,44 +1778,11 @@ input[type="range"]::-moz-range-thumb {
 
 /* ══ menus, dialogs, notices ═══════════════════════════════════════════ */
 
-.sidebar-menu {
-  border: 1px solid transparent;
-  border-radius: 13px;
-  background:
-    linear-gradient(var(--nd-surface), var(--nd-surface)) padding-box,
-    linear-gradient(180deg, var(--nd-edge), transparent 62%) border-box;
-  box-shadow: var(--nd-mat), 0 30px 70px -24px rgba(0, 0, 0, 0.65);
-}
 .sidebar-menu-header {
   border-bottom: 1px solid var(--nd-hairline);
   font-family: var(--nd-sans);
   font-size: 12px;
   color: var(--nd-muted);
-}
-.sidebar-menu-filter-input {
-  border: 1px solid var(--nd-border) !important;
-  border-radius: 8px !important;
-  background: var(--nd-ground);
-  font-family: var(--nd-sans);
-  font-size: 12.5px;
-}
-.sidebar-menu-item {
-  border-radius: 6px;
-  font-family: var(--nd-sans);
-  font-size: 12.5px;
-  color: var(--nd-muted);
-}
-.sidebar-menu-item.is-active:not([aria-disabled="true"], .is-danger) {
-  background: var(--nd-hover);
-  color: var(--nd-text);
-}
-.sidebar-menu-label {
-  font-family: var(--nd-sans);
-}
-.sidebar-menu-note {
-  font-family: var(--nd-mono);
-  font-size: 10.5px;
-  color: var(--nd-dim);
 }
 
 .notice-shelf-item {
@@ -1955,7 +1922,7 @@ input[type="range"]::-moz-range-thumb {
 html.dark :is(button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"]):active {
   filter: brightness(1.16);
 }
-:is(.workspace-settings, .sidebar-tool-button, .sidebar-menu-item:not(.is-danger), .session-tree-action,
+:is(.workspace-settings, .sidebar-tool-button, .composer-popup-row:not(.is-danger), .session-tree-action,
     .workspace-rail-head button, .chat-heading button, .chat-input-controls button, .file-viewer-icon-button,
     .config-button-ghost, .debug-resident-summary, .activity-disclosure, .message-copy, .message-more,
     .message-user-actions button, .file-viewer-controls button:not([style])):not(:disabled, [aria-disabled="true"]):active {

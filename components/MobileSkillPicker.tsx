@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { SlashCommandInfo } from "@/hooks/useAgentSession";
+import { ComposerPopup } from "./ComposerPopup";
 
 interface Props {
   opener: HTMLButtonElement;
@@ -16,8 +17,9 @@ interface Props {
 }
 
 export function mobileSkillHeight(viewport: number, available: number, keyboardOpen: boolean) {
-  // Search bar, panel borders and list padding; snap the rest to whole touch rows.
-  const chrome = keyboardOpen ? 49 : 61;
+  // Search bar, pinned Manage skills footer, panel borders and list padding;
+  // snap the rest to whole touch rows.
+  const chrome = keyboardOpen ? 93 : 105;
   const cap = Math.min(viewport * (keyboardOpen ? 0.5 : 0.4), available);
   const rows = Math.max(1, Math.min(5, Math.floor((cap - chrome) / 44)));
   return Math.min(cap, chrome + rows * 44);
@@ -63,50 +65,60 @@ export function MobileSkillPicker({ opener, commands, loading, dormancy, subscri
   }
 
   return (
-    <div ref={panelRef} className="mobile-skill-picker" role="dialog" aria-label={t("chat.skills")} tabIndex={-1}
+    <ComposerPopup
+      ref={panelRef}
+      className="mobile-skill-picker"
+      role="dialog"
+      aria-label={t("chat.skills")}
+      tabIndex={-1}
       onKeyDown={event => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
           dismiss();
         }
-      }}>
-      <div className="mobile-skill-search">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5" />
-        </svg>
-        <input type="search" placeholder={t("chat.searchSkills")} aria-label={t("chat.searchSkills")}
-          autoComplete="off" autoCapitalize="none" spellCheck={false} value={query}
-          onChange={event => {
-            setQuery(event.currentTarget.value);
-            listRef.current!.scrollTop = 0;
-          }} />
-        <span aria-live="polite">{t("chat.skillCount", { count: results.length })}</span>
-        <button type="button" aria-label={t("chat.close")} onClick={dismiss}>
+      }}
+      header={(
+        <div className="mobile-skill-search">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
+            <circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5" />
           </svg>
-        </button>
-      </div>
-      <div className="mobile-skill-list" ref={listRef}>
-        {results.map(command => {
-          const name = command.name.replace(/^skill:/, "");
-          return (
-            <button type="button" key={command.name} title={command.description} onClick={() => {
-              onClose();
-              onSelect(command);
-            }}>
-              <span>{name}</span>
-              {dormancy[name] === true && <small>{t("chat.manualSkill")}</small>}
-            </button>
-          );
-        })}
-        {!results.length && <p>{t(loading ? "chat.loadingCommands" : "chat.noSkills")}</p>}
+          <input type="search" placeholder={t("chat.searchSkills")} aria-label={t("chat.searchSkills")}
+            autoComplete="off" autoCapitalize="none" spellCheck={false} value={query}
+            onChange={event => {
+              setQuery(event.currentTarget.value);
+              listRef.current!.scrollTop = 0;
+            }} />
+          <span aria-live="polite">{t("chat.skillCount", { count: results.length })}</span>
+          <button type="button" aria-label={t("chat.close")} onClick={dismiss}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      )}
+      bodyRef={listRef}
+      bodyClassName="mobile-skill-list"
+      footer={(
         <button type="button" className="mobile-skill-manage" onClick={() => {
           onClose();
           onManage();
         }}>{t("chat.manageSkills")}</button>
-      </div>
-    </div>
+      )}
+    >
+      {results.map(command => {
+        const name = command.name.replace(/^skill:/, "");
+        return (
+          <button type="button" key={command.name} title={command.description} onClick={() => {
+            onClose();
+            onSelect(command);
+          }}>
+            <span>{name}</span>
+            {dormancy[name] === true && <small>{t("chat.manualSkill")}</small>}
+          </button>
+        );
+      })}
+      {!results.length && <p>{t(loading ? "chat.loadingCommands" : "chat.noSkills")}</p>}
+    </ComposerPopup>
   );
 }

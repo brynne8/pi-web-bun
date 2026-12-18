@@ -158,6 +158,10 @@ test("only the files tab removes worktrees, never the main one", () => {
   assert.match(source, /secondary: onRemoveWorktree && !worktree\.isMain \? \{/);
 });
 
+test("project and worktree labels keep the shared menu type, not a code font", () => {
+  assert.doesNotMatch(source, /mono:\s*classic/);
+});
+
 test("client code stays parseable by Safari 16.2 and its CSS flat", () => {
   const rules = css.slice(css.indexOf("/* The project and worktree picker (ProjectWorktreePicker)"), css.indexOf(".file-viewer-icon-button {"));
   assert.ok(rules.length > 0);

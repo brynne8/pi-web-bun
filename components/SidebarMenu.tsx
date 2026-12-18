@@ -2,6 +2,7 @@
 
 import { Children, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
+import { ComposerPopup } from "./ComposerPopup";
 import { CheckIcon } from "./SidebarIcons";
 
 /**
@@ -135,6 +136,8 @@ export interface SidebarMenuProps {
   classic?: boolean;
   /** Shown after the items, outside the list (a classic worktree menu's "New worktree…" form). */
   footer?: ReactNode;
+  /** Items pinned under the scrolling list (a project menu's "Outside a project", "Custom path"). */
+  footerItems?: SidebarMenuItem[];
   /** Focus goes into the menu again whenever this changes (a body swapped in or out). */
   focusKey?: string;
 }
@@ -396,6 +399,7 @@ export interface SidebarMenuSurfaceProps {
   maxHeight?: string;
   classic?: boolean;
   footer?: ReactNode;
+  footerItems?: SidebarMenuItem[];
   surfaceRef?: Ref<HTMLDivElement>;
   onActivate: (action: MenuAction, shiftKey: boolean) => void;
   onClose: (reason: "outside" | "cancel") => void;
@@ -416,19 +420,19 @@ function activateOnEnter(action: MenuAction, onActivate: SidebarMenuSurfaceProps
 function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: SidebarMenuSurfaceProps["onActivate"] }) {
   const choice = item.checked !== undefined;
   const className = [
-    "sidebar-menu-item",
+    "composer-popup-row",
     choice ? "is-choice" : "",
     item.danger ? "is-danger" : "",
-    item.checked ? "is-checked" : "",
+    item.checked ? "is-active" : "",
   ].filter(Boolean).join(" ");
-  const labelClassName = ["sidebar-menu-label", item.mono ? "is-mono" : "", item.path ? "is-path" : ""].filter(Boolean).join(" ");
+  const labelClassName = ["composer-popup-row-label", item.mono ? "is-mono" : "", item.path ? "is-path" : ""].filter(Boolean).join(" ");
   let trailing: ReactNode = null;
   if (item.disabled && item.disabledReason) {
-    trailing = <span className="sidebar-menu-note">{item.disabledReason}</span>;
+    trailing = <span className="composer-popup-row-note">{item.disabledReason}</span>;
   } else if (item.note) {
-    trailing = <span className="sidebar-menu-note">{item.note}</span>;
+    trailing = <span className="composer-popup-row-note">{item.note}</span>;
   } else if (item.shortcut) {
-    trailing = <kbd className="sidebar-menu-shortcut">{item.shortcut}</kbd>;
+    trailing = <kbd className="composer-popup-row-shortcut">{item.shortcut}</kbd>;
   }
   const button = (
     <button
@@ -444,8 +448,8 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
       onClick={(event) => onActivate(item, event.shiftKey)}
       onKeyDown={activateOnEnter(item, onActivate)}
     >
-      <span className="sidebar-menu-icon">
-        {choice && item.checked ? <CheckIcon size={13} /> : item.checkbox || !choice ? item.icon : null}
+      <span className="composer-popup-row-icon">
+        {choice && item.checked ? <CheckIcon size={10} /> : item.checkbox || !choice ? item.icon : null}
       </span>
       <span className={labelClassName}>{item.path ? <span>{item.label}</span> : item.label}</span>
       {item.badge}
@@ -455,7 +459,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
   const secondary = item.secondary;
   if (!secondary) return button;
   return (
-    <div className={choice ? "sidebar-menu-row is-choice" : "sidebar-menu-row"} role="none">
+    <div className={`composer-popup-row-group${choice ? " is-choice" : ""}${item.checked ? " is-active" : ""}`} role="none">
       {button}
       <button
         type="button"
@@ -465,7 +469,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
         tabIndex={-1}
         title={secondary.label}
         data-sidebar-menu-item=""
-        className={secondary.danger ? "sidebar-menu-secondary is-danger" : "sidebar-menu-secondary"}
+        className={secondary.danger ? "composer-popup-row-secondary is-danger" : "composer-popup-row-secondary"}
         onClick={(event) => onActivate(secondary, event.shiftKey)}
         onKeyDown={activateOnEnter(secondary, onActivate)}
       >
@@ -494,65 +498,84 @@ export function SidebarMenuSurface({
   maxHeight,
   classic = false,
   footer,
+  footerItems,
   surfaceRef,
   onActivate,
   onClose,
 }: SidebarMenuSurfaceProps) {
   const custom = hasCustomMenuBody(children);
+  const pinned = !custom && footerItems ? footerItems : [];
   const hasFooter = !custom && hasCustomMenuBody(footer);
+  const hasPinned = pinned.length > 0;
+  const footerVisible = hasPinned || hasFooter;
   const filtered = filter !== undefined && !custom && sidebarMenuHasFilter(items, filter.minChoices);
   const shown = filtered ? (filter.match ?? filterSidebarMenuItems)(items ?? [], filterQuery) : items ?? [];
-  const list = shown.map((item) => {
+  const renderItem = (item: SidebarMenuItem) => {
     if (item.type === "separator") return <div key={item.id} className="sidebar-menu-separator" role="separator" />;
     if (item.type === "header") return <div key={item.id} className="sidebar-menu-header" role="presentation">{item.label}</div>;
     if (item.type === "custom") return <div key={item.id} className="sidebar-menu-custom" role="none">{item.content}</div>;
     return <MenuItemButton key={item.id} item={item} onActivate={onActivate} />;
-  });
-  // A menu holds only its items: the field and what it found stand before
-  // the list, a footer after it, inside a dialog (the sheet is one already).
-  const body = custom ? children : filtered || hasFooter ? (
+  };
+  const list = shown.map(renderItem);
+  // The field and what it found stay in the popup's fixed header, the footer
+  // below the list, and only the rows scroll between them. The sheet keeps
+  // the older single scrolling body under its own title and Cancel button.
+  const header = !custom && filtered ? (
     <>
       {/* On a phone the field takes no focus by itself: the keyboard would cover the sheet. */}
-      {filtered && (
-        <div className="sidebar-menu-filter">
-          <input
-            className="sidebar-menu-filter-input"
-            value={filterQuery}
-            placeholder={filter.placeholder}
-            aria-label={filter.placeholder}
-            autoComplete="off"
-            spellCheck={false}
-            data-sidebar-menu-filter=""
-            data-sidebar-menu-autofocus={sheet ? undefined : ""}
-            onChange={(event) => onFilterQueryChange?.(event.target.value)}
-          />
-        </div>
-      )}
-      {filtered && (
-        <div role="status">
-          {filterQuery.trim() && !shown.some(isChoice) && <div className="sidebar-menu-empty">{filter.emptyLabel}</div>}
-        </div>
-      )}
-      <div role="menu" aria-label={ariaLabel}>{list}</div>
+      <div className="composer-popup-search">
+        <input
+          className="composer-popup-search-input"
+          value={filterQuery}
+          placeholder={filter.placeholder}
+          aria-label={filter.placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          data-sidebar-menu-filter=""
+          data-sidebar-menu-autofocus={sheet ? undefined : ""}
+          onChange={(event) => onFilterQueryChange?.(event.target.value)}
+        />
+      </div>
+      <div role="status">
+        {filterQuery.trim() && !shown.some(isChoice) && <div className="sidebar-menu-empty">{filter.emptyLabel}</div>}
+      </div>
+    </>
+  ) : undefined;
+  const body = custom ? children : filtered || footerVisible ? (
+    <div role="menu" aria-label={ariaLabel}>{list}</div>
+  ) : list;
+  const footerNode = footerVisible ? (
+    <>
+      {hasPinned && <div className="sidebar-menu-footer-menu" role="menu" aria-label={ariaLabel}>{pinned.map(renderItem)}</div>}
       {hasFooter && footer}
     </>
-  ) : list;
-  const menuRole = custom || filtered || hasFooter ? undefined : "menu";
+  ) : undefined;
+  const menuRole = custom || filtered || footerVisible ? undefined : "menu";
 
   if (!sheet) {
     return (
-      <div
+      <ComposerPopup
         ref={surfaceRef}
         className={classic ? "sidebar-menu is-classic" : "sidebar-menu"}
         role={menuRole ?? "dialog"}
         aria-label={ariaLabel}
         style={{ width, maxHeight }}
+        header={header}
+        footer={footerNode}
         {...isolateEvents}
       >
         {body}
-      </div>
+      </ComposerPopup>
     );
   }
+
+  const sheetBody = custom ? children : filtered || footerVisible ? (
+    <>
+      {header}
+      <div role="menu" aria-label={ariaLabel}>{list}</div>
+      {footerNode}
+    </>
+  ) : list;
 
   return (
     <div className="sidebar-sheet-layer" {...isolateEvents}>
@@ -561,7 +584,7 @@ export function SidebarMenuSurface({
       <div className="sidebar-sheet-backdrop" aria-hidden="true" onClick={() => onClose("outside")} />
       <div ref={surfaceRef} className="sidebar-sheet" role="dialog" aria-modal="true" aria-label={ariaLabel}>
         {title ? <div className="sidebar-sheet-title">{title}</div> : null}
-        <div className="sidebar-sheet-body" role={menuRole} aria-label={menuRole ? ariaLabel : undefined}>{body}</div>
+        <div className="sidebar-sheet-body" role={menuRole} aria-label={menuRole ? ariaLabel : undefined}>{sheetBody}</div>
         <button
           type="button"
           className="sidebar-sheet-cancel"
@@ -592,6 +615,7 @@ export function SidebarMenu({
   maxHeight,
   classic = false,
   footer,
+  footerItems,
   focusKey = "",
 }: SidebarMenuProps) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -794,6 +818,7 @@ export function SidebarMenu({
       maxHeight={maxHeight}
       classic={classic}
       footer={footer}
+      footerItems={footerItems}
       surfaceRef={surfaceRef}
       onActivate={(item, shiftKey) => activateRef.current(item, shiftKey)}
       onClose={(reason) => onCloseRef.current(reason)}

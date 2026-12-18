@@ -46,9 +46,17 @@ test("management remains reachable while loading and when the skill list is empt
 });
 
 test("four or five rows fit above a typical composer; the visual keyboard and a tall draft cap the list", () => {
-  assert.equal(mobileSkillHeight(630, 450, false), 61 + 4 * 44);
-  assert.equal(mobileSkillHeight(844, 700, false), 61 + 5 * 44);
-  assert.equal(mobileSkillHeight(384, 245, true), 49 + 3 * 44);
+  assert.equal(mobileSkillHeight(630, 450, false), 105 + 3 * 44);
+  assert.equal(mobileSkillHeight(844, 700, false), 105 + 5 * 44);
+  assert.equal(mobileSkillHeight(384, 245, true), 93 + 2 * 44);
   assert.equal(mobileSkillHeight(384, 87, true), 87);
   assert.equal(mobileSkillHeight(174, 100, true), 87);
+});
+
+test("Manage skills sits in the pinned footer, outside the scrolling skill list", () => {
+  const html = render();
+  const footer = html.indexOf('<div class="composer-popup-footer">');
+  assert.ok(footer > 0, "renders a pinned footer");
+  assert.match(html.slice(footer), /class="mobile-skill-manage"/);
+  assert.doesNotMatch(html.slice(0, footer), /mobile-skill-manage/);
 });

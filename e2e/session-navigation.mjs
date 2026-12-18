@@ -160,7 +160,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await row(page, b.id).click({ button: "right" });
     const menu = page.getByRole("menu", { name: "Session actions" });
     await menu.waitFor();
-    const items = await menu.getByRole("menuitem").locator(".sidebar-menu-label").allTextContents();
+    const items = await menu.getByRole("menuitem").locator(".composer-popup-row-label").allTextContents();
     // After the actions that manage the session, beside Insert into chat (which
     // only adds a chip), just before Delete; never first (it would take the focus).
     assert.deepEqual(items.slice(-3), ["Insert into chat", "Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
@@ -199,7 +199,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await trigger.click();
     await menu.waitFor();
     // This menu focuses its first item as it opens, then roves through the items.
-    const activeItem = () => menu.locator('[role="menuitem"]:focus .sidebar-menu-label').textContent();
+    const activeItem = () => menu.locator('[role="menuitem"]:focus .composer-popup-row-label').textContent();
     assert.equal(await activeItem(), items[0], "opening the menu focuses its first item");
     await page.keyboard.press("ArrowDown");
     assert.equal(await activeItem(), items[1], "ArrowDown moves to the next item");

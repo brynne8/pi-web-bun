@@ -77,7 +77,7 @@ test("the menu waits for the client before portaling, so server markup is empty"
 
 test("desktop menu markup: menu roles, check marks, shortcuts, notes and disabled reasons", () => {
   const html = surface();
-  assert.match(html, /^<div class="sidebar-menu" role="menu" aria-label="Session actions" style="width:208px">/);
+  assert.match(html, /^<div class="composer-popup sidebar-menu" role="menu" aria-label="Session actions" style="width:208px">/);
   assert.match(html, /<div class="sidebar-menu-header" role="presentation">New session in which worktree\?<\/div>/);
   assert.match(html, /<div class="sidebar-menu-separator" role="separator"><\/div>/);
 
@@ -85,34 +85,34 @@ test("desktop menu markup: menu roles, check marks, shortcuts, notes and disable
   assert.match(pin, /role="menuitem"/);
   assert.match(pin, /tabindex="-1"/);
   assert.match(pin, /aria-keyshortcuts="P"/);
-  assert.match(pin, /<kbd class="sidebar-menu-shortcut">P<\/kbd>/);
-  assert.match(pin, /<span class="sidebar-menu-icon"><svg[^>]*aria-hidden="true"/);
+  assert.match(pin, /<kbd class="composer-popup-row-shortcut">P<\/kbd>/);
+  assert.match(pin, /<span class="composer-popup-row-icon"><svg[^>]*aria-hidden="true"/);
 
   const main = html.match(/<button[^>]*aria-checked="true"[^>]*>.*?<\/button>/)?.[0] ?? "";
   assert.match(main, /role="menuitemradio"/);
-  assert.match(main, /class="sidebar-menu-item is-choice is-checked"/);
-  assert.match(main, /<span class="sidebar-menu-label is-mono">main<\/span>/);
-  assert.match(main, /<span class="sidebar-menu-note">main<\/span>/);
+  assert.match(main, /class="composer-popup-row is-choice is-active"/);
+  assert.match(main, /<span class="composer-popup-row-label is-mono">main<\/span>/);
+  assert.match(main, /<span class="composer-popup-row-note">main<\/span>/);
   assert.match(main, /<path d="M20 6 9 17l-5-5"><\/path>/, "a checked choice shows the check mark");
 
   const feature = html.match(/<button[^>]*aria-checked="false"[^>]*>.*?<\/button>/)?.[0] ?? "";
   assert.match(feature, /role="menuitemradio"/);
-  assert.match(feature, /<span class="sidebar-menu-icon"><\/span>/, "an unchecked choice keeps an empty slot");
+  assert.match(feature, /<span class="composer-popup-row-icon"><\/span>/, "an unchecked choice keeps an empty slot");
   assert.match(feature, /title="\/work\/app-worktrees\/feature-x"/, "a tooltip shows what the label shortens");
   assert.doesNotMatch(main, /title=/);
 
   const archive = html.match(/<button[^>]*aria-disabled="true"[^>]*>.*?<\/button>/)?.[0] ?? "";
   assert.match(archive, /Archive/);
-  assert.match(archive, /<span class="sidebar-menu-note">Running<\/span>/);
-  assert.doesNotMatch(archive, /sidebar-menu-shortcut|aria-keyshortcuts/, "the reason replaces the shortcut");
+  assert.match(archive, /<span class="composer-popup-row-note">Running<\/span>/);
+  assert.doesNotMatch(archive, /composer-popup-row-shortcut|aria-keyshortcuts/, "the reason replaces the shortcut");
 
-  assert.match(html, /<button[^>]*class="sidebar-menu-item is-danger"[^>]*>.*?Delete…/);
+  assert.match(html, /<button[^>]*class="composer-popup-row is-danger"[^>]*>.*?Delete…/);
   assert.equal((html.match(/data-sidebar-menu-item=""/g) ?? []).length, 5);
 });
 
 test("desktop width is configurable and a custom body is a dialog, not a menu", () => {
   const html = surface({ width: 240, children: h("form", null, h("input", { placeholder: "Branch name" })) });
-  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" style="width:240px">/);
+  assert.match(html, /^<div class="composer-popup sidebar-menu" role="dialog" aria-label="Session actions" style="width:240px">/);
   assert.match(html, /<form><input placeholder="Branch name"\/><\/form>/);
   assert.doesNotMatch(html, /role="menuitem"/);
 });
@@ -139,13 +139,13 @@ test("conditional bodies that are all off are no body: the items show", () => {
   for (const children of [undefined, null, false, [false, false], [null, undefined]]) {
     assert.equal(hasCustomMenuBody(children), false, JSON.stringify(children));
     const html = surface({ children });
-    assert.match(html, /^<div class="sidebar-menu" role="menu"/);
+    assert.match(html, /^<div class="composer-popup sidebar-menu" role="menu"/);
     assert.equal((html.match(/data-sidebar-menu-item=""/g) ?? []).length, 5);
     const sheet = surface({ sheet: true, children });
     assert.match(sheet, /<div class="sidebar-sheet-body" role="menu" aria-label="Session actions">/);
   }
   assert.equal(hasCustomMenuBody([false, h("form")]), true);
-  assert.match(surface({ children: [false, h("form", { key: "form" })] }), /^<div class="sidebar-menu" role="dialog"[^>]*><form><\/form><\/div>$/);
+  assert.match(surface({ children: [false, h("form", { key: "form" })] }), /^<div class="composer-popup sidebar-menu" role="dialog"[^>]*><div class="composer-popup-body"><form><\/form><\/div><\/div>$/);
 });
 
 test("desktop placement: at a point, flipping like a native context menu, then clamped", () => {
@@ -292,22 +292,42 @@ test("a filter shows once a menu has enough choices, and narrows only the choice
   assert.deepEqual(ids("nothing"), ["separator", "open-folder"]);
 });
 
+test("pinned footer items sit under the scrolling list, not inside it", () => {
+  const html = surface({
+    classic: true,
+    items: [{ type: "item", id: "app", label: "~/work/app", mono: true, path: true, checked: true, onSelect: noop }],
+    footerItems: [
+      { type: "item", id: "default-directory", label: "Outside a project", onSelect: noop },
+      { type: "item", id: "open-folder", label: "Custom path", onSelect: noop },
+    ],
+  });
+  assert.match(html, /^<div class="composer-popup sidebar-menu is-classic" role="dialog" aria-label="Session actions"/);
+  const body = html.slice(html.indexOf('class="composer-popup-body"'), html.indexOf('class="composer-popup-footer"'));
+  const footer = html.slice(html.indexOf('class="composer-popup-footer"'));
+  assert.match(body, /role="menu" aria-label="Session actions"><button[^>]*data-sidebar-menu-item/);
+  assert.doesNotMatch(body, /Outside a project|Custom path/);
+  assert.match(footer, /^class="composer-popup-footer"><div class="sidebar-menu-footer-menu" role="menu" aria-label="Session actions"><button/);
+  assert.match(footer, /Outside a project/);
+  assert.match(footer, /Custom path/);
+  assert.match(footer, /data-sidebar-menu-item=""/);
+});
+
 test("a classic menu: main's dropdown look, paths cut at their left, a footer and a row of its own", () => {
   const classicItems = [
-    { type: "item", id: "app", label: "~/work/app", mono: true, path: true, title: "/home/me/work/app", checked: true, onSelect: noop },
+    { type: "item", id: "app", label: "~/work/app", path: true, title: "/home/me/work/app", checked: true, onSelect: noop },
     { type: "custom", id: "feature", content: h("div", { className: "question" }, h("button", { type: "button", "data-sidebar-menu-item": "" }, "Force")) },
     { type: "item", id: "default", label: "Use default directory", onSelect: noop },
   ];
   const html = surface({ classic: true, items: classicItems, footer: h("form", { className: "footer" }, "New worktree") });
   // A footer stands after the list, so the surface is a dialog holding a menu.
-  assert.match(html, /^<div class="sidebar-menu is-classic" role="dialog" aria-label="Session actions"[^>]*><div role="menu" aria-label="Session actions">/);
-  assert.match(html, /<\/div><form class="footer">New worktree<\/form><\/div>$/);
+  assert.match(html, /^<div class="composer-popup sidebar-menu is-classic" role="dialog" aria-label="Session actions"[^>]*><div class="composer-popup-body"><div role="menu" aria-label="Session actions">/);
+  assert.match(html, /<\/div><\/div><div class="composer-popup-footer"><form class="footer">New worktree<\/form><\/div><\/div>$/);
   // A path is cut at its left, the text kept left to right.
-  assert.match(html, /<span class="sidebar-menu-label is-mono is-path"><span>~\/work\/app<\/span><\/span>/);
+  assert.match(html, /<span class="composer-popup-row-label is-path"><span>~\/work\/app<\/span><\/span>/);
   // A custom entry shows as given, in its place.
   assert.match(html, /<div class="sidebar-menu-custom" role="none"><div class="question"><button type="button" data-sidebar-menu-item="">Force<\/button><\/div><\/div>/);
   // Without a footer a classic menu is a plain menu; a sheet never takes the look.
-  assert.match(surface({ classic: true }), /^<div class="sidebar-menu is-classic" role="menu"/);
+  assert.match(surface({ classic: true }), /^<div class="composer-popup sidebar-menu is-classic" role="menu"/);
   assert.doesNotMatch(surface({ classic: true, sheet: true }), /is-classic/);
   // A filter may ask for more choices.
   assert.equal(sidebarMenuHasFilter(projectMenu, 9), false);
@@ -317,7 +337,7 @@ test("a classic menu: main's dropdown look, paths cut at their left, a footer an
 test("filter markup: a field above the list, the empty label, focus only on a desktop", () => {
   // A menu holds only items: the field and the empty label stand before it, in a dialog.
   const html = surface({ items: projectMenu, filter, filterQuery: "" });
-  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" style="width:208px"><div class="sidebar-menu-filter"><input class="sidebar-menu-filter-input" placeholder="Filter projects…" aria-label="Filter projects…" [^>]*data-sidebar-menu-filter="" data-sidebar-menu-autofocus="" value=""\/><\/div><div role="status"><\/div><div role="menu" aria-label="Session actions"><button/);
+  assert.match(html, /^<div class="composer-popup sidebar-menu" role="dialog" aria-label="Session actions" style="width:208px"><div class="composer-popup-header"><div class="composer-popup-search"><input class="composer-popup-search-input" placeholder="Filter projects…" aria-label="Filter projects…" [^>]*data-sidebar-menu-filter="" data-sidebar-menu-autofocus="" value=""\/><\/div><div role="status"><\/div><\/div><div class="composer-popup-body"><div role="menu" aria-label="Session actions"><button/);
   assert.equal((html.match(/role="menu"/g) ?? []).length, 1);
   assert.equal((html.match(/role="menuitemradio"/g) ?? []).length, 8);
   const narrowed = surface({ items: projectMenu, filter, filterQuery: "pi-web" });
@@ -325,13 +345,13 @@ test("filter markup: a field above the list, the empty label, focus only on a de
   assert.match(narrowed, /Open another project…/);
   assert.doesNotMatch(narrowed, /sidebar-menu-empty/);
   const none = surface({ items: projectMenu, filter, filterQuery: "nothing" });
-  assert.match(none, /<\/div><div role="status"><div class="sidebar-menu-empty">No matching projects<\/div><\/div><div role="menu" aria-label="Session actions"><div class="sidebar-menu-separator" role="separator"><\/div>/);
+  assert.match(none, /<\/div><div role="status"><div class="sidebar-menu-empty">No matching projects<\/div><\/div><\/div><div class="composer-popup-body"><div role="menu" aria-label="Session actions"><div class="sidebar-menu-separator" role="separator"><\/div>/);
   // A phone's keyboard would cover the sheet: the field waits for a tap. The sheet is the dialog.
   const sheet = surface({ sheet: true, items: projectMenu, filter, filterQuery: "" });
-  assert.match(sheet, /<div class="sidebar-sheet-body"><div class="sidebar-menu-filter"><input [^>]*data-sidebar-menu-filter="" value=""\/><\/div><div role="status"><\/div><div role="menu" aria-label="Session actions"><button/);
+  assert.match(sheet, /<div class="sidebar-sheet-body"><div class="composer-popup-search"><input [^>]*data-sidebar-menu-filter="" value=""\/><\/div><div role="status"><\/div><div role="menu" aria-label="Session actions"><button/);
   // Too few choices, or a custom body: no field.
-  assert.doesNotMatch(surface({ items: projectMenu.slice(1), filter }), /sidebar-menu-filter/);
-  assert.doesNotMatch(surface({ items: projectMenu, filter, children: h("input") }), /sidebar-menu-filter/);
+  assert.doesNotMatch(surface({ items: projectMenu.slice(1), filter }), /composer-popup-search/);
+  assert.doesNotMatch(surface({ items: projectMenu, filter, children: h("input") }), /composer-popup-search/);
   // A footer form under a filtered list is marked too, after the filter in
   // the page: when it swaps in, its own field takes the focus
   // (menuBodyFocusTarget), not the filter above the list.
@@ -362,9 +382,9 @@ test("an item's secondary action is its own menu item at the row's end; a badge 
     { type: "item", id: "app", label: "app", checked: true, note: "Workspace", badge: h("span", { className: "badge" }, "2"), onSelect: noop },
   ];
   const html = surface({ items: removeItems });
-  assert.match(html, /<div class="sidebar-menu-row is-choice" role="none"><button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" title="\/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="sidebar-menu-item is-choice">[\s\S]*?<\/button><button type="button" role="menuitem" aria-label="Remove worktree checkout \/work\/app-worktrees\/feature-x" tabindex="-1" title="Remove worktree checkout \/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="sidebar-menu-secondary is-danger"><svg/);
-  assert.match(html, /aria-label="Remove busy" aria-disabled="true" tabindex="-1"[^>]*class="sidebar-menu-secondary"/);
+  assert.match(html, /<div class="composer-popup-row-group is-choice" role="none"><button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" title="\/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row is-choice">[\s\S]*?<\/button><button type="button" role="menuitem" aria-label="Remove worktree checkout \/work\/app-worktrees\/feature-x" tabindex="-1" title="Remove worktree checkout \/work\/app-worktrees\/feature-x" data-sidebar-menu-item="" class="composer-popup-row-secondary is-danger"><svg/);
+  assert.match(html, /aria-label="Remove busy" aria-disabled="true" tabindex="-1"[^>]*class="composer-popup-row-secondary"/);
   // Arrow keys reach both: each is a data-sidebar-menu-item.
   assert.equal((html.match(/data-sidebar-menu-item=""/g) ?? []).length, 5);
-  assert.match(html, /<span class="sidebar-menu-label">app<\/span><span class="badge">2<\/span><span class="sidebar-menu-note">Workspace<\/span>/);
+  assert.match(html, /<span class="composer-popup-row-label">app<\/span><span class="badge">2<\/span><span class="composer-popup-row-note">Workspace<\/span>/);
 });

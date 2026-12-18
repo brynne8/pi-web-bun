@@ -4,6 +4,7 @@ import { ActionIcon } from "./ActionIcon";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { ComposerPopup } from "./ComposerPopup";
 import { SelectorRow } from "./SelectorRow";
 import { chooseModel } from "@/lib/model-selector-choose";
 
@@ -325,7 +326,7 @@ export function ModelSelector({
           : { left: anchorRect.left, width: "max-content", minWidth: anchorRect.width, maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
 
         return (
-          <div
+          <ComposerPopup
             ref={panelRef}
             role="listbox"
             className={openAbove ? "motion-open-up" : "motion-open-down"}
@@ -335,16 +336,9 @@ export function ModelSelector({
               ...verticalPosition,
               ...horizontalPosition,
               zIndex: 500,
-              display: "flex",
-              flexDirection: "column",
               maxHeight,
-              overflow: "hidden",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              background: "var(--bg)",
-              boxShadow: openAbove ? "0 -4px 16px rgba(0,0,0,0.10)" : "0 4px 16px rgba(0,0,0,0.10)",
             }}
-          >
+            header={<>
             {onShowAll && (
               <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 8px 0", fontSize: 11 }}>
                 {[false, true].map((all) => (
@@ -371,8 +365,9 @@ export function ModelSelector({
               </div>
             )}
             {showFilter && (
-              <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
+              <div className="composer-popup-search">
                 <input
+                  className="composer-popup-search-input"
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
                   onKeyDown={(event) => {
@@ -388,23 +383,17 @@ export function ModelSelector({
                   autoFocus={!isMobile}
                   autoComplete="off"
                   spellCheck={false}
-                  style={{
-                    boxSizing: "border-box",
-                    width: "100%",
-                    minWidth: isMobile ? 0 : 220,
-                    padding: "5px 8px",
-                    border: "1px solid var(--border)",
-                    borderRadius: 5,
-                    outline: "none",
-                    background: "var(--bg)",
-                    color: "var(--text)",
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 11,
-                  }}
+                  style={{ minWidth: isMobile ? 0 : 220 }}
                 />
               </div>
             )}
-            <div style={{ minHeight: 0, overflowY: "auto" }}>
+            </>}
+            footer={onManage && <button type="button" className="composer-manage-models" onClick={() => {
+              setOpen(false);
+              setFilter("");
+              onManage();
+            }}>{t("chat.manageModels")}</button>}
+          >
               {onClear && !filter.trim() && (
                 <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
                   setOpen(false);
@@ -448,13 +437,7 @@ export function ModelSelector({
                   })}
                 </div>
               ))}
-            </div>
-            {onManage && <button type="button" className="composer-manage-models" onClick={() => {
-              setOpen(false);
-              setFilter("");
-              onManage();
-            }}>{t("chat.manageModels")}</button>}
-          </div>
+          </ComposerPopup>
         );
       })()}
     </div>
@@ -462,5 +445,5 @@ export function ModelSelector({
 }
 
 function OptionLabel({ label }: { label: string }) {
-  return <span className="model-option-name" title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
+  return <span className="model-option-name composer-popup-row-label" title={label}>{label}</span>;
 }

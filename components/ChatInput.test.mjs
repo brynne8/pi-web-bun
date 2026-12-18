@@ -1306,7 +1306,7 @@ test("selector rows keep the default star and the floating save button in one gu
   // Hidden until hover or focus, but kept out of the row's text by the gutter.
   assert.match(savable, /opacity:0/);
   assert.match(savable, /tabindex="-1"/);
-  assert.match(savable, /padding:7px 36px 7px 12px/);
+  assert.match(savable, /class="composer-popup-row has-gutter"/);
   assert.doesNotMatch(savable, /aria-label="Default"/);
 
   // The default row shows a static marker in the same spot and no button.
@@ -1317,13 +1317,19 @@ test("selector rows keep the default star and the floating save button in one gu
 
   const plain = row({});
   assert.doesNotMatch(plain, /Save as default|aria-label="Default"/);
-  assert.match(plain, /padding:7px 12px/);
+  assert.match(plain, /class="composer-popup-row"/);
   // Rows without a star still line up with starred ones in the same menu.
-  assert.match(row({ gutter: true }), /padding:7px 36px 7px 12px/);
+  assert.match(row({ gutter: true }), /class="composer-popup-row has-gutter"/);
 
   const active = row({ active: true });
   assert.match(active, /aria-selected="true"/);
   assert.doesNotMatch(active, /border-left/);
+
+  // Children stay flex items, so a label and a note line up as the row's columns.
+  const labelled = React.createElement("span", { className: "composer-popup-row-label" }, "Alpha");
+  const note = React.createElement("span", { className: "composer-popup-row-note" }, "Manual only");
+  const marked = renderToStaticMarkup(React.createElement(SelectorRow, { active: false, onSelect: () => {}, trailing: note }, labelled));
+  assert.match(marked, /<span class="composer-popup-row-label">Alpha<\/span><span class="composer-popup-row-note">Manual only<\/span><\/button>/);
 });
 
 test("grows the composer to its text and hides the scrollbar until the text is taller than the box", () => {

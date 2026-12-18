@@ -33,11 +33,14 @@ export function SelectorRow({
   onSelect,
   star,
   gutter = Boolean(star),
+  trailing,
   children,
 }: {
   active: boolean;
   onSelect: () => void;
   star?: SelectorRowStar;
+  /** A quiet marker after the label, never part of its ellipsis (a manual-only skill). */
+  trailing?: React.ReactNode;
   /** Keep room for the star so it never covers the row's text; pass it to every row of a menu that has stars so they line up. */
   gutter?: boolean;
   children: ReactNode;
@@ -50,16 +53,12 @@ export function SelectorRow({
 
   return (
     <div
-      className="hover-fade"
+      className={`hover-fade composer-popup-row-group${active ? " is-active" : ""}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
-      }}
-      style={{
-        position: "relative",
-        background: active ? "var(--bg-selected)" : hovered ? "var(--bg-hover)" : "transparent",
       }}
     >
       <button
@@ -67,19 +66,13 @@ export function SelectorRow({
         role="option"
         aria-selected={active}
         onClick={onSelect}
-        style={{
-          display: "flex", alignItems: "center", gap: 8,
-          width: "100%", minWidth: 0, padding: gutter ? "7px 36px 7px 12px" : "7px 12px",
-          border: "none", background: "none",
-          color: active ? "var(--text)" : "var(--text-muted)",
-          cursor: "pointer", fontSize: 12, fontWeight: active ? 600 : 400,
-          textAlign: "left", whiteSpace: "nowrap",
-        }}
+        className={`composer-popup-row${active ? " is-active" : ""}${gutter ? " has-gutter" : ""}`}
       >
-        {active
-          ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }} aria-hidden="true"><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>
-          : <span style={{ width: 10, flexShrink: 0 }} />}
+        <span className="composer-popup-row-icon" aria-hidden="true">
+          {active && <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1.5 5 4 7.5 8.5 2.5" /></svg>}
+        </span>
         {children}
+        {trailing}
       </button>
       {star?.isDefault && (
         <span
