@@ -517,6 +517,9 @@ type ReadOptions = {
   keepPagedWindow?: boolean;
 };
 
+// A switch away can unmount the caller before pi finishes moving the branch.
+const pendingBranchMoves = new Map<string, Promise<{ cancelled?: boolean }>>();
+
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
@@ -1058,7 +1061,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const afterRun = !agentRunningRef.current;
     try {
       if (showLoading) setLoading(true);
+      const move = pendingBranchMoves.get(sid);
+      if (move) await move.catch(() => undefined);
       const res = await fetch(sessionViewReadUrl(sid, options?.force));
+      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return { status: "stale" };
       if (res.status === 404) {
         if (showLoading) {
           setData(null);
@@ -1076,7 +1082,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json() as SessionData;
-      if (sessionIdRef.current !== sid) return { status: "stale" };
+      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return { status: "stale" };
       // A run ended while this read was out: its snapshot lacks the run's last
       // messages, so read again rather than show it.
       if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, showLoading, includeState, options);
@@ -1097,21 +1103,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         && entryIdsRef.current.length > 0
         && entryIdsRef.current.length === messagesRef.current.length
         && snapshotCoversLoadedEntries(cached, entryIdsRef.current));
-      // The revision names the read source as well as the file (`lib/session-revision.ts`), and
-      // opening a session appends a non-message entry (a `thinking_level_change`), so the token
-      // changes although no message arrived: every entry this read returned already sits in the
-      // cached window. That says what the token would have said — nothing new to collapse for —
-      // and keeps a paged-in window (and the reading position restored into it) standing.
-      const freshInsideCached = Boolean(options?.keepPagedWindow !== false
-        && currentWindowReady && d.snapshotRevision && d.treeFormat === "summary"
-        && freshEntryIds.length > 0
-        && freshEntryIds.every((id) => cached?.entryIds.includes(id) || cached?.loadedEntryIds.includes(id)));
-      const revisionUnchanged = Boolean(
-        currentWindowReady
-        && d.snapshotRevision
-        && cached?.revision === d.snapshotRevision
-        && cached.entryIds.length >= (d.context.entryIds ?? []).length,
-      ) || freshInsideCached;
+      // Metadata can change the revision without changing the transcript. A shared
+      // ancestor is not enough: the fresh messages must end the displayed window.
+      const offset = entryIdsRef.current.length - freshEntryIds.length;
+      const revisionUnchanged = Boolean(options?.keepPagedWindow !== false
+        && currentWindowReady && d.snapshotRevision
+        && (cached?.revision === d.snapshotRevision || d.treeFormat === "summary")
+        && freshEntryIds.length > 0 && offset >= 0
+        && freshEntryIds.every((id, index) => id === entryIdsRef.current[offset + index]));
       shownRevisionRef.current = d.snapshotRevision ? { sid, revision: d.snapshotRevision } : null;
       const persistedMessages = revisionUnchanged ? messagesRef.current : d.context.messages;
       setData(revisionUnchanged
@@ -1225,6 +1224,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   loadSessionRef.current = loadSession;
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
+    const startLeaf = activeLeafIdRef.current;
     try {
       const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1" });
       if (leafId) params.set("leafId", leafId);
@@ -1237,6 +1237,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json() as { context: SessionData["context"] };
       if (sessionIdRef.current !== sid || options?.signal?.aborted || !sessionHookMountedRef.current) return;
+      if (before && (startLeaf !== activeLeafIdRef.current || before !== historyCursorRef.current)) return;
       setHistoryCursor(d.context.oldestEntryId);
       setHasEarlierMessages(d.context.hasMore);
       setEarlierTurnCount(d.context.turnsBefore ?? 0);
@@ -3011,23 +3012,32 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const canForkMissingCwd = Boolean(missingCwd) && !isNew && Boolean(session?.id)
     && session?.relation?.kind !== "subagent" && session?.relation?.kind !== "side";
 
-  const handleNavigate = useCallback(async (entryId: string): Promise<boolean> => {
+  const handleNavigate = useCallback(async (entryId: string, rememberBranch = false): Promise<boolean> => {
     if (bashRunningRef.current) return false;
     const sid = sessionIdRef.current;
-    if (!sid) return false;
+    if (!sid || pendingBranchMoves.has(sid)) return false;
+    const move = sendAgentCommand<{ cancelled?: boolean }>(sid, {
+      type: "navigate_tree",
+      targetId: entryId,
+      ...(rememberBranch ? { rememberBranch: true } : {}),
+    });
+    pendingBranchMoves.set(sid, move);
     try {
-      const result = await sendAgentCommand<{ cancelled?: boolean }>(sid, {
-        type: "navigate_tree",
-        targetId: entryId,
-      });
-      if (result?.cancelled || sessionIdRef.current !== sid) return false;
+      const result = await move;
+      if (result?.cancelled) return false;
+      deleteSessionViewSnapshot(sid);
+      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return false;
+      invalidateSessionReads(sid);
       // The branch moved: its window is what the reader is shown, not the one paged in under
       // the branch they left.
       await loadSession(sid, false, false, { keepPagedWindow: false });
       return sessionIdRef.current === sid;
     } catch (e) {
       console.error("Failed to navigate:", e);
+      if (sessionHookMountedRef.current && sessionIdRef.current === sid) setError(String(e));
       return false;
+    } finally {
+      pendingBranchMoves.delete(sid);
     }
   }, [loadSession]);
   handleNavigateRef.current = handleNavigate;
@@ -3037,14 +3047,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // appends to. Switching only the view would render the live run under
     // another branch, so the switch waits for the run like the server does.
     if (bashRunningRef.current || agentRunningRef.current || isCompacting) return;
-    setActiveLeafId(leafId);
-    const sid = sessionIdRef.current;
-    if (!sid) return;
-    await loadContext(sid, leafId);
-    if (leafId) {
-      sendAgentCommand(sid, { type: "navigate_tree", targetId: leafId }).catch(() => {});
-    }
-  }, [isCompacting, loadContext]);
+    if (leafId) await handleNavigate(leafId, true);
+  }, [isCompacting, handleNavigate]);
 
   const handleModelChange = useCallback(async (provider: string, modelId: string) => {
     if (isNew) {
@@ -3871,6 +3875,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   useLayoutEffect(() => {
     if (!session) return;
     sessionIdRef.current = session.id;
+    if (pendingBranchMoves.has(session.id)) return;
     const cached = getSessionViewSnapshot(session.id);
     if (!cached) return;
     restoredFromCacheRef.current = true;
@@ -3935,7 +3940,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // entry the UI has loaded (paged-in history included).
       const sid = sessionIdRef.current;
       const currentData = dataRef.current;
-      if (sid && currentData && currentData.sessionId === sid && currentData.snapshotRevision) {
+      if (sid && !pendingBranchMoves.has(sid) && currentData && currentData.sessionId === sid && currentData.snapshotRevision) {
         const existing = getSessionViewSnapshot(sid);
         const entryIds = entryIdsRef.current;
         const coverable = !existing || snapshotCoversLoadedEntries(existing, entryIds);

@@ -174,6 +174,8 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **模型没回答的消息，「停止」把它还给你。** 在一次什么都没产出的运行上按「停止」——没有一个字、没有一段思考、没有启动过工具——那条消息就回到输入框里，对话也退回到它之前：记录里不会留着一条没有人回答的消息，再试一次也不需要开分支。已经开始思考的运行算已经有了回答，在那里按「停止」只是停下它。被放弃的提示词仍留在会话文件里，所以分支切换器还能把它显示出来。原版把那条消息连同一条空回复留在原处，而从那条消息编辑就会在你旁边另开一个分支。（[说明](./agents/sessions.md#stop-and-the-prompt-that-got-no-reply-librpc-managerts-hooksuseagentsessionts)）
 
+**切回会话时，接着看选中的分支。** 选中一条旧分支的末尾，再切到别的会话。即使没有继续发消息，会话也已因闲置而关闭，回来时仍会打开选中的分支。如果扩展取消了切换，画面会留在原来的分支。原版在 pi 确认前就显示目标分支，重新打开文件时则从最后一条记录继续（[135b2509](https://github.com/agegr/pi-web/commit/135b2509)）。（[说明](./agents/sessions.md#in-session-branching-waits-for-the-run)）
+
 **自动压缩可以复用提示缓存。** 使用 OpenAI Responses 时，主会话可以沿用已有的对话前缀，用一次请求总结历史和当前任务的进度。原版会把两段对话分别转成文本，各发一次摘要请求。（[说明](./agents/sessions.md#cached-automatic-compaction)）
 
 **压缩会重新读取提示词文件。** 压缩对话时，会话会重新读取 `APPEND_SYSTEM.md` 和各个 `AGENTS.md`，所以你在会话进行中改过的文字，下一次请求就能读到。不跟着压缩走的那些运行，发出去的请求和原来一模一样，提供商的提示缓存因此一直命中。原版会一直沿用会话开始时的提示词，直到你输入 `/reload` 或开一个新会话。（[说明](./agents/sessions.md#a-compaction-re-reads-the-prompt-text-files-libprompt-sourcests-librpc-managerts)）

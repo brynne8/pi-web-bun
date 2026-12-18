@@ -63,9 +63,18 @@ function setup() {
     emit(event) { this.readyState = 1; this.onmessage?.({ data: JSON.stringify(event) }); }
   };
 
-  globalThis.fetch = async (requestUrl) => {
+  globalThis.fetch = async (requestUrl, init) => {
     const url = new URL(requestUrl, "http://pi.test");
     if (url.pathname.startsWith("/api/models")) return json({ models: {}, modelList: [] });
+    if (url.pathname === "/api/agent/A" && init?.body) {
+      const command = JSON.parse(init.body);
+      if (command.type === "navigate_tree") {
+        if (server.navigation) await server.navigation;
+        if (server.cancelled) return json({ success: true, data: { cancelled: true } });
+        if (command.targetId === "b2") server.entries = server.branchEntries;
+        return json({ success: true, data: { cancelled: false } });
+      }
+    }
     if (url.pathname === "/api/sessions/A") {
       const start = Math.max(0, server.entries.length - 2);
       const ids = server.entries.map(([id]) => id).join(",");
@@ -242,7 +251,64 @@ test("a new server revision replaces the wider cached snapshot cleanly", async (
   }
 });
 
-test("switching to another branch without a full read drops the stale snapshot on unmount", async () => {
+test("a revisit to a shared ancestor drops the old branch's continuation", async () => {
+  const env = setup();
+  let first, second;
+  try {
+    first = await env.mount();
+    await first.hook.result.loadContext("A", "e4", "e3");
+    await first.flush();
+    first.hook.unmount();
+    env.server.entries = env.server.entries.slice(0, 2);
+    second = await env.mount();
+    assert.deepEqual(env.texts(second.hook), ["one", "two"]);
+    assert.deepEqual(getSessionViewSnapshot("A").entryIds, ["e1", "e2"]);
+  } finally {
+    first?.hook.unmount();
+    second?.hook.unmount();
+    env.cleanup();
+  }
+});
+
+test("a cancelled branch selection keeps the working transcript", async () => {
+  const env = setup();
+  let first;
+  try {
+    first = await env.mount();
+    env.server.cancelled = true;
+    await env.server.leafChange("b2");
+    await first.flush();
+    assert.deepEqual(first.hook.result.entryIds, ["e3", "e4"]);
+  } finally {
+    first?.hook.unmount();
+    env.cleanup();
+  }
+});
+
+test("a revisit waits for a branch selection still being applied", async () => {
+  const env = setup();
+  let first, second, finish;
+  try {
+    first = await env.mount();
+    env.server.navigation = new Promise((resolve) => { finish = resolve; });
+    const move = env.server.leafChange("b2");
+    await first.flush();
+    first.hook.unmount();
+    second = await env.mount();
+    assert.deepEqual(second.hook.result.entryIds, []);
+    finish();
+    await move;
+    await second.flush();
+    assert.deepEqual(second.hook.result.entryIds, ["b1", "b2"]);
+  } finally {
+    finish?.();
+    first?.hook.unmount();
+    second?.hook.unmount();
+    env.cleanup();
+  }
+});
+
+test("switching branches caches the confirmed branch on unmount", async () => {
   const env = setup();
   let first;
   try {
@@ -251,7 +317,7 @@ test("switching to another branch without a full read drops the stale snapshot o
     await first.flush();
     assert.deepEqual(first.hook.result.entryIds, ["b1", "b2"]);
     first.hook.unmount();
-    assert.equal(getSessionViewSnapshot("A"), null);
+    assert.deepEqual(getSessionViewSnapshot("A").entryIds, ["b1", "b2"]);
   } finally {
     first?.hook.unmount();
     env.cleanup();

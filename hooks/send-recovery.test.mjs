@@ -87,6 +87,7 @@ async function setup({ fresh = false, context } = {}) {
     if (url === `/api/sessions/${sid}/state`) return json(state());
     if (url === `/api/agent/${sid}` && init.body) {
       const command = JSON.parse(init.body);
+      if (command.type === "navigate_tree") server.context = server.branchContext;
       if (command.type !== "prompt") return json({ success: true, data: null });
       prompts.push(command);
       if (command.message === "previous") return json({ success: true, data: null });
@@ -366,7 +367,6 @@ test("normal send: after a branch switch, a send the server never got comes back
     await env.server.leafChange("e5");
     await settle();
     env.hook.flush();
-    env.server.context = env.server.branchContext;
     const { sending } = await sendNormal(env);
     await env.answer("network");
     await sending;

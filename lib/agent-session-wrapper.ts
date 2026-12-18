@@ -2366,7 +2366,17 @@ export class AgentSessionWrapper {
         // move through (pi moves inside navigateTree() right after the hook); the page shows
         // Stop then only when a prompt was sent while the dialog waited.
         this.renewExtensionUiStop();
-        return { cancelled: (await this.navigateTreeKeepingToolSelection(command.targetId as string, {})).cancelled };
+        const target = command.targetId as string;
+        const { cancelled } = await this.navigateTreeKeepingToolSelection(target, {});
+        const manager = this.inner.sessionManager;
+        // SDK branch() only moves an in-memory pointer. Reopening follows the last
+        // entry. Extend a selected tip, never add a sibling at a branch point.
+        if (!cancelled && command.rememberBranch === true && manager.getLeafId() === target
+          && manager.getEntries().at(-1)?.id !== target && manager.getChildren(target).length === 0) {
+          manager.appendCustomEntry("pi-web:branch-selection");
+          invalidateSessionListCache();
+        }
+        return { cancelled };
       }
 
       case "set_thinking_level": {
