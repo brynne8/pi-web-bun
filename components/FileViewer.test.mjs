@@ -65,6 +65,19 @@ test("the source view renders and highlights a window, never every line", () => 
   assert.match(source, /sourceVirtual\.scrollToLine|scrollToSourceLine\(activeMatch\.line\)/);
 });
 
+test("a JSON file opens indented, and one that does not parse stays as written", () => {
+  const display = (content, filePath = "/tmp/data.json") => decideFileDisplay({
+    filePath, data: { content, language: "json" }, displayMode: "source", hasGitDiff: false, isDeletedDiff: false, isDelimitedTablePath,
+  });
+
+  assert.equal(display('{"a":1,"b":[2,3]}').viewerContent, '{\n  "a": 1,\n  "b": [\n    2,\n    3\n  ]\n}');
+  assert.deepEqual(display('{"a":1}').sourceLines, ["{", '  "a": 1', "}"]);
+  // A truncated read, a JSONL file and an unknown extension keep their lines.
+  assert.equal(display('{"a":1,{"b"').viewerContent, '{"a":1,{"b"');
+  assert.equal(display('{"a":1}\n{"b":2}', "/tmp/log.jsonl").viewerContent, '{"a":1}\n{"b":2}');
+  assert.equal(display('{"a":1}', "/tmp/data.txt").viewerContent, '{"a":1}');
+});
+
 test("the source gutter stays pinned and shares the code line's height", () => {
   const codeBlock = source.slice(source.indexOf("export const FILE_CODE_STYLE"), source.indexOf("export const fileViewerDarkTheme"));
   const gutterBlock = source.slice(source.indexOf("export const FILE_LINE_NUMBER_STYLE"), source.indexOf("type SourceCodeRendererProps"));

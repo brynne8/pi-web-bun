@@ -37,6 +37,16 @@ export interface FileDisplayDecision {
   showLoadMore: boolean;
 }
 
+// A JSON file whose text parses is shown indented; JSONL lines stay as written.
+function prettyJson(content: string, filePath: string): string {
+  if (!/\.json$/i.test(filePath)) return content;
+  try {
+    return JSON.stringify(JSON.parse(content), null, 2);
+  } catch {
+    return content;
+  }
+}
+
 /**
  * Which of the three views a file takes. A table shows a loaded prefix too, without
  * its cut last record; an HTML preview fetches the whole file up to
@@ -46,7 +56,7 @@ export interface FileDisplayDecision {
 export function decideFileDisplay(input: FileDisplayInput): FileDisplayDecision {
   const isBinary = input.data?.binary === true;
   const isDelimitedTable = !isBinary && input.isDelimitedTablePath(input.filePath);
-  const viewerContent = input.data?.content ?? "";
+  const viewerContent = prettyJson(input.data?.content ?? "", input.filePath);
   const sourceLines = viewerContent.split("\n");
   const language = input.data?.language ?? "text";
   const isHtml = !isBinary && language === "html";
