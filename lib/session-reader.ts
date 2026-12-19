@@ -21,6 +21,7 @@ import { readSubagentRun, settleOrphanedSubagentStatus, SUBAGENT_META_TYPE } fro
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner.ts";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared.ts";
 import { isRecord } from "./is-record.ts";
+import { base64DecodedBytes } from "./image-content.ts";
 
 export { getAgentDir };
 
@@ -892,9 +893,10 @@ function settingsThrough(leaf: SessionEntry | undefined, lookup: EntryLookup, ma
 export interface BuildSessionContextOptions {
   deferThinking?: boolean;
   deferToolResultImages?: boolean;
+  deferUploads?: boolean;
   tail?: number;
   excludeLeaf?: boolean;
-  /** Session id used to build lazy URLs for historical tool-result images. */
+  /** Session id used to build lazy URLs for historical images. */
   sessionId?: string;
 }
 
@@ -1141,16 +1143,17 @@ function base64ImageInfo(block: unknown): { bytes: number; mime?: string } | nul
   }
   if (!data) return null;
 
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return { bytes: Math.max(0, Math.floor(data.length * 3 / 4) - padding), mime };
+  return { bytes: base64DecodedBytes(data), mime };
 }
 
-function deferToolResultBase64Images(
+function deferHistoryImages(
   message: AgentMessage,
   sessionId: string | undefined,
   entryId: string,
 ): AgentMessage {
-  if (message.role !== "toolResult") return message;
+  if (message.role !== "toolResult" && message.role !== "user") return message;
+  if (typeof message.content === "string") return message;
+  const endpoint = message.role === "user" ? "user-image" : "tool-result-image";
 
   let omitted = 0;
   let bytes = 0;
@@ -1159,8 +1162,7 @@ function deferToolResultBase64Images(
     const image = base64ImageInfo(block);
     if (!image) return [block];
 
-    // Keep the initial history response small, but preserve an image block that
-    // the browser can load only when its collapsed tool result is expanded.
+    // The original block index must match the raw entry, including its text blocks.
     if (
       sessionId &&
       image.mime &&
@@ -1171,11 +1173,13 @@ function deferToolResultBase64Images(
       const source: SourceImageContent["source"] = {
         type: "url",
         media_type: image.mime,
-        url: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/tool-result-image?blockIndex=${blockIndex}`,
+        ...(message.role === "user" ? { uploadBytes: image.bytes } : {}),
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/${endpoint}?blockIndex=${blockIndex}`,
       };
       return [{ type: "image", source } satisfies SourceImageContent];
     }
 
+    if (message.role === "user") return [block];
     // Retain the old bounded fallback for callers that do not have a session id.
     omitted += 1;
     bytes += image.bytes;
@@ -1211,9 +1215,11 @@ function entryToUiMessage(
       // pi stores summaries as entries of their own (below); `appendMessage()` takes no summary message.
       if (entry.message.role === "branchSummary" || entry.message.role === "compactionSummary") return null;
       const displayMessage = withoutMessageSignatures(entry.message);
-      let message = options.deferToolResultImages
-        ? deferToolResultBase64Images(normalizeToolCalls(displayMessage), options.sessionId, entry.id)
-        : normalizeToolCalls(displayMessage);
+      let message = normalizeToolCalls(displayMessage);
+      if ((message.role === "user" && options.deferUploads) ||
+          (message.role === "toolResult" && options.deferToolResultImages)) {
+        message = deferHistoryImages(message, options.sessionId, entry.id);
+      }
       const legacyContent = message.role === "assistant" ? (message as { content: unknown }).content : undefined;
       if (typeof legacyContent === "string") {
         message = { ...message, content: [{ type: "text", text: legacyContent }] } as AgentMessage;

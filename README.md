@@ -91,6 +91,7 @@ Two kinds of difference. [Running on Bun](#running-on-bun) is what it takes to r
 | Area | Upstream | Here |
 | --- | --- | --- |
 | Runtime | Node.js 22.19.0+ | Bun 1.4.4+ |
+| Distribution | npm package, Docker image and macOS/Windows desktop apps | Run from a clone with Bun: no npm package, published image or desktop apps |
 | Integrated terminal | Works via `node-pty` | Works via Bun's native PTY behind a small node-pty-compatible shim (see below, and [docs/terminal.md](./docs/terminal.md)) |
 | SDK package resolution | `findPackageJSON()` from `node:module` | `findPackageManifest()` in `lib/pi-sdk-internals.ts` walks `node_modules` upward, because Bun implements none of `node:module`'s named exports |
 | Home directory | `os.homedir()` | `$HOME` first, then the user database (`homeDir()` in `lib/home-dir.ts`), because Bun's `os.homedir()` ignores `$HOME` — the agent directory, the default cwd, the browser's root, `~` in a path, and the agent directory the HTTP dispatcher reads its timeouts from. On Windows `$HOME` is normally unset, so the database is what applies |
@@ -124,7 +125,7 @@ Useful on the first run; none of it needs configuring unless the entry says othe
 
 **Everything this session is doing, in one rail panel.** With default widths, a fresh tab starts with chat alone below 960 px, adds the sidebar at 960 px and opens Activity too at 1600 px. The right panel grows from 320 to 640 px as space permits. Drag to set a preferred width; double-click the divider to reset it. Refreshing keeps your desktop panel toggles in this tab. Select an inline code path like `src/cart.ts` in chat to preview it. Switch between Activity and file preview without closing files. Close the current file with × at the end of the toolbar, or select the filename to switch or close other previews. Hover over an icon or focus it with Tab for its action. Panel hints stay clear of the file controls even with several previews open. Hover over the filename or open More for the full path. Locate expands the file tree to the exact previewed file. Reference inserts its path or selected lines into the draft. More holds display modes, wrapping, download, file details and sync status. With focus inside a preview, ⌘/Ctrl+A selects its content instead of the whole page, and Copy takes the file’s text without line numbers. Select a resident chat to open it in the conversation and sidebar; the arrow only expands its readings. Switching chats and background updates leave resident rows in place. The rail shows this chat's faults, reports, background commands and agents before resident sessions. Commands are grouped unfinished first, newest start first per group; only five show until expanded. Empty commands and results share one line. Matching filenames show the distinguishing directory below the name. Resident rows show title, project and state; expand for streams and the next idle check. Diagnostics expand from a connection summary. Upstream leaves a running command in its tool card and has no such activity view. ([Note](./docs/agents/background-bash.md#the-rails-activity-view))
 
-**Chat workspace.** The desktop header shows the conversation title. More actions opens history, naming, system and tools without moving the header buttons. Select the model or the reasoning level beside it to change either directly. The reasoning menu opens just above its button on desktop and above the draft on phones. Nonzero shell exits show a red alert icon and exit code at the end of the command. Expand the command to see the original output. More controls expands to the left on desktop. On phones it opens a labeled list above the draft with tool preset, completion sound and context compaction. The compact reasoning menu and searchable Skills list scroll internally. Skills uses at most 40% of the screen, or half the available height with the phone keyboard open. Choosing a skill inserts the command before your draft without sending. The keyboard leaves the controls visible, and image attachments scroll sideways.
+**Chat workspace.** The desktop header shows the conversation title. More actions opens history, naming, system and tools without moving the header buttons. Select the model or the reasoning level beside it to change either directly. The reasoning menu opens just above its button on desktop and above the draft on phones. Nonzero shell exits show a red alert icon and exit code at the end of the command. Expand the command to see the original output. More controls expands to the left on desktop. On phones it opens a labeled list above the draft with tool preset, completion sound and context compaction. The compact reasoning menu and searchable Skills list scroll internally. Skills uses at most 40% of the screen, or half the available height with the phone keyboard open. Choosing a skill inserts the command before your draft without sending. The keyboard leaves the controls visible, and image attachments scroll sideways. The header carries the title whether the sidebar is open or hidden; upstream names the chat there only while its sidebar is hidden.
 
 **Session details that fit beside a file.** Select the context reading to see tokens used and remaining, cumulative cost and cache hits. Widening the file panel rearranges these figures. More opens the system prompt, tool definitions or branches. Read the prompt as Markdown, expand XML sections by tag name, or search and copy the full text. Close with ×, Escape or a click outside. Full history opens in a new tab. Upstream switches between a single column on phones and three columns based on desktop window width. ([Details](./docs/agents/client-platform.md#chat-header-panels))
 
@@ -253,6 +254,8 @@ Useful on the first run; none of it needs configuring unless the entry says othe
 
 ## Quick Start (upstream, Node.js)
 
+### From npm
+
 Pi Web requires Node.js 22.19.0 or newer. Check your version with `node --version`, then run:
 
 ```bash
@@ -278,11 +281,11 @@ pi-web open [--port N]  # open a running server in the browser
 pi-web update [--check] # update a global npm install
 ```
 
-To update, run `pi-web stop`, then `pi-web update` (or run the same install command again). To uninstall, run `npm uninstall -g @agegr/pi-web`.
+To update, run `pi-web stop`, then `pi-web update`. To uninstall, run `npm uninstall -g @agegr/pi-web`.
 
 ## Configuration
 
-For port and hostname, command-line options override the corresponding environment variables. Either `--no-open` or `PI_WEB_NO_OPEN=1` disables automatic browser opening. Run `pi-web --help` (or `-h`) to print startup options and exit without starting the server. Unknown options exit with an error.
+Options of the `pi-web` command. A command-line option overrides its environment variable.
 
 | Option or environment variable | Purpose | Default |
 | --- | --- | --- |
@@ -290,40 +293,38 @@ For port and hostname, command-line options override the corresponding environme
 | `--port <port>`, `-p <port>`, or `PORT` | Server port | `30141` |
 | `--hostname <host>`, `-H <host>`, or `PI_WEB_HOSTNAME` | Bind hostname | `127.0.0.1` |
 | `--no-open` or `PI_WEB_NO_OPEN=1` | Do not open a browser automatically | Browser opens |
-| `PI_WEB_APP_NAME` | PWA manifest `name` and `short_name`; surrounding whitespace is trimmed, empty values use the default | `Pi Web` |
+| `PI_WEB_APP_NAME` | Name of the installed PWA | `Pi Web` |
 | `PI_WEB_SKIP_VERSION_CHECK=1` | Disable Pi Web update checks | Unset |
-| `PI_WEB_ALLOWED_HOSTS` | Additional exact proxy or custom hostnames, comma-separated | Unset |
-| `PI_WEB_FRAME_ANCESTORS` | Other origins allowed to embed Pi Web in an iframe, comma-separated CSP sources such as `https://portal.example` or `http://localhost:*` | Same origin only |
+| `PI_WEB_ALLOWED_HOSTS` | Other hostnames Pi Web answers to, such as a reverse proxy's, comma-separated | Unset |
+| `PI_WEB_FRAME_ANCESTORS` | Origins allowed to embed Pi Web in an iframe, comma-separated | Same origin only |
 | `PI_WEB_WORKTREE_BASE_SUFFIX` | Suffix of the folder new worktrees are created in | `-worktrees` |
-| `PI_WEB_PASSWORD` | Enable browser password login; API clients may use Basic Auth with username `pi` | Authentication disabled |
-| `PI_WEB_IDLE_TIMEOUT_MS` | Session idle timeout in milliseconds, up to `2147483647`; `0` disables idle shutdown; invalid or out-of-range values use the default | `600000` (10 min) |
-| `PI_WEB_SHUTDOWN_DEADLINE_MS` | How long extensions get to handle `session_shutdown` before a closing session is disposed anyway, in milliseconds up to `2147483647`; `0`, invalid or out-of-range values use the default | `5000` (5 s) |
-| `PI_CODEMODE_MAX_WORKERS` | pi's limit on codemode scripts running at once, shared by every session and subagent in the server; pi's own default is `2`, and pi-web sets `8` when the variable is unset or empty. Each script may use up to 256 MB | `8` |
-
-Set `PI_WEB_APP_NAME` before starting the server (for example, `PI_WEB_APP_NAME='Work Pi' pi-web`). After changing it, restart the server to serve the new manifest; no rebuild is required. Updates to the name of an already installed PWA are managed by the browser and are not guaranteed to appear immediately. This does not change the page title or icons.
+| `PI_WEB_PASSWORD` | Password to sign in with; API clients use Basic Auth with username `pi` | No password |
+| `PI_WEB_IDLE_TIMEOUT_MS` | Milliseconds before an idle session closes; `0` keeps it open | `600000` (10 min) |
+| `PI_WEB_SHUTDOWN_DEADLINE_MS` | Milliseconds extensions get to handle `session_shutdown` | `5000` (5 s) |
+| `PI_CODEMODE_MAX_WORKERS` | Codemode scripts running at once, across all sessions; each may use up to 256 MB | `8` |
 
 For example:
 
 ```bash
-pi-web --help
-pi-web -p 8080 -H 0.0.0.0 --no-open
+pi-web -p 8080 --no-open
+PI_WEB_APP_NAME='Work Pi' pi-web
 ```
 
 ### Remote Access
 
-Binding to a non-loopback address exposes an agent that can execute high-privilege actions. On a trusted LAN, require a long random password:
+Anyone who can reach Pi Web can run commands on your computer through the agent. Bind to a non-loopback address only with a long random password, and only on a network you trust:
 
 ```bash
 PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
 ```
 
-Password authentication does not encrypt the connection. Do not expose Pi Web over plain HTTP to the internet; use HTTPS through a trusted reverse proxy or a trusted VPN. If a reverse proxy sends an external hostname, add that exact name to `PI_WEB_ALLOWED_HOSTS`. This allow-list does not change the address Pi Web binds to.
+The password does not encrypt the connection. Over the internet, use HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`.
 
-With many chats, terminals or file previews active at once, plain HTTP limits the browser to six connections and requests start to wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
+Over plain HTTP the browser opens at most six connections, so many open chats, terminals or previews make requests wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
 
 ### Docker
 
-Each release publishes an image to `ghcr.io/agegr/pi-web`. See [Running Pi Web in Docker](./docs/docker.md) for it, the Compose example and which volumes to keep.
+Each release publishes an image to `ghcr.io/agegr/pi-web`. See [Running Pi Web in Docker](./docs/docker.md).
 
 ### HTTP Proxy
 
@@ -351,11 +352,9 @@ Settings › General › Network can hold one address instead of an environment:
 
 ## Notes
 
-- **Agent data**: Pi Web reads pi data from `~/.pi/agent` by default, including session files under `sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`. Set `PI_CODING_AGENT_DIR` to use another pi agent directory.
-- **Filesystem access**: Pi Web must be able to read the agent data directory and the working directories recorded by its sessions. Run Pi Web in the same filesystem environment as pi when sharing existing sessions.
-- **Shared configuration**: the Models panel uses pi's model, settings, and credential storage, so changes are visible to both interfaces. An open session applies a saved edit of its model when you select the model again.
-- **File access boundary**: the file browser is limited to working directories selected in Pi Web and project or session roots it already knows about; it is not a general filesystem browser.
-- **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md) for switcher visibility, worktree creation, and removal behavior.
+- **Shared with pi**: Pi Web uses pi's `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), so sessions, models, settings and sign-ins are the same in both. To share sessions, run Pi Web where pi runs: the same machine, container or WSL.
+- **File access**: the file browser shows only the project folders Pi Web knows about, not the whole disk.
+- **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md).
 - **Web cards for extensions**: a pi extension can draw its tool calls and commands as cards in the chat or a side tab, and keeps its TUI in the pi CLI. Try the two examples, then start a new session; it tells you what to run:
 
   ```bash

@@ -860,6 +860,7 @@ export const enMessages = {
   "chat.toolCall": "tool call",
   "chat.toolCalls": "tool calls",
   "chat.turnDuration": "took {time}",
+  "chat.stepStarted": "Started {time}",
   "chat.viewFullOutput": "view full output",
   "chat.loadingFullOutput": "loading…",
   "chat.downloadFullOutput": "download full output",

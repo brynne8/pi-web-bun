@@ -16,6 +16,7 @@ app/api/sessions/[id]/route.ts                                      GET/PATCH/DE
 app/api/sessions/[id]/context/route.ts                              GET ?leafId=&tail=&before= a page of a leaf's context (tail defaults to 50; before pages upward; leafId defaults to pi's leaf, named in the reply)
 app/api/sessions/[id]/entries/[entryId]/thinking/route.ts           GET ?blockIndex= one stored thinking block's text (live wrapper first, file when it lacks it)
 app/api/sessions/[id]/entries/[entryId]/tool-result-image/route.ts  GET one stored tool-result image, through the same entry read
+app/api/sessions/[id]/entries/[entryId]/user-image/route.ts         GET one stored user message image, via historyImageResponse
 app/api/sessions/[id]/export/route.ts                               GET exported HTML
 app/api/sessions/[id]/fork/route.ts                                 POST copy the session's current branch into a new session, { side: true } a side chat, or { cwd } a session whose folder is gone into that folder (never starts an AgentSession)
 app/api/sessions/delete/route.ts                                    POST { ids } delete sessions and their subagents (a project's Delete all sessions); running ones kept

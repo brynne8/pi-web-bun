@@ -41,7 +41,7 @@ import {
   type SessionReferenceTarget,
 } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
-import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
+import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { isBareMcpCommand, isBuiltinMcpCommand } from "@/lib/mcp-command";
 import {
@@ -2020,6 +2020,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     apply: applyArgumentCompletion,
   }), [argumentCompletions, argumentCompletionIndex, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, applyArgumentCompletion]);
 
+  const indentList = useCallback((direction: "indent" | "outdent"): boolean => {
+    const ta = textareaRef.current;
+    if (!ta) return false;
+    const edit = getMarkdownListIndentEdit(ta.value, ta.selectionStart, ta.selectionEnd, direction);
+    if (!edit) return false;
+    replaceTextareaRange(ta, edit.start, edit.end, edit.text);
+    ta.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+    scrollTextareaCaretIntoView(ta);
+    return true;
+  }, []);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => handleComposerKeyDown<SlashCommandPaletteItem, FileIndexEntry, SessionInfo>(e, {
       isMobile, enterSendMode, isStreaming,
@@ -2030,13 +2041,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       setSlashActiveIndex, setSlashMenuOpen: closeSlashMenu, getNextSlashIndex, applySlashCommand,
       submitsSlashCommandOnEnter, value,
       argumentCompletion: argumentCompletionKeys,
+      indentList,
       atMenuOpen, atQuery, atMatches, atActiveIndex, setAtActiveIndex, setAtMenuOpen,
       cycleListIndex, applyAtCompletion,
       hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, setHashActiveIndex, setHashMenuOpen: closeHashMenu,
       applyHashCompletion,
       onAbort: extensionUiWaiting ? undefined : onAbort, onSteer, onFollowUp, sendQueued, handleSend,
     }),
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, closeSlashMenu, closeHashMenu, setSlashActiveIndex, setHashActiveIndex, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, indentList, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, closeSlashMenu, closeHashMenu, setSlashActiveIndex, setHashActiveIndex, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {

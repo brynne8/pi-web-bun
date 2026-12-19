@@ -42,6 +42,8 @@ export interface ComposerKeyDownDeps<SlashCommand = unknown, AtMatch = unknown, 
   applySlashCommand: (command: SlashCommand) => void;
   submitsSlashCommandOnEnter: (message: string, command: SlashCommand, isStreaming: boolean) => boolean;
   value: string;
+  /** Tab on a Markdown list item: nests or moves it back out; false lets the key move focus. */
+  indentList?: (direction: "indent" | "outdent") => boolean;
   atMenuOpen: boolean;
   atQuery: unknown;
   atMatches: AtMatch[];
@@ -253,6 +255,14 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
       deps.applyHashCompletion(deps.hashMatches[deps.hashActiveIndex]);
       return;
     }
+  }
+
+  // Tab nests the Markdown list items the selection touches; anywhere else the key
+  // keeps its native focus move. Shift+Tab moves them back out one level. The menus
+  // above have taken their keys already.
+  if (e.key === "Tab" && !isComposing && !deps.extensionUiOpen && !e.ctrlKey && !e.metaKey && !e.altKey && deps.indentList) {
+    if (deps.indentList(e.shiftKey ? "outdent" : "indent")) e.preventDefault();
+    return;
   }
 
   if (e.key === "ArrowUp" && !isComposing && !deps.isStreaming && deps.inputHistory.length > 0 && deps.value.trim().length === 0) {
