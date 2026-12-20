@@ -476,16 +476,9 @@ function AddSkillPanel({
       : `${shortenPath(cwd)}/.pi/skills/`;
 
   return (
-    <ConfigDetailStack className="is-full-height">
+    <ConfigDetailStack className="is-full-height skill-search">
       {/* ── Header area ── */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-          marginBottom: 20,
-        }}
-      >
+      <div className="skill-search-controls">
         <ConfigAddSourceHeading
           title={t("i18n.addSkill")}
           catalogs={[{ href: "https://skills.sh", label: "skills.sh" }]}
@@ -514,11 +507,11 @@ function AddSkillPanel({
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !searching) void search(query);
             }}
-             placeholder={t("i18n.skillSearchPlaceholder")}
+            aria-label={t("i18n.skillSearchPlaceholder")}
+            placeholder={t("i18n.skillSearchPlaceholder")}
             style={{
               flex: 1,
               padding: "7px 10px",
-              fontSize: 12,
               background: "var(--bg-panel)",
               border: "1px solid var(--border)",
               borderRadius: 6,
@@ -550,7 +543,7 @@ function AddSkillPanel({
 
       {/* ── Results list ── */}
       {results.length > 0 && (
-        <div style={{ flex: 1, overflowY: "auto" }}>
+        <div className="skill-search-results">
           {results.map((r) => {
             const isInstalled =
               installedPackages[scope].has(r.package) ||

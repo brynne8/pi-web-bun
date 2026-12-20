@@ -22,6 +22,7 @@ import { checkToolRunIndentation } from "./tool-run.mjs";
 import { checkTurnChanges } from "./turn-file-changes.mjs";
 import { checkPreviewSelectAll } from "./preview-select-all.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
+import { checkSkillSearchKeyboard } from "./skill-search-keyboard.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
@@ -962,6 +963,7 @@ try {
       }
       await checkModelContext(page);
       await checkModelOrder(page);
+      if (!desktop) await checkSkillSearchKeyboard({ browser, base, project });
     }
     if (plan.suites.has("transcript")) {
       await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
