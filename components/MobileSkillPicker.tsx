@@ -16,11 +16,11 @@ interface Props {
   onManage: () => void;
 }
 
-export function mobileSkillHeight(viewport: number, available: number, keyboardOpen: boolean) {
+export function mobileSkillHeight(viewport: number, available: number) {
   // Search bar, pinned Manage skills footer, panel borders and list padding;
   // snap the rest to whole touch rows.
-  const chrome = keyboardOpen ? 93 : 105;
-  const cap = Math.min(viewport * (keyboardOpen ? 0.5 : 0.4), available);
+  const chrome = 105;
+  const cap = Math.min(viewport * 0.4, available);
   const rows = Math.max(1, Math.min(5, Math.floor((cap - chrome) / 44)));
   return Math.min(cap, chrome + rows * 44);
 }
@@ -43,8 +43,7 @@ export function MobileSkillPicker({ opener, commands, loading, dormancy, subscri
     panel.focus({ preventScroll: true });
     const unsubscribe = subscribeHeight(panel, height => {
       const viewport = window.visualViewport?.height ?? window.innerHeight;
-      const keyboardOpen = document.documentElement.hasAttribute("data-keyboard-open");
-      panel.style.maxHeight = `${mobileSkillHeight(viewport, height, keyboardOpen)}px`;
+      panel.style.setProperty("--skill-popup-height", `${mobileSkillHeight(viewport, height)}px`);
     });
     function dismissOutside(event: Event) {
       const target = event.target as Node;

@@ -13,7 +13,7 @@
   box-shadow: 0 -8px 30px #0003;
   outline: none;
 }
-.mobile-skill-picker { max-height: min(281px, calc(var(--app-viewport-height, 100dvh) / 2)); }
+.mobile-skill-picker { max-height: var(--skill-popup-height, min(281px, calc(var(--app-viewport-height, 100dvh) / 2))); }
 .mobile-skill-search, .composer-settings-head {
   display: flex;
   align-items: center;
@@ -80,7 +80,34 @@
 :is(.mobile-skill-picker, .mobile-composer-settings) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 :is(.mobile-skill-picker, .mobile-composer-settings) button:active { background: var(--bg-hover); }
 html[data-keyboard-open] :is(.mobile-skill-search, .composer-settings-head) { padding-block: 0; }
-html[data-keyboard-open] .mobile-skill-list { padding-block: 1px; }
+/* Keep the same focused input and list when the IME changes the available space. */
+html[data-keyboard-open] .mobile-skill-picker {
+  --skill-top-gap: max(6px, env(safe-area-inset-top));
+  position: fixed;
+  top: calc(var(--app-viewport-top, 0px) + var(--skill-top-gap));
+  bottom: auto;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  height: calc(var(--app-viewport-height, 100dvh) - var(--skill-top-gap) - 10px);
+  max-height: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+html[data-keyboard-open] .mobile-skill-picker .composer-popup-footer {
+  grid-area: 1 / 2;
+  border-bottom: 1px solid var(--border);
+}
+html[data-keyboard-open] .mobile-skill-manage { padding-inline: 8px 12px; color: var(--accent); }
+html[data-keyboard-open] .mobile-skill-search button { flex: none; }
+html[data-keyboard-open] .mobile-skill-search [aria-live] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+html[data-keyboard-open] .mobile-skill-list { grid-area: 2 / 1 / 3 / -1; padding-block: 1px; }
 
 .mobile-composer-settings {
   max-height: min(390px, calc(var(--app-viewport-height, 100dvh) * .82), var(--config-space, 100dvh));

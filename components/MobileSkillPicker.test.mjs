@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -45,12 +46,25 @@ test("management remains reachable while loading and when the skill list is empt
   assert.match(render({ commands: [] }), /0 skills.*No matching skills.*>Manage skills</);
 });
 
-test("four or five rows fit above a typical composer; the visual keyboard and a tall draft cap the list", () => {
-  assert.equal(mobileSkillHeight(630, 450, false), 105 + 3 * 44);
-  assert.equal(mobileSkillHeight(844, 700, false), 105 + 5 * 44);
-  assert.equal(mobileSkillHeight(384, 245, true), 93 + 2 * 44);
-  assert.equal(mobileSkillHeight(384, 87, true), 87);
-  assert.equal(mobileSkillHeight(174, 100, true), 87);
+test("without the keyboard the anchored popup fits whole rows above the draft", () => {
+  assert.equal(mobileSkillHeight(630, 450), 105 + 3 * 44);
+  assert.equal(mobileSkillHeight(667, 450), 105 + 3 * 44);
+  assert.equal(mobileSkillHeight(844, 700), 105 + 5 * 44);
+  assert.equal(mobileSkillHeight(844, 149), 149);
+});
+
+test("keyboard layout replaces the anchor cap and puts Manage beside search above a full-width list", async () => {
+  const css = await readFile(new URL("../app/mobile-skill-picker.css", import.meta.url), "utf8");
+  const rule = selector => css.split(`html[data-keyboard-open] ${selector} {`)[1]?.split("}")[0];
+  assert.ok(css.includes(".mobile-skill-picker { max-height: var(--skill-popup-height,"));
+  const panel = rule(".mobile-skill-picker");
+  assert.ok(panel.includes("position: fixed;"));
+  assert.ok(panel.includes("top: calc(var(--app-viewport-top, 0px) + var(--skill-top-gap));"));
+  assert.ok(panel.includes("height: calc(var(--app-viewport-height, 100dvh) - var(--skill-top-gap) - 10px);"));
+  assert.ok(panel.includes("max-height: none;"));
+  assert.ok(panel.includes("grid-template-rows: auto minmax(0, 1fr);"));
+  assert.ok(rule(".mobile-skill-picker .composer-popup-footer").includes("grid-area: 1 / 2;"));
+  assert.ok(rule(".mobile-skill-list").includes("grid-area: 2 / 1 / 3 / -1;"));
 });
 
 test("Manage skills sits in the pinned footer, outside the scrolling skill list", () => {
