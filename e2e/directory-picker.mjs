@@ -68,9 +68,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
 
     const openPicker = async () => {
       await project.click();
-      const menu = page.getByRole("menu");
-      await menu.waitFor();
-      await menu.getByRole("menuitem", { name: /^(Open another project…|Custom path…)$/ }).click();
+      await page.getByRole("menuitem", { name: /^(Open another project…|Custom path…)$/ }).click();
       const panel = page.locator(".directory-picker-panel");
       await panel.waitFor({ state: "visible" });
       await panel.getByText("Loading directories…").waitFor({ state: "detached" });
