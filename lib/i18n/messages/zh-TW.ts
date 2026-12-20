@@ -475,6 +475,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.outsideProject": "不在專案裡工作",
     "sidebar.searchKnownProjects": "搜尋現有專案名稱或路徑",
     "sidebar.projectQueryEmpty": "找不到符合「{query}」的專案。",
+    "sidebar.browseDirectory": "瀏覽目錄",
     "sidebar.browseOrCreate": "瀏覽目錄或新增資料夾…",
     "files.rootLabel": "根目錄",
     "chat.configureModel": "設定模型",

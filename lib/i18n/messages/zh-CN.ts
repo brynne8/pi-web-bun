@@ -475,6 +475,7 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.outsideProject": "不在项目里工作",
     "sidebar.searchKnownProjects": "搜索已有项目名或路径",
     "sidebar.projectQueryEmpty": "没有匹配“{query}”的项目。",
+    "sidebar.browseDirectory": "浏览目录",
     "sidebar.browseOrCreate": "浏览目录或新建文件夹…",
     "files.rootLabel": "根目录",
     "chat.configureModel": "配置模型",

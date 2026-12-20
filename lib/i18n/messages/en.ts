@@ -471,6 +471,7 @@ export const enMessages = {
   "sidebar.outsideProject": "Work outside a project",
   "sidebar.searchKnownProjects": "Search existing projects by name or path",
   "sidebar.projectQueryEmpty": "No projects match “{query}”.",
+  "sidebar.browseDirectory": "Browse",
   "sidebar.browseOrCreate": "Browse or create a folder…",
   "files.rootLabel": "Root folder",
   "chat.configureModel": "Set up model",

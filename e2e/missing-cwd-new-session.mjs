@@ -98,6 +98,24 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     const choose = chooser.getByRole("button", { name: "Find or create a project", exact: true });
     const browse = chooser.getByRole("button", { name: "Browse or create a folder…", exact: true });
     const search = chooser.getByRole("searchbox");
+    // Simulate a keyboard that pans and shrinks only the visual viewport.
+    const keyboard = async (open) => {
+      if (!mobile) return;
+      await page.evaluate((open) => {
+        const viewport = window.visualViewport;
+        for (const [key, value] of Object.entries({ height: 248, offsetTop: 32 })) {
+          if (open) Object.defineProperty(viewport, key, { configurable: true, value });
+          else delete viewport[key];
+        }
+        viewport.dispatchEvent(new Event("resize"));
+      }, open);
+      await page.waitForFunction((open) => document.documentElement.hasAttribute("data-keyboard-open") === open, open);
+    };
+    const aboveKeyboard = async (locator) => {
+      const box = await locator.boundingBox();
+      assert.ok(box && box.height > 0 && box.y >= 32 && box.y + box.height <= 280, `${locator} above keyboard: ${JSON.stringify(box)}`);
+      return box.y;
+    };
     const browseFromWorkplace = async () => {
       await choose.click();
       await browse.click();
@@ -186,8 +204,16 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.deepEqual(roots, recent.slice(0, 4), "shortcuts follow the full list's recent project order");
       const repo = chooser.getByText(fixture.worktree.root, { exact: true });
       assert.equal(await repo.count(), 0, "the primary project is omitted from recents");
+      await keyboard(true);
+      const searchTop = mobile && await aboveKeyboard(search);
       await search.fill(fixture.worktree.root);
       await repo.waitFor();
+      if (mobile) {
+        assert.equal(await aboveKeyboard(search), searchTop);
+        await aboveKeyboard(repo.locator(".."));
+        await keyboard(false);
+        assert.ok((await browse.boundingBox()).y > (await search.boundingBox()).y, "Browse returns below search");
+      }
       await page.keyboard.press("ArrowDown");
       await expectFocus(repo.locator(".."));
       await page.keyboard.press("Escape");
@@ -209,12 +235,30 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await openWorkplace();
       await choose.click();
       await search.fill("no matching project here");
+      await keyboard(true);
+      if (mobile) await aboveKeyboard(chooser.locator('.sidebar-workplace-projects [role="status"]'));
       await search.press(tabToButton);
       await expectFocus(browse);
       await page.keyboard.press("Enter");
       await pickerSettled();
-      await picker.getByRole("button", { name: "New directory", exact: true }).click();
-      await picker.getByRole("dialog", { name: "Create directory" }).waitFor();
+      const newDirectory = picker.getByRole("button", { name: "New directory", exact: true });
+      if (mobile) {
+        await keyboard(true);
+        await aboveKeyboard(picker.locator("input.directory-picker-path"));
+        await aboveKeyboard(newDirectory);
+        await aboveKeyboard(picker.locator(".directory-picker-list"));
+        await aboveKeyboard(picker.getByRole("button", { name: "Select this folder" }));
+      }
+      await newDirectory.click();
+      const create = picker.getByRole("dialog", { name: "Create directory" });
+      await create.waitFor();
+      if (mobile) {
+        await keyboard(true);
+        await aboveKeyboard(create.getByRole("textbox"));
+        await aboveKeyboard(create.getByRole("button", { name: "Create", exact: true }));
+        await aboveKeyboard(create.getByRole("button", { name: "Cancel" }));
+        await keyboard(false);
+      }
       await page.keyboard.press("Escape");
       await picker.getByRole("dialog", { name: "Create directory" }).waitFor({ state: "detached" });
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });

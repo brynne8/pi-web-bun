@@ -1407,6 +1407,79 @@
 .sidebar-workplace-projects [role="status"] { padding: 10px 12px 0; overflow-wrap: anywhere; color: var(--text-muted); font-size: 13px; }
 .sidebar-workplace-browse { width: 100%; text-align: start; font-weight: 550; padding: 8px 12px; color: var(--accent); min-height: 44px; }
 .sidebar-workplace [role="alert"] { color: var(--danger); overflow-wrap: anywhere; }
+.sidebar-workplace-browse span:last-child { display: none; }
+.directory-picker-panel { display: flex; flex-direction: column; }
+.directory-picker-head, .directory-picker-footer { display: flex; }
+.directory-picker-confirm { display: contents; }
+.directory-picker-create { max-height: 100%; }
+
+/* Keep the DOM order for Tab and arrow navigation; only the secondary actions
+   move up into the title row. The results, not the dialog, absorb filtering. */
+@media (max-width: 640px), (pointer: coarse) {
+  html[data-keyboard-open] { --compact-picker: 1; }
+  @media (max-height: 500px) {
+    html { --compact-picker: 1; }
+  }
+}
+@container style(--compact-picker: 1) {
+  .sidebar-workplace[open]:has(> input[type="search"]), .directory-picker-panel {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto 44px;
+    align-items: center;
+    overflow: hidden;
+  }
+  .sidebar-workplace[open]:has(> input[type="search"]) {
+    --picker-top: max(8px, env(safe-area-inset-top));
+    top: calc(var(--app-viewport-top, 0px) + var(--picker-top));
+    bottom: auto;
+    margin-block: 0;
+    height: calc(var(--app-viewport-height, 100dvh) - var(--picker-top) - max(8px, env(safe-area-inset-bottom)));
+    max-height: none;
+    padding: 0 8px 6px;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  }
+  .sidebar-workplace-head:has(~ input), .directory-picker-head, .directory-picker-footer { display: contents; }
+  .sidebar-workplace-head:has(~ input) button, .directory-picker-head button { min-width: 44px; min-height: 44px; margin: 0; }
+  .sidebar-workplace-head:has(~ input) h2 { margin: 0; font-size: 14px; line-height: 1.2; }
+  .directory-picker-head > div { line-height: 1.2; }
+  .sidebar-workplace-head:has(~ input) button:last-child, .directory-picker-head button:last-child { grid-area: 1 / 4; }
+  .sidebar-workplace-browse, .directory-picker-footer > button {
+    grid-area: 1 / 3;
+    width: auto;
+    padding: 0 6px !important;
+    font-size: 13px;
+    min-height: 44px;
+  }
+  .sidebar-workplace-browse span:first-child { display: none; }
+  .sidebar-workplace-browse span:last-child { display: inline; }
+  .sidebar-workplace > input, .sidebar-workplace-hint, .sidebar-workplace-projects,
+  .sidebar-workplace:has(> input) > [role="alert"], .directory-picker-panel > form,
+  .directory-picker-list, .directory-picker-confirm { grid-column: 1 / -1; }
+  .sidebar-workplace-hint { margin: 0; padding: 4px 8px; border: none; }
+  .sidebar-workplace-projects [role="status"] { margin: 0; }
+  .sidebar-workplace-projects, .directory-picker-list { align-self: stretch; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  .sidebar-workplace-projects .sidebar-workplace-door { padding: 6px 8px; }
+  .sidebar-workplace-projects .sidebar-workplace-door :is(strong, small) {
+    max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .sidebar-workplace:has(> input) > [role="alert"] { max-height: 3em; overflow: auto; }
+
+  .directory-picker-panel {
+    height: 100% !important;
+    max-width: 100% !important;
+    padding: env(safe-area-inset-top) 6px env(safe-area-inset-bottom);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .directory-picker-head > div:first-child { grid-column: 1 / 3; padding-inline-start: 8px; }
+  .directory-picker-panel > form { padding: 2px 4px !important; }
+  .directory-picker-panel .directory-picker-action, .directory-picker-panel .directory-picker-back { min-height: 44px; }
+  .directory-picker-confirm {
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 2px 4px; border-top: 1px solid var(--border);
+  }
+  .directory-picker-confirm button { padding-inline: 10px !important; }
+  .directory-picker-create > div { padding: 6px 12px !important; }
+}
 
 .session-sidebar.is-files-folding .sidebar-files-body { animation: sidebar-drawer-in 180ms ease-out; }
 .session-sidebar.is-files-folding.is-files-collapsed .sidebar-files-body { animation: sidebar-drawer-out 180ms ease-in both; }

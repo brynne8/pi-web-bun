@@ -278,10 +278,10 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
           if (!busy) (onBack ?? onCancel)();
         }
       }}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
+      style={{ position: "fixed", inset: "var(--app-viewport-top, 0px) 0 auto", height: "var(--app-viewport-height, 100dvh)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
     >
-      <div className="directory-picker-panel motion-open-dialog" style={{ ...panelSurfaceStyle, position: "relative", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100dvh - 16px))", maxHeight: "calc(100dvh - 16px)", display: "flex", flexDirection: "column" }}>
-        <div className="directory-picker-head" inert={createOpen} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
+      <div className="directory-picker-panel motion-open-dialog" style={{ ...panelSurfaceStyle, position: "relative", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100% - 16px))" }}>
+        <div className="directory-picker-head" inert={createOpen} style={{ alignItems: "center", justifyContent: "space-between", flexShrink: 0, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
           {onBack && <button type="button" className="sidebar-workplace-back" onClick={onBack} disabled={busy} aria-label={t("sidebar.backToSessions")}>←</button>}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 15 }}>{t("directoryPicker.selectDirectory")}</div>
@@ -378,7 +378,7 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
           {(loadError || error) && <div style={{ padding: "8px", color: "var(--danger)", fontSize: 11 }}>{loadError ?? error}</div>}
         </div>
 
-        <div inert={createOpen} className="directory-picker-footer" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>
+        <div inert={createOpen} className="directory-picker-footer" style={{ justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>
           <button
             className="directory-picker-action"
             type="button"
@@ -392,18 +392,20 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
           >
             {t("directoryPicker.newDirectory")}
           </button>
-          <button className="directory-picker-action" type="button" onClick={onBack ?? onCancel} disabled={busy} style={{ ...secondaryActionStyle, cursor: busy ? "default" : "pointer" }}>{t("i18n.cancel")}</button>
-          <button
-            className="directory-picker-action"
-            type="button"
-            ref={selectRef}
-            onClick={() => void handleSelect()}
-            disabled={!canSelect}
-            title={hasUncommittedPath && typedPath ? t("directoryPicker.selectTypedPath", { path: typedPath }) : t("directoryPicker.selectCurrentDirectory")}
-            style={{ ...primaryActionStyle, opacity: canSelect ? 1 : 0.6, cursor: canSelect ? "pointer" : "default" }}
-          >
-            {busy ? t("i18n.checking") : t("directoryPicker.selectThisFolder")}
-          </button>
+          <div className="directory-picker-confirm">
+            <button className="directory-picker-action" type="button" onClick={onBack ?? onCancel} disabled={busy} style={{ ...secondaryActionStyle, cursor: busy ? "default" : "pointer" }}>{t("i18n.cancel")}</button>
+            <button
+              className="directory-picker-action"
+              type="button"
+              ref={selectRef}
+              onClick={() => void handleSelect()}
+              disabled={!canSelect}
+              title={hasUncommittedPath && typedPath ? t("directoryPicker.selectTypedPath", { path: typedPath }) : t("directoryPicker.selectCurrentDirectory")}
+              style={{ ...primaryActionStyle, opacity: canSelect ? 1 : 0.6, cursor: canSelect ? "pointer" : "default" }}
+            >
+              {busy ? t("i18n.checking") : t("directoryPicker.selectThisFolder")}
+            </button>
+          </div>
         </div>
 
         {createOpen && (
@@ -431,7 +433,7 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
             }}
           >
             <form
-              className="motion-open-dialog"
+              className="directory-picker-create motion-open-dialog"
               role="dialog"
               aria-modal="true"
               aria-label={t("directoryPicker.createDirectory")}
@@ -441,7 +443,7 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
                 if (directoryName.trim()) event.currentTarget.focus();
                 void handleCreateDirectory();
               }}
-              style={{ ...panelSurfaceStyle, width: 400, maxWidth: "100%" }}
+              style={{ ...panelSurfaceStyle, width: 400, maxWidth: "100%", overflowY: "auto" }}
             >
               <div style={{ padding: "12px 18px", borderBottom: "1px solid var(--border)", color: "var(--text)", fontSize: 15, fontWeight: 700 }}>
                 {t("directoryPicker.createDirectory")}
@@ -465,7 +467,7 @@ export function DirectoryPicker({ onCancel, onBack, onSelect, initialPath, busy 
                   className="directory-picker-path"
                   style={{ ...textInputStyle, width: "100%", boxSizing: "border-box" }}
                 />
-                {createError && <div style={{ marginTop: 7, color: "var(--danger)", fontSize: 11, lineHeight: 1.35 }}>{createError}</div>}
+                {createError && <div role="alert" style={{ marginTop: 7, overflowWrap: "anywhere", color: "var(--danger)", fontSize: 11, lineHeight: 1.35 }}>{createError}</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                   <button
                     className="directory-picker-action"

@@ -3838,7 +3838,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             <button type="button" autoFocus={!projectPage.projects.length} className="sidebar-workplace-browse" disabled={workplaceDisabled} onClick={() => {
               setCustomPathError(null);
               setProjectPage({ ...projectPage, browsing: true });
-            }}>{t("sidebar.browseOrCreate")}</button>
+            }} aria-label={t("sidebar.browseOrCreate")} title={t("sidebar.browseOrCreate")}>
+              <span>{t("sidebar.browseOrCreate")}</span><span>{t("sidebar.browseDirectory")}</span>
+            </button>
             <p className="sidebar-workplace-hint" role="status">{term ? t("sidebar.projectResults", { count: workplaceMatches.length }) : t("sidebar.recentProjects")}</p>
             <div key={term} className="sidebar-workplace-projects">
               {!workplaceMatches.length && <p role="status">{term ? t("sidebar.projectQueryEmpty", { query: term })
