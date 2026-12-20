@@ -38,6 +38,7 @@ import { formatRecentTime, formatRelativeTime, formatShortRelativeTime } from "@
 import { skillExpansionToCommand } from "@/lib/slash-display";
 import { useGroupDrag, type GroupDragHandlers } from "@/hooks/useGroupDrag";
 import { useI18n } from "@/hooks/useI18n";
+import { SidebarRenameInput as RenameInput } from "./SidebarRenameInput";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import type { SidebarMenuAnchor } from "./SidebarMenu";
 import {
@@ -808,65 +809,6 @@ const SessionRowView = memo(function SessionRowView({
     </div>
   );
 });
-
-function RenameInput({
-  initialValue,
-  label,
-  maxLength,
-  onCommit,
-  onCancel,
-}: {
-  initialValue: string;
-  label: string;
-  maxLength?: number;
-  onCommit: (value: string) => void;
-  onCancel: () => void;
-}) {
-  const [value, setValue] = useState(initialValue);
-  const inputRef = useRef<HTMLInputElement>(null);
-  // Enter or Escape ends the rename; the blur that follows when the input
-  // goes away must not commit a second time (or after a cancel).
-  const doneRef = useRef(false);
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  }, []);
-
-  const commit = (text: string) => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    onCommit(text);
-  };
-
-  return (
-    <input
-      ref={inputRef}
-      className="session-tree-rename"
-      dir="auto"
-      value={value}
-      aria-label={label}
-      maxLength={maxLength}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={(event) => commit(event.currentTarget.value)}
-      onKeyDown={(event) => {
-        if (isImeKey(event)) return;
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit(event.currentTarget.value);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          if (doneRef.current) return;
-          doneRef.current = true;
-          onCancel();
-        }
-      }}
-    />
-  );
-}
 
 /** A row's delete confirmation; also a side chat's in the Agents switcher (AgentSessionPanel). */
 export function DeleteConfirm({

@@ -636,12 +636,61 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 }
 
 
+type SidebarEditor = "sessions" | "files" | "session-name" | "file-name" | null;
+
+// useViewportHeight sizes the sidebar for the keyboard and candidate bar.
+// Android can instead resize the layout viewport itself, with no keyboard flag.
+export function watchSidebarEditor(sidebar: HTMLElement, change: (editor: SidebarEditor) => void) {
+  let current: Element | null = null;
+  let frame = 0;
+  const update = () => {
+    const active = sidebar.ownerDocument.activeElement;
+    const field = active && active !== sidebar && sidebar.contains(active) ? active : null;
+    // Removing a focused field (Escape, Save or parking a file search) need
+    // not fire blur. Its box disappearing still notifies ResizeObserver.
+    if (field !== current) {
+      if (current) observer.unobserve(current);
+      if (field) observer.observe(field);
+      current = field;
+    }
+    const compact = sidebar.ownerDocument.documentElement.dataset.keyboardOpen || sidebar.clientHeight <= 500;
+    change(!compact || !field ? null
+      : field.id === "session-search-input" ? "sessions"
+      : field.id === "file-search-input" ? "files"
+      : field.matches(".session-tree-rename") ? "session-name"
+      : field.matches(".file-tree-rename") ? "file-name" : null);
+  };
+  // Let the tap that blurred the field reach its result before moving it.
+  const afterFocusChange = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  const observer = new ResizeObserver(update);
+  observer.observe(sidebar);
+  sidebar.addEventListener("focusin", afterFocusChange);
+  sidebar.addEventListener("focusout", afterFocusChange);
+  return () => {
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+    sidebar.removeEventListener("focusin", afterFocusChange);
+    sidebar.removeEventListener("focusout", afterFocusChange);
+  };
+}
+
 export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, activeFilePath, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
   // finger, not only a phone's width: the CSS row sizes' switch.
   const touchRows = useTouchRows();
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const [editor, setEditor] = useState<SidebarEditor>(null);
+  useLayoutEffect(() => {
+    if (!touchRows || !sidebarRef.current) return;
+    return watchSidebarEditor(sidebarRef.current, setEditor);
+  }, [touchRows]);
+  const editingSessions = touchRows && (editor === "sessions" || editor === "session-name");
+  const editingFiles = touchRows && (editor === "files" || editor === "file-name");
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
   // Tracked in a ref only: the version is compared against the polled value to
   // decide whether the list needs reloading, and no render reads it.
@@ -763,6 +812,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const sessionsPanelRef = useRef<HTMLDivElement>(null);
   const filesPanelRef = useRef<HTMLDivElement>(null);
   const panelScrollTopsRef = useRef(new WeakMap<Element, number>());
+  const beforeSearch = useRef<{ top: number; archive: boolean; project?: string } | null>(null);
   // Project groups: explicit expand/collapse choices (saved), the groups kept
   // open for the page after they stopped being current (keepOutgoingGroupOpen;
   // never saved), how many families "show more" has revealed per group
@@ -2256,17 +2306,29 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // re-reads its window from them. A hidden one is skipped: it has no box.
   const rememberScroll = useCallback((event: ReactUIEvent<HTMLDivElement>) => {
     const target = event.target;
-    if (target instanceof Element) panelScrollTopsRef.current.set(target, target.scrollTop);
+    if (target instanceof Element && target.clientHeight) panelScrollTopsRef.current.set(target, target.scrollTop);
   }, []);
   useLayoutEffect(() => {
     for (const panel of [sessionsPanelRef.current, filesPanelRef.current]) {
       if (!panel || panel.hidden) continue;
       for (const element of panel.querySelectorAll<HTMLElement>(".session-tree-scroll, .sidebar-files-scroll")) {
+        if (!element.clientHeight) continue;
         const saved = panelScrollTopsRef.current.get(element);
         if (saved !== undefined && element.scrollTop !== saved) element.scrollTop = saved;
       }
     }
-  }, [sidebarTab, archiveView, stacked, filesCollapsed]);
+  }, [sidebarTab, archiveView, stacked, filesCollapsed, editor]);
+
+  // Searching replaces the virtual tree, so the WeakMap cannot identify
+  // its new scroll element on return. A different project starts afresh.
+  useLayoutEffect(() => {
+    if (sessionSearchQuery.trim() || !beforeSearch.current) return;
+    const { top, archive, project } = beforeSearch.current;
+    beforeSearch.current = null;
+    if (archive !== archiveView || project !== projectFilter?.key) return;
+    const tree = sessionsPanelRef.current?.querySelector<HTMLElement>(".sidebar-sessions-view:not([hidden]) .session-tree-scroll");
+    if (tree) tree.scrollTop = top;
+  }, [sessionSearchQuery, archiveView, projectFilter]);
 
   useEffect(() => {
     if (stacked ? !filesCollapsed : sidebarTab === "files") setFilesEverShown(true);
@@ -3721,6 +3783,16 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     </ToolbarIconButton>
   );
 
+  const projectResults = !!projectHits.length && (
+    <div className="workspace-project-results" role="group" aria-label={t("sidebar.filterProjects")}>
+      {projectHits.map(({ key, root, alias }) => (
+        <button type="button" key={key} title={root} onClick={() => {
+          setSessionSearchQuery("");
+          handleFilesPick({ cwd: root, projectKey: key, projectRoot: root }, "search");
+        }}><FolderIcon size={15} /><span>{alias ?? workplaceBasename(root)}</span></button>
+      ))}
+    </div>
+  );
   const refreshButton = (
     <ToolbarIconButton
       onClick={() => {
@@ -3772,6 +3844,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
 
   return (
     <div
+      ref={sidebarRef}
+      data-sidebar-editor={touchRows ? editor : null}
       className={`session-sidebar${stacked ? " is-files-below" : ""}${stacked && filesCollapsed ? " is-files-collapsed" : ""}${stacked && filesFold.moving ? " is-files-folding" : ""}${toast ? " has-toast" : ""}`}
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
@@ -3909,7 +3983,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
               onKeyDown={handleTabKeyDown}
             >
               <FolderIcon size={13} className="sidebar-tab-icon" />
-              <span className="sidebar-tab-label">{t("sidebar.tabFiles")}</span>
+              <span className="sidebar-tab-label">{editingFiles && drawerName ? t("sidebar.projectFiles", { project: drawerName }) : t("sidebar.tabFiles")}</span>
               {explorerCwd && changesCount > 0 && <span className="sidebar-tab-count" aria-hidden="true">{changesCount}</span>}
             </button>
           </div>
@@ -3948,7 +4022,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         role={stacked ? "region" : "tabpanel"}
         aria-label={stacked ? t("sidebar.tabSessions") : undefined}
         aria-labelledby={stacked ? undefined : "session-sidebar-tab-sessions"}
-        hidden={!stacked && sidebarTab !== "sessions"}
+        hidden={editingFiles || (!stacked && sidebarTab !== "sessions")}
         className="sidebar-panel sidebar-sessions-panel"
         onScrollCapture={rememberScroll}
       >
@@ -3969,7 +4043,13 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             maxLength={200}
             aria-label={t("sidebar.findWork")}
             placeholder={t(projectFilter ? "sidebar.filteredSearchPlaceholder" : "sidebar.findWork")}
-            onChange={(event) => setSessionSearchQuery(event.target.value)}
+            onChange={(event) => {
+              if (touchRows && !sessionSearchQuery.trim() && event.target.value.trim()) {
+                const tree = sessionsPanelRef.current?.querySelector(".sidebar-sessions-view:not([hidden]) .session-tree-scroll");
+                if (tree) beforeSearch.current = { top: tree.scrollTop, archive: archiveView, project: projectFilter?.key };
+              }
+              setSessionSearchQuery(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.stopPropagation();
@@ -3989,17 +4069,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             <option value="projects">{t("sidebar.listProjects")}</option>
           </select>
         </div>
-        {!!projectHits.length && (
-          <div className="workspace-project-results" role="group" aria-label={t("sidebar.filterProjects")}>
-            {projectHits.map(({ key, root, alias }) => (
-              <button type="button" key={key} title={root} onClick={() => {
-                setSessionSearchQuery("");
-                handleFilesPick({ cwd: root, projectKey: key, projectRoot: root }, "search");
-              }}><FolderIcon size={15} /><span>{alias ?? workplaceBasename(root)}</span></button>
-            ))}
-          </div>
-        )}
+        {!touchRows && projectResults}
         <SessionSearch
+          projectResults={touchRows && projectResults}
           open
           query={sessionSearchQuery}
           projectKey={projectFilter?.key}
@@ -4099,23 +4171,26 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
               ref={drawerToggleRef}
               type="button"
               className="sidebar-files-section-toggle"
-              aria-expanded={!filesCollapsed}
+              aria-expanded={!filesCollapsed && !editingSessions}
               aria-controls="session-sidebar-files-body"
               title={changedFilesTitle}
-              onClick={() => setFilesSectionCollapsed(!filesCollapsed)}
+              onClick={() => {
+                if (editingSessions) searchInputRef.current?.blur();
+                setFilesSectionCollapsed(!editingSessions && !filesCollapsed);
+              }}
             >
               <FolderIcon size={16} />
               <span className="sidebar-files-section-label">{drawerName ? t("sidebar.projectFiles", { project: drawerName }) : t("sidebar.tabFiles")}</span>
               {/* As the pinned section's count; the changes key says it to a screen reader. */}
               {changedFilesTitle && <span className="sidebar-files-section-count" aria-hidden="true">· {changesCount}</span>}
-              <ChevronIcon size={12} className={filesCollapsed ? "sidebar-icon-up" : "sidebar-icon-down"} />
+              <ChevronIcon size={12} className={filesCollapsed || editingSessions ? "sidebar-icon-up" : "sidebar-icon-down"} />
             </button>
           </div>
         )}
         {/* Everything under that header row: hidden while the section is
             folded, never unmounted. Shown from the start of an unfold, and
             until the end of a fold, inert then. */}
-        <div id="session-sidebar-files-body" className="sidebar-files-body" hidden={stacked && filesFold.bodyHidden} inert={stacked && filesFold.bodyInert}
+        <div id="session-sidebar-files-body" className="sidebar-files-body" hidden={stacked && (filesFold.bodyHidden || editingSessions)} inert={stacked && filesFold.bodyInert}
           onAnimationEnd={(event) => { if (event.target === event.currentTarget) endFilesFold(); }}
           onContextMenuCapture={cancelHold}
           onPointerDown={(event) => {

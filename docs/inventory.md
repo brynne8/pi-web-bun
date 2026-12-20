@@ -295,6 +295,7 @@ components/AppShell.tsx                layout, URL state, tab management
 components/SessionSidebar.tsx          toolbar row (Sessions | Files tabs, or the Pi Web brand with the files below them; new, search): tree, archive, menus, toast; files section (resizable, foldable; one header row with the file keys and changed-files count, the picker's row) or tab (picker boxes + file buttons), FileExplorer
 components/PiWebTitle.tsx              the sidebar's "Pi Web" brand (files below the sessions only): a click scrambles it into the versions
 components/SessionTree.tsx             virtualized rows of the session tree and the archive view
+components/SidebarRenameInput.tsx      inline file and session names, list reveal and keyboard actions
 components/SidebarMenu.tsx             sidebar popup menu (bottom sheet on phones), portaled to body: filter field, item secondary actions, the files tab's classic look
 components/ProjectWorktreePicker.tsx   project and worktree boxes + menus: the files' (one row below the sessions, stacked in the tab) and the new-session bar's
 components/NewSessionContextBar.tsx    the picker in its own row under the brand, right above the empty new-session composer; moves go through the sidebar

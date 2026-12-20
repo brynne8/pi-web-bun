@@ -42,6 +42,7 @@ import { createExpandedPathsMemory } from "@/lib/file-tree-expansion";
 import { loadChangesViewMode, saveChangesViewMode, type ChangesViewMode } from "@/lib/sidebar-prefs";
 import { droppedItems } from "@/hooks/useDragDrop";
 import { useI18n } from "@/hooks/useI18n";
+import { SidebarRenameInput } from "./SidebarRenameInput";
 import { getVisibleRowIndices, revealScrollTop } from "@/lib/session-tree";
 import {
   flattenFileTree,
@@ -198,50 +199,6 @@ function isSameOrInside(target: string, ancestor: string): boolean {
   const a = normalizeFilePathSlashes(target);
   const b = normalizeFilePathSlashes(ancestor).replace(/\/$/, "");
   return a === b || a.startsWith(`${b}/`);
-}
-
-/**
- * The name an entry is given in place: the field of a rename or of a new folder.
- * Focused on mount with the extension left out of the selection, as Finder and
- * VS Code select it.
- */
-function InlineNameInput({ initial, isDir, onSubmit, onCancel }: {
-  initial: string;
-  isDir: boolean;
-  onSubmit: (name: string) => void;
-  onCancel: () => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const doneRef = useRef(false);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    const dot = isDir ? -1 : initial.lastIndexOf(".");
-    input.setSelectionRange(0, dot > 0 ? dot : initial.length);
-  }, [initial, isDir]);
-  const finish = (submit: boolean) => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    const name = inputRef.current?.value.trim() ?? "";
-    if (submit && name && name !== initial) onSubmit(name);
-    else onCancel();
-  };
-  return (
-    <input
-      ref={inputRef}
-      defaultValue={initial}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Enter") { event.preventDefault(); finish(true); }
-        if (event.key === "Escape") { event.preventDefault(); finish(false); }
-      }}
-      onBlur={() => finish(true)}
-      spellCheck={false}
-      className="file-tree-rename"
-    />
-  );
 }
 
 /** The row's own actions, read at event time so a memoized row needs no new callbacks. */
@@ -540,10 +497,15 @@ export const FileRow = memo(function FileRow({
           {node.isDir ? <FolderIcon size={14} open={expanded} /> : getFileIcon(node.name, 14)}
         </span>
         {edit ? (
-          <InlineNameInput
-            initial={edit.kind === "rename" ? edit.initial : ""}
-            isDir={node.isDir}
-            onSubmit={(name) => handlers.current.onSubmitEdit(row, name)}
+          <SidebarRenameInput
+            initialValue={edit.kind === "rename" ? edit.initial : ""}
+            label={t(edit.kind === "rename" ? "files.rename" : "files.newFolder")}
+            file={node.isDir ? "directory" : "file"}
+            onCommit={(value) => {
+              const name = value.trim();
+              if (name && (edit.kind !== "rename" || name !== edit.initial)) handlers.current.onSubmitEdit(row, name);
+              else handlers.current.onCancelEdit();
+            }}
             onCancel={() => handlers.current.onCancelEdit()}
           />
         ) : (
@@ -1245,11 +1207,23 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, [cwd, fileSearchOpen, searchQuery]);
 
   const searchVisible = fileSearchOpen && !searchParked;
-  useLayoutEffect(() => {
-    if (floatingSearch && hasSearchQuery && fileSearchOpen) {
-      rootRef.current?.closest(".sidebar-files-scroll")?.scrollTo(0, 0);
+  const beforeSearch = useRef<{ cwd: string; top: number } | null>(null);
+  const changeSearch = (value: string) => {
+    if (mobile && !hasSearchQuery && value.trim()) {
+      const list = rootRef.current?.closest(".sidebar-files-scroll");
+      if (list) beforeSearch.current = { cwd, top: list.scrollTop };
     }
-  }, [floatingSearch, fileSearchOpen, hasSearchQuery, searchQuery]);
+    setSearchQuery(value);
+  };
+  useLayoutEffect(() => {
+    const list = rootRef.current?.closest(".sidebar-files-scroll");
+    if (hasSearchQuery && fileSearchOpen) {
+      if (floatingSearch || mobile) list?.scrollTo(0, 0);
+    } else if (beforeSearch.current) {
+      if (list && beforeSearch.current.cwd === cwd) list.scrollTop = beforeSearch.current.top;
+      beforeSearch.current = null;
+    }
+  }, [cwd, floatingSearch, mobile, fileSearchOpen, hasSearchQuery, searchQuery]);
   useLayoutEffect(() => {
     if (searchVisible) searchInputRef.current?.focus({ preventScroll: floatingSearch });
   }, [searchVisible, floatingSearch]);
@@ -2108,7 +2082,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             <button type="button" onClick={park} title={t("sidebar.keepFilter")} aria-label={t("sidebar.keepFilter")}><CheckIcon size={15} /></button>
             <input ref={searchInputRef} id="file-search-input" value={searchQuery} autoComplete="off" spellCheck={false}
               placeholder={t("sidebar.searchFilesPlaceholder")} aria-label={t("sidebar.searchFiles")}
-              onChange={event => setSearchQuery(event.target.value)}
+              onChange={event => changeSearch(event.target.value)}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return;
                 if (event.key === "Escape") {
@@ -2126,7 +2100,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           </div>
         </div>
       )}
-      <div ref={aboveRef}>
+      <div ref={aboveRef} className={!floatingSearch && fileSearchOpen ? "file-tab-search" : undefined}>
         {/* The upload's own progress, which is state rather than a notice: it
             stays in the tree while it runs, at the cwd or in a folder. */}
         {uploadBusy && (
@@ -2166,7 +2140,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                 id="file-search-input"
                 className="sidebar-file-query"
                 value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                onChange={(event) => changeSearch(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
                   event.preventDefault();

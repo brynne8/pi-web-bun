@@ -2028,6 +2028,63 @@ html.dark:not([data-theme="contrast-dark"]) .session-sidebar.is-files-below .sid
 .workspace-project-results button { display:flex; align-items:center; gap:7px; width:100%; padding:6px 9px; font-size:13px; background:none; border:none; color:var(--text); cursor:pointer; }
 .workspace-project-results button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-project-results button:hover { background:var(--bg-hover); }
+
+/* Only the active editor borrows space. Keep the other pane mounted so
+   closing the keyboard restores the drawer, tree and any parked filter. */
+.sidebar-rename-actions { display: none; }
+@media (max-width: 640px), (pointer: coarse) {
+  .sidebar-container.sidebar-open:has(.session-sidebar[data-sidebar-editor]) {
+    top: var(--app-viewport-top, 0px);
+  }
+  .sidebar-session-results { min-height: 0; overscroll-behavior: contain; }
+  .sidebar-session-results .workspace-project-results { max-height: none; overflow: visible; }
+  .workspace-project-results button, .sidebar-session-results > button { min-height: 44px; }
+  .session-sidebar.is-files-below:is([data-sidebar-editor="sessions"], [data-sidebar-editor="session-name"]) .sidebar-files-panel {
+    flex: none;
+  }
+  .session-sidebar[data-sidebar-editor="session-name"] :is(.sidebar-search, .sidebar-files-panel) { display: none; }
+  .session-sidebar.is-files-below:is([data-sidebar-editor="files"], [data-sidebar-editor="file-name"]) .sidebar-files-panel {
+    flex: 1 1 0;
+  }
+  .session-sidebar:is([data-sidebar-editor="files"], [data-sidebar-editor="file-name"]) :is(.sidebar-session-project, .sidebar-files-head),
+  .session-sidebar.is-files-below:is([data-sidebar-editor="files"], [data-sidebar-editor="file-name"]) .sidebar-header {
+    display: none;
+  }
+  .session-sidebar.is-files-below[data-sidebar-editor] .sidebar-files-section {
+    order: -1;
+    margin-top: 0;
+    height: 44px;
+    padding-block: 0;
+  }
+  .session-sidebar.is-files-below[data-sidebar-editor] .sidebar-files-section .sidebar-files-section-toggle { min-height: 44px; }
+  .session-sidebar.is-files-below[data-sidebar-editor] .sidebar-files-body { overflow: clip; }
+  .session-sidebar.is-files-below[data-sidebar-editor] .sidebar-files-scroll {
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  .session-sidebar[data-sidebar-editor="files"] :is(.file-search-anchor, .file-tab-search) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg);
+  }
+  .session-sidebar[data-sidebar-editor="files"] .file-search-anchor { height: 56px; }
+  .session-sidebar[data-sidebar-editor="files"] .file-floating-search { top: 4px; width: calc(100% - 12px); }
+  .session-sidebar[data-sidebar-editor="files"] .file-query-results .file-tree-row { min-height: 44px; }
+  .session-sidebar[data-sidebar-editor="files"] .file-tree:has(.file-floating-search) .sidebar-file-match-tools { display: none; }
+  .session-sidebar[data-sidebar-editor="files"] .file-query-results > :is([role="alert"], [role="status"]) { margin-top: 0; }
+  .session-sidebar:is([data-sidebar-editor="session-name"], [data-sidebar-editor="file-name"]) .sidebar-rename-actions {
+    display: flex;
+    flex: none;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    padding-inline: 8px;
+  }
+  .sidebar-rename-actions button { min-height: 44px; padding: 0 12px; color: var(--accent); background: none; }
+  .session-sidebar[data-sidebar-editor="file-name"] .sidebar-files-scroll,
+  .session-sidebar[data-sidebar-editor="session-name"] .session-tree-scroll { padding-bottom: 12px; }
+}
+
 @media (pointer:coarse), (max-width:768px) {
   .session-sidebar .sidebar-search-input { font-size:16px; height:40px; }
   .session-sidebar.is-files-below .sidebar-new-button,.workspace-settings,.workspace-project-dock .project-picker-button,
