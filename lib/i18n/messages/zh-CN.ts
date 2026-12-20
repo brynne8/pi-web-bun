@@ -470,6 +470,8 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.noOtherProjects": "没有其他最近项目。",
     "sidebar.noKnownProjects": "还没有项目，请浏览目录或新建文件夹。",
     "sidebar.continueProject": "继续在 {project} 工作",
+    "sidebar.continueTemporary": "继续在当前临时目录工作",
+    "sidebar.newTemporary": "新建临时目录",
     "sidebar.outsideProject": "不在项目里工作",
     "sidebar.searchKnownProjects": "搜索已有项目名或路径",
     "sidebar.projectQueryEmpty": "没有匹配“{query}”的项目。",

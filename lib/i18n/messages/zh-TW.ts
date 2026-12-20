@@ -470,6 +470,8 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.noOtherProjects": "沒有其他最近使用的專案。",
     "sidebar.noKnownProjects": "還沒有專案，請瀏覽目錄或新增資料夾。",
     "sidebar.continueProject": "繼續在 {project} 工作",
+    "sidebar.continueTemporary": "繼續在目前的臨時目錄工作",
+    "sidebar.newTemporary": "建立臨時目錄",
     "sidebar.outsideProject": "不在專案裡工作",
     "sidebar.searchKnownProjects": "搜尋現有專案名稱或路徑",
     "sidebar.projectQueryEmpty": "找不到符合「{query}」的專案。",

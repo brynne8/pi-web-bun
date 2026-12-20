@@ -466,6 +466,8 @@ export const enMessages = {
   "sidebar.noOtherProjects": "No other recent projects.",
   "sidebar.noKnownProjects": "No projects yet. Browse or create a folder.",
   "sidebar.continueProject": "Continue in {project}",
+  "sidebar.continueTemporary": "Continue in the current temporary directory",
+  "sidebar.newTemporary": "Create a new temporary directory",
   "sidebar.outsideProject": "Work outside a project",
   "sidebar.searchKnownProjects": "Search existing projects by name or path",
   "sidebar.projectQueryEmpty": "No projects match “{query}”.",

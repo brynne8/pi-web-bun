@@ -227,7 +227,8 @@ export function orderProjects(choices: readonly ProjectChoice[], recent: readonl
 }
 
 export function workplacePrimary(cwd: string | null, current: ProjectChoice | null, projects: readonly ProjectChoice[]) {
-  if (cwd && current && !isManagedWorkspace(cwd)) return { cwd, project: current, continuing: true };
+  if (cwd && isManagedWorkspace(cwd)) return { cwd, project: undefined, continuing: true };
+  if (cwd && current) return { cwd, project: current, continuing: true };
   const recent = projects[0];
   return recent ? { cwd: recent.root, project: recent, continuing: false } : null;
 }

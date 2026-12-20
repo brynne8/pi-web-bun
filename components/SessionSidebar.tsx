@@ -3792,7 +3792,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
           {!projectPage ? <>
             {primary && (
               <button type="button" className="sidebar-workplace-door is-primary" disabled={workplaceDisabled} onClick={() => pickWorkplace(primary.cwd)}>
-                <strong>{t(primary.continuing ? "sidebar.continueProject" : "sidebar.lastUsedProject", { project: primary.project.alias ?? workplaceBasename(primary.project.root) })}</strong>
+                <strong>{!primary.project ? t("sidebar.continueTemporary")
+                  : t(primary.continuing ? "sidebar.continueProject" : "sidebar.lastUsedProject", { project: primary.project.alias ?? workplaceBasename(primary.project.root) })}</strong>
                 <small>{primary.cwd}</small>
               </button>
             )}
@@ -3814,16 +3815,17 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
             <button type="button" className={primary ? "sidebar-workplace-door is-next" : "sidebar-workplace-door is-next is-primary"} disabled={workplaceDisabled} onClick={() => {
               setCustomPathError(null);
               setWorkplaceError(null);
-              const projects = primary && !projectChoiceList.some(item => item.key === primary.project.key)
-                ? [primary.project, ...projectChoiceList] : projectChoiceList;
-              setProjectPage({ projects, primary: primary?.project, query: "", browsing: false });
+              const project = primary?.project;
+              const projects = project && !projectChoiceList.some(item => item.key === project.key)
+                ? [project, ...projectChoiceList] : projectChoiceList;
+              setProjectPage({ projects, primary: project, query: "", browsing: false });
             }}>
               <strong>{t(workplaceTiles.length ? "sidebar.findOrCreateProject" : "sidebar.chooseNewProject")}</strong>
             </button>
             <div className="sidebar-workplace-footer">
               <button type="button" className="sidebar-workplace-scratch" title={t("sidebar.temporaryHint")}
                 disabled={workplaceDisabled} onClick={() => void createScratchWorkplace()}>
-                {t("sidebar.outsideProject")}
+                {t(primary && !primary.project ? "sidebar.newTemporary" : "sidebar.outsideProject")}
               </button>
             </div>
           </> : <>

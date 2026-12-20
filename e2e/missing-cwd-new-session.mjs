@@ -297,6 +297,15 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       }, cwd);
       await page.locator(".new-session-hero").waitFor();
 
+      await showSessions();
+      await openWorkplace(cwd);
+      await expectFocus(primary);
+      assert.equal(await primary.locator("strong").innerText(), "Continue in the current temporary directory");
+      assert.equal(await scratch.innerText(), "Create a new temporary directory");
+      await primary.click();
+      await chooser.waitFor({ state: "hidden" });
+      assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem("pi-web:tab-open-session")).cwd), cwd);
+
       assert.deepEqual(created, [], "no session was created");
       assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
