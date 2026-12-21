@@ -1,6 +1,6 @@
 "use client";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
-import { isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
+import { getSideChatHistoryState, isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, BlockingExtensionUiRequest, ExtensionUiRequest, SessionInfo, SessionTreeNode, TextContent, ToolResultMessage, UserMessage } from "@/lib/types";
@@ -32,7 +32,7 @@ import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInpu
 import { DirectoryPicker } from "./DirectoryPicker";
 import { GetStarted } from "./GetStarted";
 import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
-import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { ChatMinimap, minimapHasRows, useMessageRefs } from "./ChatMinimap";
 import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
@@ -703,6 +703,19 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // DOM, so the window grows by the page that landed.
   const historyHeadRef = useRef<string | null>(null);
   const previousLengthRef = useRef(0);
+  const [showSideContext, setShowSideContext] = useState(false);
+  useEffect(() => { setShowSideContext(false); }, [session?.id]);
+  const sideHistory = useMemo(
+    () => getSideChatHistoryState(messages, hasEarlierMessages, showSideContext),
+    [messages, hasEarlierMessages, showSideContext],
+  );
+  const toggleSideContext = useCallback(() => {
+    if (!showSideContext && scrollContainerRef.current) {
+      const container = scrollContainerRef.current;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    }
+    setShowSideContext((prev) => !prev);
+  }, [showSideContext, scrollContainerRef]);
   // State, not a ref: the sentinel can appear with nothing else changing (a
   // finished turn regrouped into more rows), and must get an observer then.
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
@@ -910,7 +923,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         const request = olderPageRequest({
           pendingScrollRestore: pendingScrollRestoreRef.current,
           loadingOlder: loadingOlderRef.current,
-          hasEarlierMessages,
+          hasEarlierMessages: hasEarlierMessages && !sideHistory.collapsed,
           historyCursor,
           requestedCursor: requestedCursorRef.current,
           sessionId: session?.id ?? sessionIdRef.current,
@@ -933,7 +946,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return () => observer.disconnect();
     // `pendingScrollRestore` renews the observer when a restore lands: a sentinel that stayed
     // intersecting the whole time would otherwise report no change and never load again.
-  }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef, pendingScrollRestore]);
+  }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, sideHistory.collapsed, session, loadOlderPage, sessionIdRef, scrollContainerRef, pendingScrollRestore]);
 
   // A page prepended above the window widens it by that page, so what the
   // reader was looking at stays mounted and the layout-effect scroll restore
@@ -965,7 +978,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
-  }, [visibleCount, scrollContainerRef]);
+  }, [visibleCount, showSideContext, scrollContainerRef]);
 
   // While a page is in flight, follow the reader's own scrolling: re-capture
   // the distance from the bottom, so the restore above holds what they are
@@ -1057,10 +1070,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
 
+  const displayMessages = useMemo(
+    () => (sideHistory.displayOffset > 0 ? messages.slice(sideHistory.displayOffset) : messages),
+    [messages, sideHistory.displayOffset],
+  );
   // While a run goes, an extension message that opened it anchors its turn before the reply lands.
   const openTail = agentRunning || isStreaming;
-  const turnAnchors = useMemo(() => getTurnAnchors(messages, { openTail }), [messages, openTail]);
-  const turnRefCount = messages.reduce((count, message, idx) => count + (hasTurnRef(message, turnAnchors[idx]) ? 1 : 0), 0);
+  const turnAnchors = useMemo(() => getTurnAnchors(displayMessages, { openTail }), [displayMessages, openTail]);
+  const turnRefCount = displayMessages.reduce((count, message, idx) => count + (hasTurnRef(message, turnAnchors[idx]) ? 1 : 0), 0);
   // Stable Map identity: `messages` doesn't change during streaming updates
   // (the streaming message lives in streamingStore), so memoized MessageViews
   // skip re-rendering on every message_update event. An inline `new Map()`
@@ -1094,7 +1111,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
-  const hasTurns = turnAnchors.some(Boolean);
+  const visibleEarlierTurnCount = sideHistory.collapsed ? 0 : earlierTurnCount;
+  const hasTurns = minimapHasRows(turnAnchors.filter(Boolean).length, visibleEarlierTurnCount);
   useEffect(() => {
     toolbarFeed.set({ hasTurns });
   }, [hasTurns, toolbarFeed]);
@@ -1271,25 +1289,27 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // the chat: AppShell re-renders this on each session stat and context update,
   // which re-segmented every turn and re-listed every turn's files each time.
   const transcript = useMemo(() => {
+    const displayOffset = sideHistory.displayOffset;
+    const isAnchor = (idx: number) => idx >= displayOffset && Boolean(turnAnchors[idx - displayOffset]);
     let lastUserIdx = -1;
-    for (let i = messages.length - 1; i >= 0; i--) {
+    for (let i = messages.length - 1; i >= displayOffset; i--) {
       if (messages[i].role === "user") { lastUserIdx = i; break; }
     }
     // Anchor for live-tail detection. A compaction summary or subagent
     // completion can sit after the last user message and own the
     // still-streaming segment. lastUserIdx stays the scroll target.
     let lastAnchorIdx = -1;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (turnAnchors[i]) { lastAnchorIdx = i; break; }
+    for (let i = messages.length - 1; i >= displayOffset; i--) {
+      if (isAnchor(i)) { lastAnchorIdx = i; break; }
     }
 
     const visibleRefIndexByMessage = new Map<number, number>();
     let refIdx = 0;
-    messages.forEach((msg, idx) => {
-      if (hasTurnRef(msg, turnAnchors[idx])) {
+    for (let idx = displayOffset; idx < messages.length; idx++) {
+      if (hasTurnRef(messages[idx], isAnchor(idx))) {
         visibleRefIndexByMessage.set(idx, refIdx++);
       }
-    });
+    }
 
     const attachVisibleRef = (idx: number, refIndex: number) => (el: HTMLDivElement | null) => {
       messageRefs.current[refIndex] = el;
@@ -1298,11 +1318,20 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
     const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; blockIndexOffset?: number; isTurnPart?: boolean; isTurnTail?: boolean; withNotices?: boolean; hideFinishedThinking?: boolean } = {}): ReactNode => {
       const msg = options.messageOverride ?? messages[idx];
-      if (msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE) return <SideChatDivider key="side-chat-divider" />;
+      if (msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
+        return (
+          <SideChatDivider
+            key="side-chat-divider"
+            hasInherited={sideHistory.hasInherited}
+            expanded={!sideHistory.collapsed}
+            onToggle={toggleSideContext}
+          />
+        );
+      }
       if (isHiddenCustomMessage(msg)) return null;
       // pi's showCacheMissNotices (#1265): read from the stored message, not a turn view's copy.
       const notices = options.withNotices === false ? [] : getTranscriptNotices(messages[idx]);
-      const isVisible = hasTurnRef(msg, turnAnchors[idx]);
+      const isVisible = hasTurnRef(msg, isAnchor(idx));
       const currentRefIdx = visibleRefIndexByMessage.get(idx);
       const keyPrefix = options.keyPrefix ?? "message";
       // Not the entry id alone: a message sent or streamed in this run
@@ -1312,7 +1341,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       if (msg.role === "assistant") {
         showTimestamp = true;
         for (let j = idx + 1; j < messages.length; j++) {
-          if (turnAnchors[j]) break;
+          if (isAnchor(j)) break;
           if (messages[j].role === "assistant") { showTimestamp = false; break; }
         }
         // Hide on the currently-streaming tail (the streaming bubble owns the live timestamp)
@@ -1365,9 +1394,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     // Each entry remembers the message it came from: the window below counts
     // messages, and a turn renders as several entries for one of them.
     const rendered: { node: ReactNode; messageIdx: number }[] = [];
-    for (let idx = 0; idx < messages.length;) {
-      const hasAnchor = turnAnchors[idx];
-      if (!hasAnchor && idx !== 0) {
+    for (let idx = displayOffset; idx < messages.length;) {
+      const hasAnchor = isAnchor(idx);
+      if (!hasAnchor && (idx !== 0 || idx === sideHistory.boundaryIndex)) {
         rendered.push({ node: renderMessage(idx, { hideFinishedThinking: !thinkingVisible }), messageIdx: idx });
         idx += 1;
         continue;
@@ -1379,7 +1408,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       const userIdx = hasAnchor ? idx : -1;
       const groupStartIdx = hasAnchor ? idx : 0;
       let endIdx = idx + 1;
-      while (endIdx < messages.length && !turnAnchors[endIdx]) endIdx += 1;
+      while (endIdx < messages.length && !isAnchor(endIdx)) endIdx += 1;
 
       const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
       if (isLiveTail) {
@@ -1656,7 +1685,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     // The window counts messages, so a turn that renders as several entries cannot
     // push a prepended page's own messages out of it.
     const startIndex = getVisibleEntryStart(rendered, messages.length, visibleCount);
-    const hasMore = startIndex > 0 || hasEarlierMessages;
+    const hasMore = startIndex > 0 || (!sideHistory.collapsed && hasEarlierMessages);
     return (
       <>
         {hasMore && (
@@ -1669,7 +1698,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     );
   }, [
     messages, entryIds, messageKeys, toolResultsMap, toolClocks, turnPartCache, renderSessionId,
-    messageCwd, modelNames, visibleCount, hasEarlierMessages, pendingSearchScroll, searchBlock,
+    messageCwd, modelNames, visibleCount, hasEarlierMessages, sideHistory, toggleSideContext, pendingSearchScroll, searchBlock,
     forkingEntryId, editEntryId, sessionBusy, isStreaming, bashRunning, isNew, turnAnchors,
     isCompacting, compactError, forkFromMessage, handleEditContent, cancelEdit, handleCompact,
     onOpenFile, onOpenTurnChanges, onOpenSubagent, onOpenReadSnapshot, t, locale, messageRefs, lastUserMsgRef,
@@ -1855,7 +1884,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={attachTranscript} className="transcript-rows" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {/* An extension's header stands where pi's does: above the session's first message. */}
-            {!hasEarlierMessages && <ExtensionHeader lines={extensionHeader} />}
+            {!hasEarlierMessages && !sideHistory.collapsed && <ExtensionHeader lines={extensionHeader} />}
             {transcript}
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} />
@@ -2007,12 +2036,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, display: "flex", width: CHAT_MINIMAP_WIDTH }}>
           {pendingScrollRestore ? null : (
             <ChatMinimap
-              messages={messages}
+              messages={displayMessages}
               getStreamingMessage={getStreamingMessage}
               scrollContainer={scrollContainerRef}
               messageRefs={messageRefs}
               onRevealHistory={revealHistoryForMinimap}
-              turnsBefore={earlierTurnCount}
+              turnsBefore={visibleEarlierTurnCount}
               turnAnchors={turnAnchors}
             />
           )}
@@ -2023,12 +2052,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         <MobileMinimap
           open={mobileMinimapOpen}
           onClose={onMobileMinimapClose ?? noop}
-          messages={messages}
+          messages={displayMessages}
           getStreamingMessage={getStreamingMessage}
           scrollContainer={scrollContainerRef}
           messageRefs={messageRefs}
           onRevealHistory={revealHistoryForMinimap}
-          turnsBefore={earlierTurnCount}
+          turnsBefore={visibleEarlierTurnCount}
           turnAnchors={turnAnchors}
         />
       )}
@@ -2048,13 +2077,31 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   );
 }
 
-function SideChatDivider() {
+// The reply being streamed: the one part of the chat a chunk re-renders.
+function SideChatDivider({ hasInherited, expanded, onToggle }: {
+  hasInherited: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const { t } = useI18n();
   return (
     // Bottom margin only: the row above keeps its own gap (useSkipOffscreenRows).
     <div role="separator" className="mb-4 flex items-center gap-3 text-xs" style={{ color: "var(--text-dim)" }}>
       <span className="h-px flex-1" style={{ background: "var(--border)" }} />
-      <span>{t("sideChat.divider")}</span>
+      {hasInherited ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-transparent px-2 py-0.5 text-xs transition-colors hover:border-[var(--border)] hover:text-[var(--text)]"
+          style={{ color: "var(--text-dim)", background: "transparent" }}
+        >
+          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+          <span>{expanded ? t("sideChat.hideInherited") : t("sideChat.showInherited")}</span>
+        </button>
+      ) : (
+        <span>{t("sideChat.divider")}</span>
+      )}
       <span className="h-px flex-1" style={{ background: "var(--border)" }} />
     </div>
   );

@@ -9,8 +9,8 @@ const messageSource = await readFile(new URL("./MessageView.tsx", import.meta.ur
 test("groups the leading segment when the history page starts mid-turn", () => {
   // A turn longer than the initial page loses its anchor, and the old loop
   // flattened every message before the first anchor instead of grouping them.
-  assert.match(source, /const hasAnchor = turnAnchors\[idx\]/);
-  assert.match(source, /if \(!hasAnchor && idx !== 0\)/);
+  assert.match(source, /const hasAnchor = isAnchor\(idx\)/);
+  assert.match(source, /if \(!hasAnchor && \(idx !== 0 \|\| idx === sideHistory\.boundaryIndex\)\)/);
   assert.match(source, /const userIdx = hasAnchor \? idx : -1/);
   assert.match(source, /const groupStartIdx = hasAnchor \? idx : 0/);
   // The rendered list is entries that remember the message they came from, so the window
@@ -149,7 +149,7 @@ test("a call reporting an outcome is never merged into a run of its neighbours",
 
 test("skips custom messages without display and counts them nowhere (#1043)", () => {
   // pi's TUI never renders them; one card per idle session restart flooded the chat.
-  assert.match(source, /const msg = options\.messageOverride \?\? messages\[idx\];\s*if \(msg\.role === "custom" && msg\.customType === SIDE_BOUNDARY_MESSAGE_TYPE\) return <SideChatDivider key="side-chat-divider" \/>;\s*if \(isHiddenCustomMessage\(msg\)\) return null;/);
+  assert.match(source, /const msg = options\.messageOverride \?\? messages\[idx\];\s*if \(msg\.role === "custom" && msg\.customType === SIDE_BOUNDARY_MESSAGE_TYPE\) \{[\s\S]*?<SideChatDivider[\s\S]*?\}\s*if \(isHiddenCustomMessage\(msg\)\) return null;/);
 });
 
 test("a turn's footer is the turn's, rendered once where the turn ends", () => {

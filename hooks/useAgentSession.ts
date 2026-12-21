@@ -2224,6 +2224,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         onSessionEnded?.(sid);
         return;
       }
+      case "session_replaced": {
+        // An extension command's ctx.newSession() (#2155): the page goes to the new session as
+        // after a fork, the composer's draft with it; this session closes once the command ends.
+        const sid = sessionIdRef.current;
+        if (!sid || event.sessionId !== sid || typeof event.newSessionId !== "string" || !event.newSessionId) return;
+        endedSessionRef.current = sid;
+        cancelEventStreamGrace();
+        closeEvents();
+        const input = opts.chatInputRef?.current;
+        if (input) input.rekeyDraft(sid, event.newSessionId);
+        else rekeyDraft(sid, event.newSessionId);
+        onSessionForked?.(event.newSessionId);
+        return;
+      }
       case "connected": {
         dispatch({ type: "end" });
         setRailReports(arrivingNotifications(Array.isArray(event.pendingReports) ? event.pendingReports : []));
@@ -2616,7 +2630,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [acknowledgePrompt, addNotice, applyExtensionDisplays, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [acknowledgePrompt, addNotice, applyExtensionDisplays, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, closeEvents, dispatch, followTail, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, refreshContextUsage, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {

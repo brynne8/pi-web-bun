@@ -450,7 +450,7 @@ test("uses server pagination state instead of guessing from rendered rows", () =
   assert.match(chatWindowSource, /olderPageRequest\(\{[\s\S]*?historyCursor,/);
   assert.doesNotMatch(chatWindowSource, /const oldestId = entryIds\[0\]/);
   assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
-  assert.match(chatWindowSource, /const hasMore = startIndex > 0 \|\| hasEarlierMessages/);
+  assert.match(chatWindowSource, /const hasMore = startIndex > 0 \|\| \(!sideHistory\.collapsed && hasEarlierMessages\)/);
   assert.doesNotMatch(chatWindowSource, /rendered\.length >= visibleCount/);
 });
 
