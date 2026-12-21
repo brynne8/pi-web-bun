@@ -1,4 +1,5 @@
-import type { Content, Link, Parent, Root } from "mdast";
+import type { Content, Emphasis, Link, Parent, Root, Strong } from "mdast";
+import type { Point } from "unist";
 import type { Element as HastElement, Root as HastRoot, RootContent as HastContent } from "hast";
 import { defaultUrlTransform, type Options as ReactMarkdownOptions } from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -701,9 +702,96 @@ function splitAutolinkLiteral(
   });
 }
 
-function remarkSplitAutolinkLiterals() {
+// The autolink literal's trailing trim ends the URL only at ASCII punctuation,
+// `<` or whitespace (the `trail` check in micromark-extension-gfm-autolink-literal),
+// so in `**https://a.com/**（已确认）` the closing `**` is pulled into the URL
+// instead of closing the emphasis: no pair forms and the opening `**` shows as
+// text. GitHub renders the same. Once the split above has handed the prose back,
+// peel a trailing `*` run off the URL and put the link in the emphasis the
+// author asked for. The text right before the link must end with the same run:
+// that is what marks the stars as an opener rather than real URL path.
+
+/** Peels a swallowed emphasis closer back off every autolink literal. */
+export function restoreEmphasisAroundAutolinkLiterals(tree: Root, source: string): void {
+  const walk = (node: Root | Parent): void => {
+    const children = node.children as Content[];
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index];
+      if (child.type === "link" && closeEmphasisOverLiteral(children, index, child, source)) {
+        index -= 1; // the opener text node before this index was emptied and removed
+      }
+      const current = children[index];
+      if ("children" in current && Array.isArray(current.children)) walk(current as Parent);
+    }
+  };
+  walk(tree);
+}
+
+/** The `*` run closing `text`, 1 or 2; a run of three or more is left alone. */
+function closingAsteriskRun(text: string): number {
+  let run = 0;
+  while (text.endsWith("*".repeat(run + 1))) run += 1;
+  return run <= 2 ? run : 0;
+}
+
+/** `point` moved back `count` columns; a URL and the run before it never span a line break. */
+function pointBefore(point: Point, count: number): Point {
+  return { line: point.line, column: point.column - count, offset: point.offset! - count };
+}
+
+/** @returns whether the opener text node at `index - 1` was emptied and removed. */
+function closeEmphasisOverLiteral(
+  siblings: Content[],
+  index: number,
+  node: Link,
+  source: string,
+): boolean {
+  if (node.title != null || node.children.length !== 1) return false;
+  const textNode = node.children[0];
+  if (textNode.type !== "text") return false;
+
+  const start = node.position?.start;
+  const end = node.position?.end;
+  if (start?.offset == null || end?.offset == null) return false;
+  if (source.slice(start.offset, end.offset) !== textNode.value) return false;
+
+  const text = textNode.value;
+  if (!node.url.endsWith(text)) return false;
+  const run = closingAsteriskRun(text);
+  if (run === 0) return false;
+
+  const opener = siblings[index - 1];
+  if (!opener || opener.type !== "text" || !opener.value.endsWith("*".repeat(run))) return false;
+  if (opener.value.length > run && opener.value[opener.value.length - run - 1] === "*") return false;
+  const openerPosition = opener.position;
+  if (openerPosition?.start?.offset == null || openerPosition.end?.offset == null) return false;
+  if (openerPosition.end.offset !== start.offset) return false;
+
+  const runStart = pointBefore(openerPosition.end, run);
+  node.url = node.url.slice(0, node.url.length - run);
+  textNode.value = text.slice(0, -run);
+  node.position = { start, end: pointBefore(end, run) };
+  const emphasis: Emphasis | Strong = {
+    type: run === 2 ? "strong" : "emphasis",
+    children: [node],
+    position: { start: runStart, end },
+  };
+  siblings[index] = emphasis;
+
+  opener.value = opener.value.slice(0, -run);
+  if (opener.value === "") {
+    siblings.splice(index - 1, 1);
+    return true;
+  }
+  opener.position = { start: openerPosition.start, end: runStart };
+  return false;
+}
+
+function remarkRepairAutolinkLiterals() {
   return (tree: Root, file: { value?: unknown }): void => {
-    splitAutolinkLiteralsAtCjkPunctuation(tree, typeof file.value === "string" ? file.value : "");
+    const source = typeof file.value === "string" ? file.value : "";
+    splitAutolinkLiteralsAtCjkPunctuation(tree, source);
+    restoreEmphasisAroundAutolinkLiterals(tree, source);
   };
 }
 
@@ -763,7 +851,7 @@ function remarkWindowsFileLinks() {
 export const markdownRemarkPlugins: ReactMarkdownOptions["remarkPlugins"] = [
   [remarkGfm, remarkGfmOptions],
   remarkCjkFriendly,
-  remarkSplitAutolinkLiterals,
+  remarkRepairAutolinkLiterals,
   remarkNotMathPairs,
   remarkProseDisplayMath,
   remarkWindowsFileLinks,
