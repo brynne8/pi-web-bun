@@ -215,8 +215,9 @@ export function BgTaskOutputView({ task, sessionTitles }: Props) {
           background: var(--bg-panel); font-size: 11px; line-height: 1.45;
         }
         .bg-output-command-text {
-          display: block; min-width: 0; overflow: hidden; color: var(--text);
-          font-family: var(--font-mono); text-overflow: ellipsis; white-space: pre;
+          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5;
+          min-width: 0; overflow: hidden; color: var(--text);
+          font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
         }
         .bg-output-command-text:focus-visible { outline: none; }
         .bg-output-command-full {
