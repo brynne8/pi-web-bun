@@ -226,6 +226,8 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **文中的 shell 变量不再被当成公式。** 一个单独的 `$`，只要后面还有另一个 `$`，就会开一个公式，所以一句讲 `$HOME` 和 `$PATH` 的话会以数学斜体显示出来，夹在两个美元符号中间的中文句子也一样。这个分支会看两个定界符中间是什么——shell 变量名、只有 CJK 文本才有的标点、若干个汉字——并把那段文字原样留下，而 `$E=mc^2$`、`$PV=nRT$` 和一个短汉字量名仍按公式渲染。原版照 remark-math 本来的样子运行：任意两个 `$` 就开一个公式，中间是什么它都不读（[remark-math](https://github.com/remarkjs/remark-math)）。（[说明](./agents/sessions.md#math-delimiters-and-prose-that-only-looks-like-a-formula)）
 
+**加粗的网址仍然加粗。** 模型写下 `**http://192.168.1.1:8080/**（已确认）` 时，自动成链的网址会把收尾的 `**` 当成路径字符吃掉，星号只好原样显示，链接自己也带着这两颗星。本分支会把这段收尾的星号从网址里剥回来，把链接放回作者要的那个加粗里；链接前面没有配对的起始星号时，网址原样保留，真的以星号结尾的路径不受影响。原版的渲染和 GitHub 一致：星号露在链接外面，链接里带着星号（[github/cmark-gfm#377](https://github.com/github/cmark-gfm/issues/377)）。（[说明](./agents/chat-transcript.md#a-bare-url-and-the-emphasis-around-it-libmarkdownts)）
+
 **改动过的文件有自己的“还原”。** 在项目文件树或 Git 变更列表的某一行上右键：**还原改动**把它退回 Git 最后一次提交的样子，已暂存的改动一并还原；Git 从未提交过的文件，这一项是**删除文件**；文件夹的这一项覆盖它下面所有改动过的文件，问句里会数清覆盖多少个、其中多少个会被删除。手工找回这些改动要去终端。原版的行菜单有插入路径、下载、在访达中显示、重命名、新建文件夹和删除，没有撤销改动的入口（[#907](https://github.com/agegr/pi-web/pull/907)）。（[说明](./agents/files-and-access.md#a-rows-own-actions)）
 
 **删除会带走会话在别处留下的东西。** 隔离运行的 subagent 在自己的 git worktree 里工作，它的会话文件因此记在那个 worktree 路径下，自成目录。删除父会话时会通读整个 sessions 根目录去找这样的子会话，连它一起删，并把留下来的重新挂到最近一个仍然存在的祖先。被删空的东西也跟着走：它清空的目录，还有你在应用外删掉某个项目目录之后侧栏仍替它保有的位置和名称。原版寻找子会话、也寻找该改挂谁，只看被删文件所在的那些目录。（[说明](./agents/sessions.md#session-sidebar-project-groups-pins-and-archive)）
