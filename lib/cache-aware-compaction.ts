@@ -92,24 +92,24 @@ export function createCacheAwareCompactionExtension(): InlineExtension {
       pi.on("session_before_compact", async (event, ctx) => {
         const prior = request;
         request = undefined;
-        const { model } = ctx;
-        const { signal, preparation } = event;
+        const { signal } = event;
         if (signal.aborted) return;
-        const { firstKeptEntryId, tokensBefore, isSplitTurn } = preparation;
-        const { entries } = buildSessionProjection(event.branchEntries);
-        const cut = entries.findIndex(entry => entry.sourceEntry.id === firstKeptEntryId);
-        const sliceEnd = cut > 0 ? cut : entries.length;
-        const messages: Message[] = convertToLlm(entries.slice(0, sliceEnd).flatMap(entry => entry.messages));
-        const usage = prior?.usage;
-        const used = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
-        const maxTokens = Math.max(1024, Math.min(16384, model.maxTokens,
-          model.contextWindow - used - 512));
-        const sections = isSplitTurn ? [...headings, ...splitHeadings] : headings;
-        const files = fileLists(event);
-        const sessionId = ctx.sessionManager.getSessionId();
-        const sameRoute = prior?.route === digest([model.provider, model.id, model.baseUrl]);
-        messages.push({ role: "user", content: instruction(sections, event.customInstructions), timestamp: Date.now() });
         try {
+          const { model } = ctx;
+          const { firstKeptEntryId, tokensBefore, isSplitTurn } = event.preparation;
+          const { entries } = buildSessionProjection(event.branchEntries);
+          const cut = entries.findIndex(entry => entry.sourceEntry.id === firstKeptEntryId);
+          const sliceEnd = cut > 0 ? cut : entries.length;
+          const messages: Message[] = convertToLlm(entries.slice(0, sliceEnd).flatMap(entry => entry.messages));
+          const usage = prior?.usage;
+          const used = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
+          const maxTokens = Math.max(1024, Math.min(16384, model.maxTokens,
+            model.contextWindow - used - 512));
+          const sections = isSplitTurn ? [...headings, ...splitHeadings] : headings;
+          const files = fileLists(event);
+          const sessionId = ctx.sessionManager.getSessionId();
+          const sameRoute = prior?.route === digest([model.provider, model.id, model.baseUrl]);
+          messages.push({ role: "user", content: instruction(sections, event.customInstructions), timestamp: Date.now() });
           // A standalone completion has no Agent loop, so no tool can execute.
           const answer = await ctx.modelRegistry.streamSimple(model, { messages }, {
             signal, sessionId, maxTokens, maxRetries: 0,
@@ -131,7 +131,8 @@ export function createCacheAwareCompactionExtension(): InlineExtension {
           }
           return { compaction: { summary: summary + files.suffix, firstKeptEntryId, tokensBefore,
             usage: answer.usage, details: files.details } };
-        } catch {
+        } catch (error) {
+          console.error("[pi-web] cache-aware compaction failed:", error);
           // A failed cache-aware handoff falls back through pi's native path.
           return;
         }
