@@ -69,7 +69,7 @@ function createHub(t) {
   return { hub, elsewhere, second };
 }
 
-test("lists a link that leaves the project with its target and refuses to open it", async (t) => {
+test("lists a link that leaves the project with its target and refuses to list it", async (t) => {
   const fixture = createHub(t);
   if (!fixture) return;
   const { hub, elsewhere } = fixture;
@@ -84,7 +84,9 @@ test("lists a link that leaves the project with its target and refuses to open i
   assert.deepEqual(byName.inner, { name: "inner", isDir: true, size: 0, modified: "" });
 
   assert.equal((await request("GET", path.join(hub, "linked"), "list")).status, 403);
-  assert.equal((await request("GET", path.join(hub, "linked", "linked.txt"), "read")).status, 403);
+  const read = await request("GET", path.join(hub, "linked", "linked.txt"), "read");
+  assert.equal(read.status, 200);
+  assert.equal((await read.json()).content, "linked");
 });
 
 test("browses a link that stays inside the project without approval", async (t) => {

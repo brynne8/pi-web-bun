@@ -32,6 +32,21 @@ test("a streamed file names its type, says it is not sniffable, and honours the 
   assert.equal(response.headers.get("content-range"), "bytes 0-5/6");
 });
 
+test("a rendered image outside the allowed roots still reads", async () => {
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-outside-")));
+  try {
+    const file = path.join(outside, "preview.png");
+    fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const response = await GET(new NextRequest(`http://localhost/api/files/outside.png?type=read`), {
+      params: Promise.resolve({ path: file.replace(/\\/g, "/").split("/").filter(Boolean) }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+  } finally {
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test("inline SVG is served with a script-blocking content security policy", async () => {
   // SVG is the only inline preview type a browser executes as a document: a
   // repo-controlled SVG navigated to directly would run script in the Pi Web

@@ -411,7 +411,10 @@ export async function GET(
       !allowedByRoot &&
       type !== "list" &&
       await isFilePathReferencedBySession(filePath, sessionId);
-    if (!allowedByRoot && !allowedBySessionReference) {
+    // Reading a file to render it is not a permission decision: the allow-list
+    // governs browsing and writing, not what a transcript or preview shows.
+    const readable = type === "read";
+    if (!allowedByRoot && !allowedBySessionReference && !readable) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
@@ -427,6 +430,7 @@ export async function GET(
     const existingAuthorizationPath = stat ? filePath : path.dirname(filePath);
     if (
       !allowedBySessionReference
+      && !readable
       && !isExistingFilePathAllowed(existingAuthorizationPath, allowedRoots)
     ) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });

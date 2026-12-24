@@ -256,6 +256,8 @@ Useful on the first run; none of it needs configuring unless the entry says othe
 
 **An extension's colours and a command's colours are two sets.** What an extension prints is drawn in pi's own palette theme, in the terminal's light and dark values, so a coloured status, widget or custom panel reads the same on this design as under a chosen palette and stays legible in either theme. A shell command's output keeps its own colours, mixed toward the theme's ink so they sit inside the card instead of on top of it. Upstream colours those same extension calls ([the same way](https://github.com/agegr/pi-web/commit/da6d538a)) and has one set, because it prints no command output in colour. ([Note](./docs/agents/design.md#one-stylesheet-imported-last-appnew_designcss-applayouttsx))
 
+**Images from any folder render in a chat.** A Markdown image or clip naming a path outside the project folders shows up instead of breaking: reading a file to render it never asks the file allow-list, whether it is drawn in a transcript, a file preview or a skill. Listing folders, writing, moving and deleting files stay inside the session folders. Upstream refuses the read outside its allow-list, so the picture appears as its alt text. ([Note](./docs/agents/chat-transcript.md#local-media-in-markdown-componentsmarkdownbodytsx))
+
 ## Quick Start (upstream, Node.js)
 
 ### From npm

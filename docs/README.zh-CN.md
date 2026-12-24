@@ -258,6 +258,8 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **扩展的颜色和命令的颜色分属两套。** 扩展打印出来的东西按 pi 自己的配色主题来画，用的是终端的亮色和暗色取值，于是一条带颜色的状态、一个小部件、一个自定义面板，在这套设计上和换了一套配色时读起来一样，两种主题下都看得清。shell 命令的输出保留它自己那一套颜色，朝主题的墨色调配，好让它们待在卡片里面而不是压在卡片上面。原版也给同样的那些扩展调用上色（[一样是这个做法](https://github.com/agegr/pi-web/commit/da6d538a)），而它只有一套，因为它根本不用颜色来打印命令的输出。（[说明](./agents/design.md#one-stylesheet-imported-last-appnew_designcss-applayouttsx)）
 
+**任何文件夹里的图片都能在对话里渲染出来。** Markdown 里的图片或片段只要写了项目文件夹之外的路径，就照常显示而不会变成破图：为了渲染而读取文件，不论是对话、文件预览还是技能里画的，都不再询问文件允许清单。列出文件夹、写入、移动和删除文件仍限制在会话文件夹里。原版会拒绝允许清单之外的读取，图片只剩下替代文字。（[说明](./agents/chat-transcript.md#local-media-in-markdown-componentsmarkdownbodytsx)）
+
 ## 快速开始（原版，Node.js）
 
 ### 通过 npm
