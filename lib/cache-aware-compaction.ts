@@ -60,14 +60,6 @@ function instruction(sections: string[], customInstructions?: string) {
     ...(customInstructions ? ["", "Additional focus: " + customInstructions] : [])].join("\n");
 }
 
-function useful(summary: string, sections: string[]) {
-  const parts = summary.split(/^## /m);
-  return sections.every((name, index) => {
-    const body = parts[index + 1];
-    return body?.startsWith(name + "\n") && body.slice(name.length).trim().length > 0;
-  });
-}
-
 export function createCacheAwareCompactionExtension(): InlineExtension {
   return {
     name: "pi-web-cache-aware-compaction",
@@ -123,11 +115,13 @@ export function createCacheAwareCompactionExtension(): InlineExtension {
           }).result();
           if (signal.aborted) return;
           const summary = answer.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n").trim().replaceAll("\r\n", "\n");
-          if (answer.stopReason !== "stop" || answer.content.some(part => part.type === "toolCall") ||
-              !useful(summary, sections)) {
+          if (answer.stopReason !== "stop" || answer.content.some(part => part.type === "toolCall") || !summary) {
             if (answer.usage.totalTokens) pi.appendUsage({ kind: "compaction-attempt", model: model.id,
               provider: model.provider, usage: answer.usage });
-            throw new Error("Compaction summary unusable");
+            throw new Error(`Compaction request failed: stopReason=${answer.stopReason}`
+              + (answer.errorMessage ? `, error=${answer.errorMessage}` : "")
+              + (answer.content.some(part => part.type === "toolCall") ? ", response contained a tool call" : "")
+              + (!summary ? ", response contained no summary text" : ""));
           }
           return { compaction: { summary: summary + files.suffix, firstKeptEntryId, tokensBefore,
             usage: answer.usage, details: files.details } };
