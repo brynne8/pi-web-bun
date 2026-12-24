@@ -88,6 +88,7 @@ export function createCacheAwareCompactionExtension(): InlineExtension {
         if (signal.aborted) return;
         try {
           const { model } = ctx;
+          if (!model) return;
           const { firstKeptEntryId, tokensBefore, isSplitTurn } = event.preparation;
           const { entries } = buildSessionProjection(event.branchEntries);
           const cut = entries.findIndex(entry => entry.sourceEntry.id === firstKeptEntryId);
