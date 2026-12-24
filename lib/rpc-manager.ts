@@ -36,8 +36,8 @@ import { createPlatformInfoExtension } from "./platform-info.ts";
 import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions.ts";
 import { type DebugMcpHost, type DebugPendingReport, type DebugSessionLifecycle, type DebugWrapperSnapshot } from "./debug-types.ts";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy.ts";
-import { createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
-import { createOmitEmptyToolsExtension } from "./omit-empty-tools.ts";
+import { CACHE_COMPACTION_NAME, createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
+import { createOmitEmptyToolsExtension, OMIT_EMPTY_TOOLS_EXTENSION_NAME } from "./omit-empty-tools.ts";
 import { createStrictToolArgsExtension } from "./tool-args-strict.ts";
 import { createBashCommandNormalizeExtension } from "./bash-command-normalize.ts";
 import { createShellFrameCollapseExtension } from "./shell-frame-collapse.ts";
@@ -1013,7 +1013,11 @@ export async function startRpcSession(
                 bgTasks: isBgTasksEnabled,
               }),
               createOmitEmptyToolsExtension(),
-              createCacheAwareCompactionExtension(),
+              createCacheAwareCompactionExtension((): boolean => !settingsManager.getBlockImages() &&
+                !services.resourceLoader.getExtensions().extensions.some(({ path, handlers }) =>
+                  path !== `<inline:${CACHE_COMPACTION_NAME}>` && path !== `<inline:${OMIT_EMPTY_TOOLS_EXTENSION_NAME}>` &&
+                  ["session_before_compact", "context", "context_with_system", "before_provider_request", "before_provider_headers"]
+                    .some(name => handlers.get(name)?.length))),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),

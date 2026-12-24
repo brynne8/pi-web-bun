@@ -209,7 +209,7 @@ function reasoningDroppedNotice(dropped: DroppedReasoning, previous: DroppedReas
   };
 }
 
-function summaryCostNotice(source: "compaction" | "branch_summary", usage: unknown): TranscriptNotice | undefined {
+function summaryCostNotice(source: "compaction" | "branch_summary", usage: unknown): Extract<TranscriptNotice, { kind: "summary_cost" }> | undefined {
   if (!isUsage(usage)) return undefined;
   return {
     kind: "summary_cost",
@@ -309,9 +309,19 @@ export function collectTranscriptNotices(
         pushNotice(notices, anchor.id, line);
         break;
       }
-      case "compaction":
-        pushNotice(notices, entry.id, summaryCostNotice("compaction", entry.usage));
+      case "compaction": {
+        const notice = summaryCostNotice("compaction", entry.usage);
+        const parent = entry.parentId ? byId.get(entry.parentId) : undefined;
+        if (notice && !entry.fromHook && parent?.type === "usage" && parent.kind === "compaction-attempt") {
+          const attempt = summaryCostNotice("compaction", parent.usage);
+          if (attempt) {
+            notice.tokens += attempt.tokens;
+            notice.cost += attempt.cost;
+          }
+        }
+        pushNotice(notices, entry.id, notice);
         break;
+      }
       case "branch_summary":
         if (entry.summary) pushNotice(notices, entry.id, summaryCostNotice("branch_summary", entry.usage));
         break;

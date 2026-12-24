@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { buildSessionProjection, convertToLlm, getLatestCompactionEntry,
   type InlineExtension, type SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
-import type { Message, Usage } from "@earendil-works/pi-ai";
+import type { Message } from "@earendil-works/pi-ai";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -22,25 +22,39 @@ function leadingSystemItems(input: unknown): unknown[] | null {
   return end > 0 ? input.slice(0, end) : null;
 }
 
-function withPreviousSystemItems(payload: Record<string, unknown>, previous: unknown[] | null) {
-  if (!previous || !Array.isArray(payload.input)) return payload;
-  const built = leadingSystemItems(payload.input);
-  if (!built) return payload;
-  return { ...payload, input: [...previous, ...payload.input.slice(built.length)] };
+function fingerprint(payload: Record<string, unknown>) {
+  const { input, ...options } = payload;
+  delete options.max_output_tokens;
+  return { options: digest(options), items: (input as unknown[]).map(digest) };
+}
+
+function completeCalls(messages: Message[]) {
+  const pending = new Set<string>();
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      if (!pending.delete(message.toolCallId)) return false;
+    } else {
+      if (pending.size) return false;
+      if (message.role === "assistant") {
+        for (const part of message.content) if (part.type === "toolCall") pending.add(part.id);
+      }
+    }
+  }
+  return !pending.size;
 }
 
 function fileLists({ branchEntries, preparation }: SessionBeforeCompactEvent) {
   const { read, written, edited } = preparation.fileOps;
-  const reads = new Set(read);
-  const changes = new Set([...written, ...edited]);
-  // pi carries native file lists forward but skips compactions marked fromHook.
+  // Native compaction skips fromHook details. Merge into the shared preparation so
+  // the native path also sees our file lists when we decline or the request fails.
   const last = getLatestCompactionEntry(branchEntries);
   const prior = last?.details as { readFiles?: string[]; modifiedFiles?: string[] } | undefined;
-  if (last?.fromHook && prior) {
-    for (const path of prior.readFiles ?? []) reads.add(path);
-    for (const path of prior.modifiedFiles ?? []) changes.add(path);
+  if (last?.fromHook && Array.isArray(prior?.readFiles) && Array.isArray(prior.modifiedFiles)) {
+    for (const path of prior.readFiles) read.add(path);
+    for (const path of prior.modifiedFiles) edited.add(path);
   }
-  const readFiles = [...reads].filter(path => !changes.has(path)).sort();
+  const changes = new Set([...written, ...edited]);
+  const readFiles = [...read].filter(path => !changes.has(path)).sort();
   const modifiedFiles = [...changes].sort();
   const section = (name: string, files: string[]) => files.length
     ? `\n\n<${name}>\n${files.join("\n")}\n</${name}>` : "";
@@ -60,26 +74,30 @@ function instruction(sections: string[], customInstructions?: string) {
     ...(customInstructions ? ["", "Additional focus: " + customInstructions] : [])].join("\n");
 }
 
-export function createCacheAwareCompactionExtension(): InlineExtension {
+// Accept translated or renamed headings, but not an acknowledgement or an empty outline.
+function hasHandoff(summary: string) {
+  const sections = summary.split(/^#{1,6}[ \t]+.+$/m).slice(1);
+  return sections.filter(body => body.trim() && !/^none[.!]?$/i.test(body.trim())).length >= 2;
+}
+
+export const CACHE_COMPACTION_NAME = "pi-web-cache-aware-compaction";
+
+export function createCacheAwareCompactionExtension(canReplay: () => boolean): InlineExtension {
   return {
-    name: "pi-web-cache-aware-compaction",
+    name: CACHE_COMPACTION_NAME,
     hidden: true,
     factory: (pi) => {
-      let request: { route: string; system: unknown[] | null; usage?: Usage } | undefined;
+      let request: { route: string; system: unknown[]; signature: ReturnType<typeof fingerprint> } | undefined;
       pi.on("before_provider_request", ({ payload }, ctx) => {
         request = undefined;
         const model = ctx.model;
         const record = payload as Record<string, unknown>;
-        if (!model || typeof payload !== "object" || payload === null || !Array.isArray(record.input) ||
+        if (model?.api !== "openai-responses" || !canReplay() || !record || !Array.isArray(record.input) ||
             record.prompt_cache_key !== ctx.sessionManager.getSessionId() || record.store !== false ||
             record.previous_response_id || record.conversation || record.tool_choice) return;
-        request = { route: digest([model.provider, model.id, model.baseUrl]),
-          system: leadingSystemItems(record.input) };
-      });
-      pi.on("message_end", ({ message }) => {
-        if (request && message.role === "assistant" && (message.stopReason === "stop" || message.stopReason === "toolUse")) {
-          request.usage = message.usage;
-        }
+        const system = leadingSystemItems(record.input);
+        if (system) request = { route: digest([model.provider, model.id, model.baseUrl]),
+          system, signature: fingerprint(record) };
       });
       pi.on("session_before_compact", async (event, ctx) => {
         const prior = request;
@@ -88,41 +106,47 @@ export function createCacheAwareCompactionExtension(): InlineExtension {
         if (signal.aborted) return;
         try {
           const { model } = ctx;
-          if (!model) return;
+          const files = fileLists(event);
+          if (model?.api !== "openai-responses" || event.reason === "overflow" || !canReplay() ||
+              !prior || prior.route !== digest([model.provider, model.id, model.baseUrl])) return;
           const { firstKeptEntryId, tokensBefore, isSplitTurn } = event.preparation;
           const { entries } = buildSessionProjection(event.branchEntries);
           const cut = entries.findIndex(entry => entry.sourceEntry.id === firstKeptEntryId);
-          const sliceEnd = cut > 0 ? cut : entries.length;
-          const messages: Message[] = convertToLlm(entries.slice(0, sliceEnd).flatMap(entry => entry.messages));
-          const usage = prior?.usage;
-          const used = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
-          const maxTokens = Math.max(1024, Math.min(16384, model.maxTokens,
-            model.contextWindow - used - 512));
+          if (cut < 1) return;
+          const messages = convertToLlm(entries.slice(0, cut).flatMap(entry => entry.messages));
+          if (!completeCalls(messages)) return;
+          // pi-ai clamps this ceiling to the context actually being summarized.
+          const maxTokens = Math.min(16384, model.maxTokens);
           const sections = isSplitTurn ? [...headings, ...splitHeadings] : headings;
-          const files = fileLists(event);
           const sessionId = ctx.sessionManager.getSessionId();
-          const sameRoute = prior?.route === digest([model.provider, model.id, model.baseUrl]);
           messages.push({ role: "user", content: instruction(sections, event.customInstructions), timestamp: Date.now() });
           // A standalone completion has no Agent loop, so no tool can execute.
           const answer = await ctx.modelRegistry.streamSimple(model, { messages }, {
             signal, sessionId, maxTokens, maxRetries: 0,
             reasoning: ctx.thinkingLevel === "off" ? undefined : ctx.thinkingLevel,
             onPayload(payload) {
-              if (model.api !== "openai-responses") return undefined;
-              const candidate = withPreviousSystemItems(payload as Record<string, unknown>,
-                sameRoute ? prior?.system ?? null : null);
+              const record = payload as Record<string, unknown>;
+              const built = leadingSystemItems(record.input);
+              if (!built) throw new Error("Missing Responses system prefix");
+              const input = [...prior.system, ...(record.input as unknown[]).slice(built.length)];
+              const candidate = { ...record, input };
+              const next = fingerprint(candidate);
+              if (next.options !== prior.signature.options || input.length <= prior.system.length + 1 ||
+                  !next.items.slice(0, -1).every((item, i) => item === prior.signature.items[i])) {
+                throw new Error("Compaction prefix changed");
+              }
               return { ...candidate, tool_choice: "none" };
             },
           }).result();
-          if (signal.aborted) return;
           const summary = answer.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n").trim().replaceAll("\r\n", "\n");
-          if (answer.stopReason !== "stop" || answer.content.some(part => part.type === "toolCall") || !summary) {
+          if (signal.aborted || answer.stopReason !== "stop" || answer.content.some(part => part.type === "toolCall") || !hasHandoff(summary)) {
             if (answer.usage.totalTokens) pi.appendUsage({ kind: "compaction-attempt", model: model.id,
               provider: model.provider, usage: answer.usage });
+            if (signal.aborted) return;
             throw new Error(`Compaction request failed: stopReason=${answer.stopReason}`
               + (answer.errorMessage ? `, error=${answer.errorMessage}` : "")
               + (answer.content.some(part => part.type === "toolCall") ? ", response contained a tool call" : "")
-              + (!summary ? ", response contained no summary text" : ""));
+              + (!hasHandoff(summary) ? ", missing handoff sections" : ""));
           }
           return { compaction: { summary: summary + files.suffix, firstKeptEntryId, tokensBefore,
             usage: answer.usage, details: files.details } };
