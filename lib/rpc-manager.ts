@@ -37,6 +37,7 @@ import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSu
 import { type DebugMcpHost, type DebugPendingReport, type DebugSessionLifecycle, type DebugWrapperSnapshot } from "./debug-types.ts";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy.ts";
 import { createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
+import { installRequestCompaction } from "./request-compaction.ts";
 import { createOmitEmptyToolsExtension } from "./omit-empty-tools.ts";
 import { createStrictToolArgsExtension } from "./tool-args-strict.ts";
 import { createBashCommandNormalizeExtension } from "./bash-command-normalize.ts";
@@ -1119,6 +1120,8 @@ export async function startRpcSession(
         ? subagentToolOptions(subagentResources)
         : toolsOption !== undefined ? { tools: toolsOption } : {}),
     });
+
+    if (!subagentResources && !chatOnly) installRequestCompaction(inner);
 
     // pi's tools section only says "(none)" for a side chat, which reads like a broken
     // loadout, so the model is told why. A queued system message is delivered before the

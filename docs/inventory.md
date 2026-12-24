@@ -176,6 +176,7 @@ lib/bg-task-types.ts                    client-safe background-task row and outp
 lib/bg-tasks-settings.ts                the bgTasksEnabled switch in global settings.json (only /api/tools/settings writes it)
 lib/normalize.ts                        normalizeToolCalls(): file-format vs our toolCall field names
 lib/cache-aware-compaction.ts           verifies Responses prefixes for manual and automatic handoffs and preserves fallback file lists
+lib/request-compaction.ts               compacts prepared provider requests at the safe threshold and refuses them if they remain oversized
 lib/omit-empty-tools.ts                 a request that declares no tools omits the tools field: a chat-completions upstream refuses an empty array
 lib/ansi-text.ts                        a powershell result's output as styled runs: SGR codes become styles, every other escape is dropped
 lib/message-keys.ts                     client-safe React keys of chat messages: a run's messages keep theirs when the file is read again
