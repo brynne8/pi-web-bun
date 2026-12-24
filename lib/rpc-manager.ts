@@ -1,6 +1,6 @@
 import { refusal } from "./errors.ts";
 import { type ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { createAgentSessionFromServices, createAgentSessionServices, createEventBus, getAgentDir, initTheme, SessionManager, SettingsManager, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionFromServices, type AgentSession, createAgentSessionServices, createEventBus, getAgentDir, initTheme, SessionManager, SettingsManager, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { llamaCppExtension } from "./pi-sdk-internals.ts";
@@ -36,8 +36,8 @@ import { createPlatformInfoExtension } from "./platform-info.ts";
 import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions.ts";
 import { type DebugMcpHost, type DebugPendingReport, type DebugSessionLifecycle, type DebugWrapperSnapshot } from "./debug-types.ts";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy.ts";
-import { CACHE_COMPACTION_NAME, createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
-import { createOmitEmptyToolsExtension, OMIT_EMPTY_TOOLS_EXTENSION_NAME } from "./omit-empty-tools.ts";
+import { createCacheAwareCompactionExtension } from "./cache-aware-compaction.ts";
+import { createOmitEmptyToolsExtension } from "./omit-empty-tools.ts";
 import { createStrictToolArgsExtension } from "./tool-args-strict.ts";
 import { createBashCommandNormalizeExtension } from "./bash-command-normalize.ts";
 import { createShellFrameCollapseExtension } from "./shell-frame-collapse.ts";
@@ -1013,11 +1013,7 @@ export async function startRpcSession(
                 bgTasks: isBgTasksEnabled,
               }),
               createOmitEmptyToolsExtension(),
-              createCacheAwareCompactionExtension((): boolean => !settingsManager.getBlockImages() &&
-                !services.resourceLoader.getExtensions().extensions.some(({ path, handlers }) =>
-                  path !== `<inline:${CACHE_COMPACTION_NAME}>` && path !== `<inline:${OMIT_EMPTY_TOOLS_EXTENSION_NAME}>` &&
-                  ["session_before_compact", "context", "context_with_system", "before_provider_request", "before_provider_headers"]
-                    .some(name => handlers.get(name)?.length))),
+              createCacheAwareCompactionExtension((): AgentSession => inner),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { buildSessionProjection, convertToLlm, getLatestCompactionEntry,
-  type InlineExtension, type SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
+import { buildSessionProjection, compact, convertToLlm, getLatestCompactionEntry,
+  type AgentSession, type InlineExtension, type SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
+import { OMIT_EMPTY_TOOLS_EXTENSION_NAME } from "./omit-empty-tools.ts";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -80,9 +81,21 @@ function hasHandoff(summary: string) {
   return sections.filter(body => body.trim() && !/^none[.!]?$/i.test(body.trim())).length >= 2;
 }
 
-export const CACHE_COMPACTION_NAME = "pi-web-cache-aware-compaction";
+const CACHE_COMPACTION_NAME = "pi-web-cache-aware-compaction";
 
-export function createCacheAwareCompactionExtension(canReplay: () => boolean): InlineExtension {
+function compactionMode(session: AgentSession) {
+  const extensions = session.resourceLoader.getExtensions().extensions;
+  const otherHandler = (name: string) => extensions.some(({ path, handlers }) =>
+    path !== `<inline:${CACHE_COMPACTION_NAME}>` && path !== `<inline:${OMIT_EMPTY_TOOLS_EXTENSION_NAME}>` &&
+    handlers.get(name)?.length);
+  if (otherHandler("session_before_compact")) return "custom";
+  if (otherHandler("before_provider_request")) return "transform";
+  if (session.settingsManager.getBlockImages() || otherHandler("context") || otherHandler("context_with_system") ||
+      otherHandler("before_provider_headers")) return "native";
+  return "replay";
+}
+
+export function createCacheAwareCompactionExtension(getSession: () => AgentSession): InlineExtension {
   return {
     name: CACHE_COMPACTION_NAME,
     hidden: true,
@@ -92,7 +105,7 @@ export function createCacheAwareCompactionExtension(canReplay: () => boolean): I
         request = undefined;
         const model = ctx.model;
         const record = payload as Record<string, unknown>;
-        if (model?.api !== "openai-responses" || !canReplay() || !record || !Array.isArray(record.input) ||
+        if (model?.api !== "openai-responses" || compactionMode(getSession()) !== "replay" || !record || !Array.isArray(record.input) ||
             record.prompt_cache_key !== ctx.sessionManager.getSessionId() || record.store !== false ||
             record.previous_response_id || record.conversation || record.tool_choice) return;
         const system = leadingSystemItems(record.input);
@@ -103,11 +116,23 @@ export function createCacheAwareCompactionExtension(canReplay: () => boolean): I
         const prior = request;
         request = undefined;
         const { signal } = event;
-        if (signal.aborted) return;
+        const { model } = ctx;
+        if (signal.aborted || !model) return;
+        const session = getSession();
+        const mode = compactionMode(session);
+        if (mode === "custom") return;
         try {
-          const { model } = ctx;
           const files = fileLists(event);
-          if (model?.api !== "openai-responses" || event.reason === "overflow" || !canReplay() ||
+          // Pi's standalone text summaries don't inherit the agent loop's payload hook.
+          if (mode === "transform") {
+            const { agent, settingsManager } = session;
+            const compaction = await compact(event.preparation, model, undefined, undefined,
+              event.customInstructions, signal, ctx.thinkingLevel,
+              (target, context, options) => agent.streamFunction(target, context, { ...options, onPayload: agent.onPayload }),
+              undefined, settingsManager.getRetrySettings());
+            return { compaction };
+          }
+          if (model.api !== "openai-responses" || event.reason === "overflow" || mode !== "replay" ||
               !prior || prior.route !== digest([model.provider, model.id, model.baseUrl])) return;
           const { firstKeptEntryId, tokensBefore, isSplitTurn } = event.preparation;
           const { entries } = buildSessionProjection(event.branchEntries);
@@ -121,6 +146,7 @@ export function createCacheAwareCompactionExtension(canReplay: () => boolean): I
           const sessionId = ctx.sessionManager.getSessionId();
           messages.push({ role: "user", content: instruction(sections, event.customInstructions), timestamp: Date.now() });
           // A standalone completion has no Agent loop, so no tool can execute.
+          let verified = false;
           const answer = await ctx.modelRegistry.streamSimple(model, { messages }, {
             signal, sessionId, maxTokens, maxRetries: 0,
             reasoning: ctx.thinkingLevel === "off" ? undefined : ctx.thinkingLevel,
@@ -135,24 +161,28 @@ export function createCacheAwareCompactionExtension(canReplay: () => boolean): I
                   !next.items.slice(0, -1).every((item, i) => item === prior.signature.items[i])) {
                 throw new Error("Compaction prefix changed");
               }
+              verified = true;
               return { ...candidate, tool_choice: "none" };
             },
           }).result();
           const summary = answer.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n").trim().replaceAll("\r\n", "\n");
-          if (signal.aborted || answer.stopReason !== "stop" || answer.content.some(part => part.type === "toolCall") || !hasHandoff(summary)) {
+          const calledTool = answer.content.some(part => part.type === "toolCall");
+          const usable = hasHandoff(summary);
+          if (signal.aborted || !verified || answer.stopReason !== "stop" || calledTool || !usable) {
             if (answer.usage.totalTokens) pi.appendUsage({ kind: "compaction-attempt", model: model.id,
               provider: model.provider, usage: answer.usage });
             if (signal.aborted) return;
             throw new Error(`Compaction request failed: stopReason=${answer.stopReason}`
               + (answer.errorMessage ? `, error=${answer.errorMessage}` : "")
-              + (answer.content.some(part => part.type === "toolCall") ? ", response contained a tool call" : "")
-              + (!hasHandoff(summary) ? ", missing handoff sections" : ""));
+              + (calledTool ? ", response contained a tool call" : "")
+              + (!usable ? ", missing handoff sections" : ""));
           }
           return { compaction: { summary: summary + files.suffix, firstKeptEntryId, tokensBefore,
             usage: answer.usage, details: files.details } };
         } catch (error) {
           console.error("[pi-web] cache-aware compaction failed:", error);
-          // A failed cache-aware handoff falls back through pi's native path.
+          // Never retry a transformed request without its payload hook.
+          if (mode === "transform") return { cancel: true };
           return;
         }
       });
