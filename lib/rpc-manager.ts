@@ -1013,13 +1013,7 @@ export async function startRpcSession(
                 bgTasks: isBgTasksEnabled,
               }),
               createOmitEmptyToolsExtension(),
-              ...(isSideChat ? [] : [createCacheAwareCompactionExtension((): boolean => {
-                const extensions = services.resourceLoader.getExtensions().extensions;
-                const count = (event: string) => extensions.reduce((n, ext) => n + (ext.handlers.get(event)?.length ?? 0), 0);
-                // Leave custom summaries and provider transforms entirely to their owners.
-                return count("session_before_compact") === 1 && count("before_provider_request") === 2 &&
-                  count("before_provider_headers") === 0;
-              })]),
+              createCacheAwareCompactionExtension(),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),
