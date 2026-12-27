@@ -4,6 +4,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, 
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { Element, Root } from "hast";
 import { useI18n } from "@/hooks/useI18n";
+import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
 import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
 import { encodeFilePathForApi } from "@/lib/file-paths";
@@ -12,10 +13,17 @@ import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform
 import { hasMathDelimiter, katexPluginReady, loadKatexPlugin, markdownRehypePluginsWithKatex } from "@/lib/markdown-katex";
 import { parseFenceBlock, splitMarkdownBlocksIncremental, type BlockSplitCheckpoint } from "@/lib/markdown-blocks";
 import { isPlantUmlLang } from "@/lib/plantuml";
+import { parseUnifiedPatch } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
-import { MermaidBlock, CodeBlock } from "./MermaidBlock";
+import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { SvgBlock } from "./SvgBlock";
+import { SplitPatchView } from "./MessageView";
+
+/** True when the fence really holds a unified patch, not prose tagged as diff. */
+function isUnifiedPatch(text: string): boolean {
+  return parseUnifiedPatch(text) !== null;
+}
 
 const MarkdownLinkContext = createContext(false);
 
@@ -92,6 +100,33 @@ function MarkdownImage({
 }
 
 /**
+ * A diff fence drawn as a patch, in a code block's frame: its language and a
+ * Copy button for the fence's text, which the columns cannot be selected as.
+ */
+function PatchFence({ lang, code }: { lang: string; code: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    copyText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  return (
+    <PreviewFrame
+      lang={lang}
+      actions={(
+        <button type="button" onClick={copy} className="markdown-code-action">
+          {copied ? t("i18n.copied") : t("i18n.copy")}
+        </button>
+      )}
+    >
+      <SplitPatchView text={code} noToolHeader />
+    </PreviewFrame>
+  );
+}
+
+/**
  * A display formula with a Copy button for its LaTeX, as code fences have
  * (#1380). The button sits outside KaTeX's scroller, so it stays put while a
  * wide formula scrolls; it shows on hover where there is one (app/globals.css).
@@ -159,10 +194,11 @@ interface MarkdownBlockProps {
 
 /** One parse; skipped while its text and renderers stay the same. */
 const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, urlTransform, rehypePlugins, components }: MarkdownBlockProps) {
+  const mathPlugins = useLazyMarkdownPlugins(rehypePlugins);
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
+      rehypePlugins={mathPlugins}
       urlTransform={urlTransform}
       components={components}
     >
@@ -171,11 +207,23 @@ const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, url
   );
 });
 
-/** A fenced block: a diagram's block for mermaid, svg and plantuml, else a code block. */
-function renderFence(lang: string, code: string, isStreaming: boolean | undefined, diagramStreaming = isStreaming) {
-  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={diagramStreaming} defaultPreview />;
-  if (lang === "svg") return <SvgBlock code={code} isStreaming={diagramStreaming} />;
-  if (isPlantUmlLang(lang)) return <PlantUmlBlock code={code} lang={lang} isStreaming={diagramStreaming} />;
+/**
+ * A fenced block: a diagram's block for mermaid, svg and plantuml, a patch view for a diff, else a
+ * code block. `fenceStreaming`: the fence may still grow (no closing line yet, or a streaming block
+ * that is not the fence alone).
+ */
+function renderFence(lang: string, code: string, isStreaming: boolean | undefined, fenceStreaming = isStreaming) {
+  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={fenceStreaming} defaultPreview />;
+  if (lang === "svg") return <SvgBlock code={code} isStreaming={fenceStreaming} />;
+  if (isPlantUmlLang(lang)) return <PlantUmlBlock code={code} lang={lang} isStreaming={fenceStreaming} />;
+  // A unified patch in a reply gets the view an applied edit gets, so an
+  // answer can show a diff instead of describing it. A fence the patch
+  // parser rejects (prose tagged as diff) stays a code block, and so does one
+  // that may still grow, as a diagram keeps its source: a half-written patch
+  // would jump between the two views.
+  if ((lang === "diff" || lang === "patch") && !fenceStreaming && isUnifiedPatch(code)) {
+    return <PatchFence lang={lang} code={code} />;
+  }
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 

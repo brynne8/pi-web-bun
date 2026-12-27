@@ -36,7 +36,7 @@
 - **Git worktree**：从侧边栏切换 checkout，同时把同一仓库不同 worktree 的会话归在一起。
 - **网页配置**：无需离开 Pi Web，即可管理 Provider 登录和 API Key、模型、模型测试、插件包及技能。
 - **Code mode 默认开着，设置单占一页**：Code mode 的选项、模式、工具列表预算和沙箱都在「设置 › 工具」里，旁边就是当前会话可用的工具名。
-- **英文、简体中文、繁体中文、韩文和俄文界面**：Pi Web 首次打开时跟随浏览器语言，也可在**设置 › 常规 › 语言**里切换语言。
+- **英文、简体中文、繁体中文界面**：Pi Web 首次打开时跟随浏览器语言，也可在**设置 › 常规 › 语言**里切换语言。
 
 ## Bun 安装
 
@@ -183,7 +183,6 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **压缩会重新读取提示词文件。** 压缩对话时，会话会重新读取 `APPEND_SYSTEM.md` 和各个 `AGENTS.md`，所以你在会话进行中改过的文字，下一次请求就能读到。不跟着压缩走的那些运行，发出去的请求和原来一模一样，提供商的提示缓存因此一直命中。原版会一直沿用会话开始时的提示词，直到你输入 `/reload` 或开一个新会话。（[说明](./agents/sessions.md#a-compaction-re-reads-the-prompt-text-files-libprompt-sourcests-librpc-managerts)）
 
-**`write` 卡片把路径和它写下的正文并排显示。** 参数都是单个值的工具卡片会一个参数一行地列出来，本身带换行的值保留成一块可以滚动的文本；这里连 `write` 也上表，它给出的两行就是文件路径和写下的正文。规则是全部参数都上表，否则一个也不上：只要有一个值是嵌套的，比如 MCP 参数里装着列表，这张卡片就照旧显示 JSON。行表本身是上游从本分支收走的（[#1324](https://github.com/agegr/pi-web/pull/1324)），而原版把 `write` 排除在外：那张卡片只显示文件正文，路径不跟在旁边。（[说明](./agents/sessions.md#tool-execution-events-on-the-sse-stream)）
 
 **模型写下的文字留在屏幕上，只折叠中间的过程。** 一次运行按片段渲染：它写的文字就在写下的位置显示，中间连着的思考块和工具调用各自折进自己那一组「处理详情」。隐藏推理过程后，分组只统计展开后能看到的消息，空组不显示。同一个工具连着调用几次的行只写一次（`bash ×4`），展开后它的那些调用往行内缩进一格。最后一组下面只有一个结尾，写着这次运行的事：token 数与耗时、这一轮改过的文件、交出全部文字的「复制」；运行停在 Provider 报错或输出上限上时，那句原因就写在它上面一行（[#906](https://github.com/agegr/pi-web/issues/906)）。原版把一次运行的过程折进一个「处理详情」组，并把数字、改动文件清单和失败原因挂到那条回复消息上。（[说明](./agents/sessions.md#a-turn-shows-every-word-it-wrote-only-the-workings-fold-processdetailsgroup-componentschatwindowtsx)）
 

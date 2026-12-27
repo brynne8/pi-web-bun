@@ -765,7 +765,7 @@ test("the activity view is one panel: faults, results, commands, agents, session
   assert.match(shellSource, /id: `bg:\$\{tab\.taskId\}`,[^]*?kind: "bg-output" as const,/);
   assert.match(shellSource, /<BgTaskOutputView\s+key=\{activeBgOutputTab\.taskId\}/);
   // No top-bar panel is left to hold open across a switch.
-  for (const [name, next] of [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "hydrateSelectedSession"], ["handleSessionDeleted", "handleOpenFile"]]) {
+  for (const [name, next] of [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "handleSessionCreated"], ["handleSessionDeleted", "handleOpenFile"]]) {
     const panel = between(shellSource, `const ${name} = useCallback`, `const ${next} = useCallback`);
     assert.match(panel, /setActiveTopPanel\(null\);/, name);
   }

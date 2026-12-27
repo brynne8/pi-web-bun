@@ -55,13 +55,14 @@ app/api/git/revert/route.ts                                         POST { cwd, 
 app/api/worktrees/route.ts                                          GET/POST/DELETE git worktrees
 app/api/terminal/route.ts                                           POST create a terminal session
 app/api/terminal/[id]/route.ts                                      GET { id, cwd } (404 once closed; stream at [id]/events) | POST input/resize | DELETE kill
-app/api/terminal/[id]/events/route.ts                               GET the terminal's SSE stream of its output
+app/api/terminal/events/route.ts                                    GET the shared SSE stream of every open terminal
 app/api/mcp/route.ts                                                GET [?cwd=] Settings › MCP overview, files only | POST add/enable/disable/remove/undo/set-enabled/set-exposure/set-in-project/sign-out
 app/api/mcp/test/route.ts                                           POST { scope, name, cwd? } test one server once (entry read from its file)
 app/api/mcp/sign-in/route.ts                                        POST { scope, name, cwd? } start or join an OAuth sign-in
 app/api/mcp/sign-in/[flowId]/route.ts                               GET flow state (polled) | POST { redirectUrl } | DELETE cancel
 app/api/project-trust/route.ts                                      GET trust status + project .pi/mcp.json servers (files only) | POST trust, rebuild the cwd's wrappers
 app/api/tool_schema/[name]/route.ts                                 GET one live session's definition of a tool: description and JSON schema
+app/api/keybindings/route.ts                                       GET pi's keybinding table for the interrupt hint (app.interrupt)
 app/api/tools/settings/route.ts                                     GET/PUT defaultTools switches: PowerShell (Windows), Code mode automatic/always; codemode.mode, codemode.inlineBudget; bgTasksEnabled
 app/api/notices/route.ts                                            GET/PUT { key, shown } pi's global notices.* (Settings › General)
 app/api/http-proxy/route.ts                                         GET global httpProxy state and sources | PUT { enabled, httpProxy? } save and apply
@@ -89,7 +90,7 @@ app/api/subagents/profiles/route.ts                                 GET/PUT/PATC
 app/api/web-auth/route.ts                                           GET status | POST login | DELETE logout (browser password)
 app/api/provider-usage/query/route.ts                               POST provider usage quotas
 app/api/push/config/route.ts                                        GET VAPID public key
-app/api/push/subscribe/route.ts                                     POST register a push subscription
+app/api/push/subscribe/route.ts                                     POST register a push subscription and its kinds | DELETE forget it
 app/api/app-update/route.ts                                         GET current vs latest published pi-web version
 ```
 

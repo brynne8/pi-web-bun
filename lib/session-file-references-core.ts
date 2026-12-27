@@ -32,7 +32,12 @@ export function isValidSessionId(sessionId: string | null): sessionId is string 
   return !!sessionId && SESSION_ID_RE.test(sessionId);
 }
 
+/** A `%` that is no escape, as in "50% done": decodeURIComponent() throws on the whole text. */
+const STRAY_PERCENT_RE = /%(?![0-9A-Fa-f]{2})/;
+
 function safeDecode(value: string): string {
+  // Prose and program output are full of those, and each throw costs far more than this look.
+  if (!value.includes("%") || STRAY_PERCENT_RE.test(value)) return value;
   try {
     return decodeURIComponent(value);
   } catch {
@@ -41,7 +46,7 @@ function safeDecode(value: string): string {
 }
 
 function normalizeSlashes(value: string): string {
-  return value.replace(/\\/g, "/");
+  return value.includes("\\") ? value.replace(/\\/g, "/") : value;
 }
 
 function isPathChar(ch: string): boolean {
@@ -58,9 +63,12 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
 function containsExactPathReference(text: string, filePath: string): boolean {
   const target = normalizeSlashes(filePath);
   const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
-  const haystacks = new Set([normalizeSlashes(text), normalizeSlashes(safeDecode(text))]);
+  // One check reads every string of the session: text that is the same decoded is searched once,
+  // as it is, and never copied.
+  const decoded = safeDecode(text);
+  const haystacks = decoded === text ? [text] : [text, decoded];
 
-  for (const haystack of haystacks) {
+  for (const haystack of haystacks.map(normalizeSlashes)) {
     for (const t of targets) {
       let index = haystack.indexOf(t);
       while (index !== -1) {

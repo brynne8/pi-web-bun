@@ -20,6 +20,8 @@ import { invalidateModelsCache } from "./models-cache.ts";
 import { invalidateModelRuntimeWithExtensions } from "./model-runtime.ts";
 import { findDeferredModel } from "./deferred-provider-models.ts";
 import { isBlockingExtensionUiRequest } from "./extension-ui-queue.ts";
+import { liveOutputPreview } from "./message-display.ts";
+import { isRecord } from "./is-record.ts";
 import { createProjectCommandBashOperations } from "./project-command-env.ts";
 import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, openSessionManager, readLatestSessionEntryId, resolveSessionPath } from "./session-reader.ts";
 import { appendSessionNameSource } from "./session-name-source.ts";
@@ -80,14 +82,17 @@ type ParkedPrompt = {
   stoppedDuringPreflight?: boolean;
 };
 
-/** What Recall and Stop hand back to the composer: the texts by queue, and the parked prompts' images. */
+/** What Recall and Stop hand back to the composer: the texts by queue, and the queued and parked prompts' images. */
 type RecalledPrompts = {
   steering: string[];
   followUp: string[];
   images?: Array<{ data: string; mimeType: string }>;
 };
-/** `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan. */
-type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined) => void;
+/**
+ * `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan.
+ * `failed`: the run ended on an error (`lastRunFailed`).
+ */
+type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean) => void;
 /** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
 type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
 
@@ -134,6 +139,8 @@ type ActiveCustomUi = {
   inPanel: boolean;
   /** pi's `custom(…, { blocked })`: the extension says it waits on the person, and for what. */
   blockedMessage?: string;
+  /** No run waits for it (ExtensionUiRequest's `besideRun`). */
+  besideRun: boolean;
 };
 
 /**
@@ -141,6 +148,13 @@ type ActiveCustomUi = {
  * as program status while the component waits for input. Undefined when the extension passed
  * none: pi then never reports that UI as blocked on the person.
  */
+/** The `overlayOptions` of pi's `custom()`: an object, or a function that returns one. */
+function overlayOptionsOf(options: unknown): { width?: unknown; nonCapturing?: unknown } {
+  const given = (options as { overlayOptions?: unknown } | null | undefined)?.overlayOptions;
+  const resolved: unknown = typeof given === "function" ? given() : given;
+  return resolved && typeof resolved === "object" ? resolved : {};
+}
+
 function customUiBlockedMessage(options: unknown): string | undefined {
   if (!options || typeof options !== "object") return undefined;
   const blocked = (options as { blocked?: unknown }).blocked;
@@ -294,7 +308,7 @@ export function chatOnlyExtensionModelError(provider: string, modelId: string): 
 
 export const MCP_WAIT_STOPPED_MESSAGE = "Stopped while MCP servers were connecting; the message was not sent.";
 
-/** A running `!` command's output tail sent to the page (UTF-16 units), and how often (createBashOutputSnapshots). */
+/** A running `!` command's output tail kept for the page (UTF-16 units), and how often its last lines go out (createBashOutputSnapshots). */
 const BASH_OUTPUT_TAIL_CHARS = 16 * 1024;
 const BASH_OUTPUT_INTERVAL_MS = 150;
 
@@ -353,31 +367,56 @@ export const SESSION_SHUTDOWN_DEADLINE_MS = resolveSessionShutdownDeadlineMs();
 /** Bounds `set_model`'s offline provider refresh, as pi's model selector bounds its own. */
 const MODEL_REFRESH_TIMEOUT_MS = 15_000;
 
-const SESSION_REPLACEMENT_COMMAND_TYPES = new Set(["fork", "clone"]);
 // pi writes a session file at the first user message, so a session with no
 // conversation on disk has nothing to copy from yet.
 const UNSAVED_SESSION_FORK_ERROR =
   "This session has not been saved yet. Send a message before forking it.";
-const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
-  "get_state",
-  "get_session_stats",
-  "get_last_assistant_text",
-  "get_tools",
-  "get_commands",
-  "get_argument_completions",
-  "extension_ui_response",
-  "extension_ui_input",
-  "extension_ui_resize",
-  "custom_ui_result",
-  "custom_ui_message",
-]);
+
+/** What `send()` checks of a command before it runs it. A command not listed has none of these. */
+type CommandRule = {
+  /**
+   * Reads, or answers the page: allowed while a fork or clone copies the session, and not
+   * counted among the session commands that a copy waits out.
+   */
+  readOnly?: true;
+  /** Waits until the extensions are bound: their commands, completions and input hooks. */
+  waitsForExtensions?: true;
+  /** Carries images for the model, checked before anything else. */
+  carriesImages?: true;
+  /** Copies the session: refused while another session command runs. */
+  copiesSession?: true;
+};
+
+const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
+  prompt: { waitsForExtensions: true, carriesImages: true },
+  steer: { waitsForExtensions: true, carriesImages: true },
+  follow_up: { waitsForExtensions: true, carriesImages: true },
+  get_commands: { readOnly: true, waitsForExtensions: true },
+  get_argument_completions: { readOnly: true, waitsForExtensions: true },
+  get_state: { readOnly: true },
+  get_session_stats: { readOnly: true },
+  get_last_assistant_text: { readOnly: true },
+  get_tools: { readOnly: true },
+  extension_ui_response: { readOnly: true },
+  extension_ui_input: { readOnly: true },
+  extension_ui_resize: { readOnly: true },
+  extension_footer_resize: { readOnly: true },
+  custom_ui_result: { readOnly: true },
+  custom_ui_message: { readOnly: true },
+  fork: { copiesSession: true },
+  clone: { copiesSession: true },
+};
+
+function commandRule(type: string): CommandRule {
+  return Object.hasOwn(COMMAND_RULES, type) ? COMMAND_RULES[type] : {};
+}
 
 /**
  * True for a command that only reads or answers the page: it appends nothing to the session
  * file and branches from nothing, so it cannot leave another process's entries behind.
  */
 export function isReadOnlyCommand(type: string): boolean {
-  return COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
+  return commandRule(type).readOnly === true;
 }
 
 export interface RpcSessionStartOptions {
@@ -503,6 +542,9 @@ export class AgentSessionWrapper {
   // Whether the last run ended because it was stopped (pi 1.1's `agent_settled.aborted`), not finished.
   private lastRunAborted = false;
 
+  // Whether the last run ended on an error: its last reply's `stopReason`, as pi's program status
+  // reports it, so a reply a retry replaced does not count.
+  private lastRunFailed = false;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
   private extensionsBound = false;
   private extensionBindingPromise: Promise<void> | null = null;
@@ -707,9 +749,9 @@ export class AgentSessionWrapper {
 
   /**
    * A running `!` command's output for the page, as pi's TUI draws it while it runs:
-   * the tail (`BASH_OUTPUT_TAIL_CHARS`) at most every `BASH_OUTPUT_INTERVAL_MS`, as
-   * `bash_output` snapshots a later one replaces, never pi's per-chunk deltas, which a
-   * command printing megabytes would pile up in a slow stream.
+   * the lines the page shows (`liveOutputPreview()` of the last `BASH_OUTPUT_TAIL_CHARS`) at
+   * most every `BASH_OUTPUT_INTERVAL_MS`, as `bash_output` snapshots a later one replaces,
+   * never pi's per-chunk deltas, which a command printing megabytes would pile up in a slow stream.
    */
   private createBashOutputSnapshots(command: string): { onChunk: (chunk: string) => void; stop: () => void } {
     let tail = "";
@@ -722,7 +764,7 @@ export class AgentSessionWrapper {
         if (timer) return;
         timer = setTimeout(() => {
           timer = null;
-          this.emit({ type: "bash_output", command, output: tail } as unknown as AgentEvent);
+          this.emit({ type: "bash_output", command, output: liveOutputPreview(tail) } as unknown as AgentEvent);
         }, BASH_OUTPUT_INTERVAL_MS);
       },
       stop: () => {
@@ -889,7 +931,9 @@ export class AgentSessionWrapper {
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
+        this.lastRunFailed = false;
       }
+      if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunFailed = event.message.stopReason === "error";
       if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
       if (event.type === "agent_end") {
         invalidateSessionListCache();
@@ -919,10 +963,10 @@ export class AgentSessionWrapper {
         : event;
       this.emit(
         liveEvent.type === "message_end" ? this.withTranscriptNotices(liveEvent)
-          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(liveEvent)
+          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunFailed(liveEvent))
             : liveEvent,
       );
-      if (event.type === "message_end") this.announceUserMessageEntry(event.message);
+      if (event.type === "message_end") this.announceMessageEntry(event.message);
       if (event.type === "agent_settled") this.notifyAgentRunCompleteIfIdle();
       this.checkExtensionShutdown();
     });
@@ -935,19 +979,25 @@ export class AgentSessionWrapper {
    * same synchronous step, and announces the id to no one; the chat's "New session" on that
    * message needs it before the run's end reads the file (#1746). The entry holds the very
    * message object the event carried. `timestamp` is the message's, for the page to match it.
+   * `tool_result_entry` does the same for a tool result with images: a page that left their
+   * data off its stream loads them by this id.
    */
-  private announceUserMessageEntry(message: unknown): void {
-    if (this.listeners.size === 0 || (message as { role?: unknown } | undefined)?.role !== "user") return;
+  private announceMessageEntry(message: unknown): void {
+    if (this.listeners.size === 0 || !isRecord(message)) return;
+    const { role, toolCallId, content } = message;
+    const imageResult = role === "toolResult" && typeof toolCallId === "string"
+      && Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "image");
+    if (role !== "user" && !imageResult) return;
     queueMicrotask(() => {
       const branch = this.inner.sessionManager.getBranch() as unknown as SessionEntry[];
       for (let i = branch.length - 1; i >= 0; i--) {
         const entry = branch[i];
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
-        this.emit({
-          type: "user_message_entry",
-          entryId: entry.id,
-          timestamp: (message as { timestamp?: unknown }).timestamp,
-        });
+        this.emit(
+          imageResult
+            ? { type: "tool_result_entry", entryId: entry.id, toolCallId }
+            : { type: "user_message_entry", entryId: entry.id, timestamp: (message as { timestamp?: unknown }).timestamp },
+        );
         return;
       }
     });
@@ -1028,18 +1078,24 @@ export class AgentSessionWrapper {
     // after the last one is the end of the task (#1434).
     if (hasUnsettledSubagentRun(this.sessionId)) return;
     try {
-      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName());
+      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName(), this.lastRunFailed);
     } catch (error) {
       console.error("[pi-web] completion listener failed:", error instanceof Error ? error.message : error);
     }
   }
 
   /**
-   * `prompt_done`, saying `aborted` when the prompt's run was stopped rather than finished, and
-   * `subagentsActive` while a subagent under this session can still start another run here.
+   * `prompt_done`, saying `aborted` when the prompt's run was stopped rather than finished, `failed`
+   * when it ended on an error, and `subagentsActive` while a subagent under this session can still
+   * start another run here.
    */
   private promptDoneEvent(): AgentEvent {
-    return this.withSubagentsActive({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true } : {}) });
+    return this.withSubagentsActive(this.withRunFailed({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) }));
+  }
+
+  /** The end of a run that failed, for the page's notification; a stopped run is only stopped. */
+  private withRunFailed<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { failed?: true } {
+    return this.lastRunFailed && !this.lastRunAborted ? { ...event, failed: true } : event;
   }
 
   /** The end of a run of this session's, marked when its subagents keep the task going: no chime yet. */
@@ -1055,6 +1111,34 @@ export class AgentSessionWrapper {
       (entry.streamingBehavior === "followUp" ? followUp : steering).push(entry.message);
     }
     return { steering, followUp };
+  }
+
+  /**
+   * Images on pi's queued steers and follow-ups. `clearQueue()` returns their
+   * texts only; the full user messages (content blocks) sit in the agent's
+   * private PendingMessageQueues, so read them before clearing. An extension's
+   * custom message waits there too, and `clearQueue()` returns no text for it:
+   * its images are not the user's to get back.
+   */
+  private queuedAgentImages(): Array<{ data: string; mimeType: string }> {
+    const agent = this.inner.agent as unknown as {
+      steeringQueue?: { messages?: readonly { role?: unknown; content?: unknown }[] };
+      followUpQueue?: { messages?: readonly { role?: unknown; content?: unknown }[] };
+    };
+    const images: Array<{ data: string; mimeType: string }> = [];
+    for (const queue of [agent.steeringQueue, agent.followUpQueue]) {
+      for (const message of queue?.messages ?? []) {
+        if (message.role !== "user" || !Array.isArray(message.content)) continue;
+        for (const block of message.content) {
+          if (!block || typeof block !== "object") continue;
+          const { type, data, mimeType } = block as { type?: unknown; data?: unknown; mimeType?: unknown };
+          if (type === "image" && typeof data === "string" && typeof mimeType === "string") {
+            images.push({ data, mimeType });
+          }
+        }
+      }
+    }
+    return images;
   }
 
   /** pi's own queue plus the prompts parked during compaction, as the TUI's `getAllQueuedMessages()`. */
@@ -1555,6 +1639,17 @@ export class AgentSessionWrapper {
   }
 
   /**
+   * An extension command opens a dialog or a custom UI for itself: the person just typed the
+   * command, and no run waits for it. pi runs a command typed mid-run at once, so `isStreaming`
+   * alone would count its UI as the run's. A run the command started itself (sendUserMessage while
+   * idle) opens its own.
+   */
+  private isCommandsOwnUi(): boolean {
+    const command = commandPromptScope.getStore();
+    return command?.wrapper === this && (command.duringRun || !this.inner.isStreaming);
+  }
+
+  /**
    * A main session's run parked on a dialog until the person answers: pushed once per request
    * if it is still unanswered after the delay, so whoever sits at the page is not alerted.
    * Nothing else is: a command's own dialog (the person just typed it), a dialog with a timeout
@@ -1563,10 +1658,7 @@ export class AgentSessionWrapper {
    */
   private scheduleAwaitingInputPush(request: BlockingExtensionUiRequest): void {
     if (!this.onAwaitingInput || this.suppressCompletionNotifications || !this.inner.isStreaming) return;
-    // pi runs a command typed mid-run at once, so `isStreaming` alone would count its dialog as the
-    // run's. A run the command starts itself (sendUserMessage while idle) still counts.
-    const command = commandPromptScope.getStore();
-    if (command?.wrapper === this && command.duringRun) return;
+    if (this.isCommandsOwnUi()) return;
     if (this.awaitingInputPushes.has(request.id)) return;
     if ("expiresAt" in request && request.expiresAt !== undefined) return;
     if (this.ui.blockedMessage(request) === undefined) return;
@@ -1827,11 +1919,11 @@ export class AgentSessionWrapper {
       this.lastCommandType = typeof type === "string" ? type : null;
       this.lastCommandAt = Date.now();
     }
-    const allowedDuringReplacement = COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
+    const allowedDuringReplacement = isReadOnlyCommand(type);
     if (this.sessionReplacement && !allowedDuringReplacement) {
       throw refusal("Session is being copied to a new session", 409);
     }
-    if (SESSION_REPLACEMENT_COMMAND_TYPES.has(type) && this.activeMutatingCommands > 0) {
+    if (commandRule(type).copiesSession === true && this.activeMutatingCommands > 0) {
       throw refusal(`Cannot ${type} while another session command is running`, 409);
     }
 
@@ -2125,6 +2217,7 @@ export class AgentSessionWrapper {
         // signal — which leaves a user message in the transcript with no answer and no run to
         // answer it. Queued images are lost with it: pi keeps only the text.
         const queuedCustomMessages = this.takeQueuedCustomMessages();
+        const agentImagesAtStop = this.queuedAgentImages();
         const queuedAtStop = this.inner.clearQueue();
         // Before any await: a prompt that starts the next turn resets the wrapper's own
         // `lastRunAborted`, and the run being stopped is the one this Stop is for. The texts
@@ -2159,10 +2252,11 @@ export class AgentSessionWrapper {
           // behind the compaction Stop ended comes back the same way.
           // The parked prompts' images go back with their texts: a resend, or a composer
           // without them, would lose the attachments, which nothing else still holds.
+          const images = [...agentImagesAtStop, ...(recalled.images ?? [])];
           const queued = {
             steering: [...recalled.steering, ...queuedAtStop.steering],
             followUp: [...recalled.followUp, ...queuedAtStop.followUp],
-            ...(recalled.images ? { images: recalled.images } : {}),
+            ...(images.length ? { images } : {}),
           };
           // Nothing was queued, so Stop's target is the prompt of the run just stopped: an
           // unanswered one comes back to the composer with its branch (pi's CLI leaves it in the
@@ -2339,7 +2433,8 @@ export class AgentSessionWrapper {
         const forkedPath = sourceManager.createBranchedSession(entryId);
         if (!forkedPath) throw new Error("Failed to create forked session");
 
-        const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
+        // createBranchedSession() moves the manager onto the copy, so its id needs no read-back.
+        const newSessionId = sourceManager.getSessionId();
         cacheSessionPath(newSessionId, forkedPath);
         invalidateSessionListCache();
         return { cancelled: false, newSessionId };
@@ -2374,7 +2469,8 @@ export class AgentSessionWrapper {
           const clonedPath = sourceManager.createBranchedSession(leafId);
           if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
 
-          const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
+          // createBranchedSession() moves the manager onto the copy, so its id needs no read-back.
+          const newSessionId = sourceManager.getSessionId();
           cacheSessionPath(newSessionId, clonedPath);
           invalidateSessionListCache();
           await this.shutdownAfterSessionReplacement("clone");
@@ -2458,13 +2554,14 @@ export class AgentSessionWrapper {
         // Full clear only: pi has no single-item dequeue, and clear+requeue
         // races against the agent loop pulling messages mid-flight. Prompts
         // parked during compaction come back too, as the TUI's clearAllQueues().
+        const agentImages = this.queuedAgentImages();
         const cleared = this.inner.clearQueue();
-        if (this.parkedDuringCompaction.length === 0) return cleared;
         const recalled = this.recallParkedPrompts();
+        const images = [...agentImages, ...(recalled.images ?? [])];
         return {
           steering: [...cleared.steering, ...recalled.steering],
           followUp: [...cleared.followUp, ...recalled.followUp],
-          ...(recalled.images ? { images: recalled.images } : {}),
+          ...(images.length ? { images } : {}),
         };
       }
 
@@ -2592,6 +2689,11 @@ export class AgentSessionWrapper {
 
       case "extension_ui_resize": {
         this.ui.resizeCustomUi(command.id, command.columns);
+        return null;
+      }
+
+      case "extension_footer_resize": {
+        this.ui.resizeExtensionFooter(command.columns);
         return null;
       }
 
@@ -2885,6 +2987,15 @@ export class AgentSessionWrapper {
     const before = this.customUiRenderWidth(custom);
     custom.pageColumns = pageColumns;
     if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
+  }
+
+  /**
+   * The page's footer holds `columns` terminal cells: the footer renders again to fit, as pi's
+   * does when its terminal is resized. The header keeps 92.
+   */
+  resizeExtensionFooter(columns: unknown): void {
+    if (typeof columns !== "number" || this.extensionFramesDisposed) return;
+    this.footerSlot.resize(columns);
   }
 
   private resolveExtensionUiResponse(response: ExtensionUiResponse): void {
@@ -3237,15 +3348,10 @@ export class AgentSessionWrapper {
     this.renderExtensionWidget(active);
   }
 
-  private getCustomUiWidth(options: unknown): number {
-    if (!options || typeof options !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const overlayOptions = (options as { overlayOptions?: unknown }).overlayOptions;
-    const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
-    if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const width = (resolved as { width?: unknown }).width;
+  private getCustomUiWidth(width: unknown): number {
     return typeof width === "number" && Number.isFinite(width)
       ? Math.max(40, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.round(width)))
-      : 92;
+      : DEFAULT_CUSTOM_UI_COLUMNS;
   }
 
   private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
@@ -3262,6 +3368,7 @@ export class AgentSessionWrapper {
       id,
       method: "custom",
       lines,
+      ...(custom.besideRun ? { besideRun: true } : {}),
       ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
     } as ExtensionUiRequest as AgentEvent;
     this.pendingUiRequests.set(id, event);
@@ -3437,7 +3544,11 @@ export class AgentSessionWrapper {
     if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
 
     const id = randomUUID();
-    const width = this.getCustomUiWidth(options);
+    const overlay = overlayOptionsOf(options);
+    const width = this.getCustomUiWidth(overlay.width);
+    // pi's TUI leaves the keys to the editor beside a `nonCapturing` overlay.
+    const besideRun = this.isCommandsOwnUi()
+      || (Boolean((options as { overlay?: unknown } | null | undefined)?.overlay) && overlay.nonCapturing === true);
     const scope = commandPromptScope.getStore();
 
     return new Promise<T>((resolve, reject) => {
@@ -3506,6 +3617,7 @@ export class AgentSessionWrapper {
             settled: false,
             inPanel,
             blockedMessage: customUiBlockedMessage(options),
+            besideRun,
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {

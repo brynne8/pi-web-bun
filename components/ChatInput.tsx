@@ -25,7 +25,7 @@ import {
   AT_RESULT_LIMIT,
   buildEntriesFromFiles,
   buildAtInsertText,
-  extractAtQuery,
+  nextAtQuery,
   filterFileEntries,
   narrowPathListing,
   type AtQueryMatch,
@@ -35,6 +35,7 @@ import {
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
+import { readListedSessions } from "@/lib/listed-sessions";
 import {
   canAddSessionReference,
   referenceTitle,
@@ -83,6 +84,8 @@ export interface AttachedImage {
 interface Props {
   onSend: (message: string, images?: AttachedImage[]) => void;
   onAbort: () => void;
+  /** PageUp and PageDown scroll the transcript above; absent where none shows. */
+  onScrollTranscript?: (direction: "up" | "down") => void;
   onSteer?: (message: string, images?: AttachedImage[]) => void;
   onFollowUp?: (message: string, images?: AttachedImage[]) => void;
   onPromptWithStreamingBehavior?: (message: string, behavior: "steer" | "followUp", images?: AttachedImage[]) => void;
@@ -148,6 +151,11 @@ interface Props {
    * waiting card sits in the transcript, so unlike `extensionUiOpen` it leaves the menus alone.
    */
   extensionUiWaiting?: boolean;
+  /**
+   * An extension asked something the person has not answered: a dialog, or what a run waits for.
+   * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
+   */
+  awaitsAnswer?: boolean;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onGetArgumentCompletions?: (name: string, prefix: string, signal: AbortSignal) => Promise<Array<{ value: string; label: string; description?: string }> | null>;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
@@ -895,14 +903,14 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelsLoading, modelError, onOpenModelSettings, onOpenSkillSettings, onReloadModels, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onScrollTranscript, onSteer, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelsLoading, modelError, onOpenModelSettings, onOpenSkillSettings, onReloadModels, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
-  extensionUiOpen = false, extensionUiWaiting = false,
+  extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
@@ -949,6 +957,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
   const [atMenuOpen, setAtMenuOpen] = useState(false);
   const [atMenuMaxHeight, setAtMenuMaxHeight] = useState<number | null>(null);
+  /** The file the @ menu just inserted, until the next edit: a backspace into it reopens the menu, as in the TUI. */
+  const pickedFileRef = useRef<AtQueryMatch["folder"]>(undefined);
   const [atActiveIndex, setAtActiveIndex] = useState(0);
   // # session autocomplete: like @ for files, but the completion inserts a
   // reference token whose transcript the server quotes at send time
@@ -1485,7 +1495,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     draftKeyRef,
   }), [attachedImages, clearInput, onBuiltinCommand]);
 
-  const slashQuery = value.startsWith("/") && !/\s/.test(value.slice(1))
+  // `/Users/` from the @ menu starts the draft with a slash while that menu goes on inside it.
+  const slashQuery = !atQuery?.folder && value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
     : null;
 
@@ -1502,16 +1513,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         ? "loading"
         : "none";
   const blockNormalMessageSubmit = !isLocalCommand && modelAvailability !== "ready";
+  const holdsMessages = isStreaming && awaitsAnswer;
 
   const handleSend = useCallback(async () => {
     if (blockNormalMessageSubmit) return;
     return handleComposerSend({
       value, attachedImages, isStreaming,
+      awaitsAnswer: holdsMessages,
       attachedReferences,
       onAudioUnlock, onSend, clearInput,
       runBuiltinCommand, offersBuiltinSlashCommandWhileStreaming,
     });
-  }, [blockNormalMessageSubmit, value, attachedImages, isStreaming, attachedReferences, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+  }, [blockNormalMessageSubmit, value, attachedImages, isStreaming, holdsMessages, attachedReferences, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const skillCommands = skillAnchor ? (slashCommands ?? []).filter(c => c.source === "skill") : [];
   const filteredSlashCommands = (() => {
@@ -1536,7 +1549,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     ? t(slashQuery ? "chat.match" : "chat.command")
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
-  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0 || attachedReferences.length > 0;
+  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(isMobile, isStreaming);
   // Warn when images are attached but the selected model is known not to accept
   // image input (#584), including a resolved default. Unknown models stay silent.
@@ -1558,7 +1571,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       return;
     }
     const pos = cursor ?? text.length;
-    setAtQuery(extractAtQuery(text.slice(0, pos)));
+    const picked = pickedFileRef.current;
+    if (picked && text.slice(0, pos) === `${picked.before}${picked.inserted} `) {
+      setAtQuery(null);
+      return;
+    }
+    pickedFileRef.current = undefined;
+    setAtQuery((previous) => nextAtQuery(
+      picked ? { start: picked.before.length, query: "", quoted: false, folder: picked } : previous, text, pos,
+    ));
   }, [cwd]);
 
   const updateHashQuery = useCallback((text: string, cursor: number | null) => {
@@ -1688,16 +1709,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   // Load from the token, not the visible rows: a pasted #query needs the
   // catalogue before it can have a match. Esc still dismisses that token.
+  // Each opening takes the sidebar's list as it is then.
   useEffect(() => {
-    if (!hashTokenOpen || hashSessions !== null || hashFetchingRef.current) return;
+    if (!hashTokenOpen || hashFetchingRef.current) return;
     hashFetchingRef.current = true;
     setHashLoading(true);
-    fetch("/api/sessions")
-      .then((res) => {
-        if (!res.ok) throw new Error(`sessions fetch failed: ${res.status}`);
-        return res.json() as Promise<{ sessions?: SessionInfo[] }>;
-      })
-      .then((data) => setHashSessions(data.sessions ?? []))
+    readListedSessions()
+      .then(setHashSessions)
       .catch(() => {
         // Leave the menu empty; the next open retries.
       })
@@ -1705,7 +1723,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         hashFetchingRef.current = false;
         setHashLoading(false);
       });
-  }, [hashTokenOpen, hashSessions]);
+  }, [hashTokenOpen]);
 
   const applyHashCompletion = useCallback((session: SessionInfo) => {
     if (!hashQuery) return;
@@ -1770,7 +1788,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceTextareaRange(ta, atQuery.start, replaceEnd, insert.text, insert.cursorOffset);
     // The native input event updates the controlled value. Re-derive using the
     // adjusted caret because quoted directories place it before the last quote.
-    setAtQuery(extractAtQuery(ta.value.slice(0, newPos)));
+    const before = ta.value.slice(0, atQuery.start);
+    pickedFileRef.current = entry.isDir ? undefined : { before, inserted: insert.text.trimEnd() };
+    const folder = entry.isDir ? { before, inserted: insert.text.slice(0, insert.cursorOffset) } : undefined;
+    setAtQuery(nextAtQuery(folder ? { ...atQuery, folder } : null, ta.value, newPos));
   }, [atQuery]);
 
   useEffect(() => {
@@ -1941,11 +1962,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const sendQueued = useCallback((mode: "steer" | "followup") => handleComposerSendQueued(mode, {
     value, attachedImages, isStreaming, onBuiltinCommand,
+    awaitsAnswer: holdsMessages,
     attachedReferences,
     onAudioUnlock, clearInput, runBuiltinCommand, handleSend,
     offersBuiltinSlashCommandWhileStreaming, canRunBuiltinSlashCommandWhileStreaming,
     isBareMcpCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp,
-  }), [value, attachedImages, isStreaming, attachedReferences, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+  }), [value, attachedImages, isStreaming, holdsMessages, attachedReferences, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -2047,8 +2069,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, setHashActiveIndex, setHashMenuOpen: closeHashMenu,
       applyHashCompletion,
       onAbort: extensionUiWaiting ? undefined : onAbort, onSteer, onFollowUp, sendQueued, handleSend,
+      onScrollTranscript, textareaRef,
     }),
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, indentList, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, closeSlashMenu, closeHashMenu, setSlashActiveIndex, setHashActiveIndex, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletionKeys, indentList, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, closeSlashMenu, closeHashMenu, setSlashActiveIndex, setHashActiveIndex, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {
@@ -2060,6 +2083,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => handleComposerPaste<HTMLTextAreaElement>(e, {
     processImageFiles,
+    onAttachFiles,
     replaceTextareaRange,
     replaceLinksWithMarkdown,
     valueRef,
@@ -2072,7 +2096,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     setTimeout: (callback, delay) => window.setTimeout(callback, delay),
     requestAnimationFrame: (callback) => window.requestAnimationFrame(callback),
     DOMParser,
-  }), [processImageFiles, updateAtQuery, updateHashQuery]);
+  }), [processImageFiles, onAttachFiles, updateAtQuery, updateHashQuery]);
 
   useEffect(() => {
     if (slashQuery === null) {
@@ -3076,6 +3100,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             placeholder={
               isCompacting
                 ? t("chat.compactingPlaceholder")
+                : holdsMessages ? t("chat.waitingForAnswer")
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
@@ -3144,7 +3169,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     <button
                       onClick={() => sendQueued(primary.mode)}
                       disabled={!canQueueStreamingMessage}
-                      title={primary.hint}
+                      title={holdsMessages ? t("chat.waitingForAnswer") : primary.hint}
                       aria-keyshortcuts={primary.ariaKeys}
                       style={{
                         display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
@@ -3178,7 +3203,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                         <span aria-hidden="true" style={{ width: 1, height: 16, background: canQueueStreamingMessage ? "rgba(234,179,8,0.28)" : "var(--border)" }} />
                         <button
                           onClick={() => setQueueMenuOpen((v) => !v)}
-                          title={t("chat.deliverTiming")}
+                          disabled={holdsMessages}
+                          title={holdsMessages ? t("chat.waitingForAnswer") : t("chat.deliverTiming")}
                           aria-label={t("chat.deliverTiming")}
                           aria-haspopup="menu"
                           aria-expanded={queueMenuOpen}
@@ -3189,7 +3215,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             border: "none",
                             borderRadius: "0 8px 8px 0",
                             color: timingColor,
-                            cursor: "pointer",
+                            cursor: holdsMessages ? "not-allowed" : "pointer",
                             transition: "background 0.12s",
                           }}
                           onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(234,179,8,0.10)"; }}
@@ -3223,7 +3249,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                               role="menuitem"
                               onClick={() => { setQueueMenuOpen(false); sendQueued(row.mode); }}
                               disabled={!canQueueStreamingMessage}
-                              title={row.hint}
+                              title={holdsMessages ? t("chat.waitingForAnswer") : row.hint}
                               aria-keyshortcuts={row.ariaKeys}
                               style={{
                                 display: "flex", alignItems: "center", gap: 8,

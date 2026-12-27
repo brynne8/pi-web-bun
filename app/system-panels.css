@@ -12,18 +12,22 @@
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
-.tool-definitions-sidebar,
-.tool-definition-detail {
+.system-info-panel.unlisted {
+  grid-template-columns: minmax(0, 1fr);
+}
+.system-info-nav,
+.system-info-detail {
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
 }
-.tool-definitions-sidebar {
+.system-info-nav {
   border-right: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg-panel) 94%, var(--bg));
 }
-.tool-definitions-list,
+.system-info-list,
+.system-prompt-scroll,
 .tool-definition-scroll {
   min-height: 0;
   flex: 1 1 auto;
@@ -34,7 +38,7 @@
 .tool-definitions-list {
   padding: 7px;
 }
-.tool-definitions-item {
+.system-info-item {
   display: flex;
   width: 100%;
   min-height: 38px;
@@ -47,21 +51,29 @@
   cursor: pointer;
   text-align: left;
 }
-.tool-definitions-item:hover {
+.system-info-item:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
-.tool-definitions-item.selected {
+.system-info-item.selected {
   background: var(--bg-selected);
   box-shadow: inset 2px 0 0 var(--accent);
   color: var(--text);
 }
-.tool-definitions-item code {
+.system-info-item code {
   max-width: 100%;
   color: inherit;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.system-info-item.nested {
+  padding-left: 22px;
+}
+.system-info-item.nested code {
+  font-weight: 400;
+}
+
+/* the Tools panel (components/ToolDefinitionsPanel.tsx) */
 .tool-definition-scroll {
   padding: 16px 20px;
   overflow-wrap: anywhere;

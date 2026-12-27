@@ -10,6 +10,8 @@ import {
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { isHiddenCustomMessage } from "./message-display.ts";
+import { oneShotCacheRetention } from "./one-shot-request.ts";
 
 const TITLE_TIMEOUT_MS = 90_000;
 // The title's own text. Only a request without thinking is capped: see
@@ -84,8 +86,9 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
 /**
  * One-shot stream options for a title request. Same idea as compact's
  * summarization path: a short system prompt, one user turn, no tools, a fresh
- * session id, and cacheRetention "none". The request is too small and too
- * unique to reuse the live session's prefix or write a cache nobody will read.
+ * session id, and no prompt caching (see oneShotCacheRetention). The request is
+ * too small and too unique to reuse the live session's prefix or write a cache
+ * nobody will read.
  *
  * A request with thinking leaves maxTokens to the model, as pi's summarization
  * does: most providers (OpenAI-compatible, OpenAI Responses, Google) send it as
@@ -107,7 +110,7 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
     },
     options: {
       ...(thinkingLevel === "off" ? { maxTokens: TITLE_MAX_TOKENS } : {}),
-      cacheRetention: "none",
+      cacheRetention: oneShotCacheRetention(model),
       sessionId: randomUUID(),
       transport: source.transport,
       thinkingBudgets: source.thinkingBudgets,
@@ -183,7 +186,7 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   }
   if (message.role === "custom") {
     const text = textOf(message.content).trim();
-    return text ? `User: ${clip(text, USER_CHARS)}` : undefined;
+    return text ? `[Extension message] ${clip(text, USER_CHARS)}` : undefined;
   }
   if (message.role === "bashExecution") {
     const command = message.command.trim();
@@ -196,15 +199,26 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   return `Assistant: ${clip(text, message === lastAssistant ? LAST_ASSISTANT_CHARS : ASSISTANT_CHARS)}`;
 }
 
-/** Flatten the session into the plain-text transcript the title model reads. */
+/**
+ * Flatten the session into the plain-text transcript the title model reads.
+ *
+ * What an extension sent (`role: "custom"`) is not the user's words: loaded
+ * context, check notices and subagent reports would use up the budget and set the
+ * title's language (#2196). A message shown in the chat still names a session that
+ * has nothing from the user, such as one an extension command started; a hidden
+ * one never does.
+ */
 export function buildTitleTranscript(messages: AgentMessage[]): string {
   let lastAssistant: AgentMessage | undefined;
   for (const message of messages) {
     if (message.role === "assistant" && textOf(message.content).trim()) lastAssistant = message;
   }
 
+  const hasUserWords = messages.some((message) =>
+    message.role === "user" || message.role === "compactionSummary" || message.role === "branchSummary");
   const lines: string[] = [];
   for (const message of messages) {
+    if (message.role === "custom" && (hasUserWords || isHiddenCustomMessage(message))) continue;
     const line = lineForMessage(message, lastAssistant);
     if (line) lines.push(line);
   }

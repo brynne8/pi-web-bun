@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 
@@ -46,6 +47,7 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
     setOpen(false);
   };
   const backdropDismiss = useBackdropDismiss(closePreview);
+  useBackToClose(open, closePreview);
 
   return (
     <>

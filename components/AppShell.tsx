@@ -4,6 +4,7 @@ import { ActionIcon } from "./ActionIcon";
 import { isManagedWorkspace } from "@/lib/project-groups";
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense, useSyncExternalStore, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { OpenSessionContext } from "./open-session-context.ts";
@@ -15,6 +16,7 @@ import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessio
 import { TopBarRightGroup } from "./TopBarRightGroup";
 import { GetStarted } from "./GetStarted";
 import { useNoModelsAvailable } from "./ModelOnboarding";
+import { showsProjectPlaceholder } from "@/lib/model-onboarding";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileTabsContext, FilePickerFallback, TabBar, type Tab, type TabBarProps } from "./TabBar";
 import { LEFT_WIDTH_KEY, RIGHT_WIDTH_KEY, rememberPanel, usePanelVisibility } from "@/hooks/usePanelVisibility";
@@ -70,6 +72,7 @@ import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state.ts
 import { useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { listenForPanelEscape } from "@/lib/stacked-dialog";
@@ -78,22 +81,24 @@ import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { noteSessionNavigation } from "@/lib/session-view-prefetch";
 import { getFileName, joinFilePath, normalizeFilePathSlashes } from "@/lib/file-paths";
-import { sessionDisplayTitle } from "@/lib/session-fork-name";
+import { sessionDisplayTitle, sessionNotificationTitle } from "@/lib/session-fork-name";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
 import {
   claimExtensionAttentionNotification,
   shouldShowBrowserNotification,
   showBrowserNotification,
 } from "@/lib/browser-notifications";
-import { setupPushSubscription } from "@/lib/push-client";
+import { removePushSubscription, setupPushSubscription } from "@/lib/push-client";
+import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
+import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { useBgTasks } from "@/hooks/useBgTasks";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen, withoutCwdParameter } from "@/lib/initial-navigation";
-import { SIDEBAR_SETTLE_MS, sidebarSearchQuery } from "@/lib/sidebar-open";
+import { SIDEBAR_SETTLE_MS, sidebarOpenAtBreakpoint, sidebarSearchQuery } from "@/lib/sidebar-open";
 import { clearTabOpenNewSession, clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
-import { getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
+import { getDraft, newSessionDraftKeyFor, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
 import {
   contextForCwd,
   type NewSessionContext,
@@ -198,12 +203,23 @@ export function AppShell() {
 
   // Once the user has granted notification permission, register a Web Push
   // subscription so the server can notify backgrounded PWAs (notably iOS,
-  // which suspends page JS and never receives the SSE completion event).
+  // which suspends page JS and never receives the SSE completion event). The
+  // notification switches (Settings › General, any tab) re-send it with the
+  // kinds they want, and the master switch off removes it (#2165).
+  const notificationPreferences = useNotificationPreferences();
   useEffect(() => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
+    // The stored switches, not the render's: after server rendering the first
+    // render has all of them on, and a page with the master off must not
+    // subscribe for that moment.
+    const preferences = getNotificationPreferences();
+    if (!preferences.enabled) {
+      void removePushSubscription();
+      return;
+    }
     if (Notification.permission !== "granted") return;
-    void setupPushSubscription(locale);
-  }, [locale]);
+    void setupPushSubscription(locale, preferences);
+  }, [locale, notificationPreferences]);
   // Audio ownership lives here (not in ChatWindow) so the completion tone can
   // also fire for tasks finishing in a non-active workspace whose ChatWindow
   // is not mounted. ChatWindow receives the audio callbacks as props.
@@ -339,7 +355,11 @@ export function AppShell() {
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
+  // Right from the first render, which is the browser's own (the page waits for
+  // its language, app/page.tsx), so the width is known: a phone's drawer starts
+  // closed. An effect that closed it would come late: what a mount effect sets
+  // has React's idle priority here, and the chat can show first.
+  const [sidebarOpen, setSidebarOpen] = useState(() => sidebarOpenAtBreakpoint(isMobile, !initialNavigation.sidebarCollapsed));
   // True once a closing sidebar has finished its slide: CSS stops rendering the
   // panel's contents from then on (`sidebar-settled`), which takes the tree, the
   // file explorer and the toolbar out of style, layout and paint. It is state, so
@@ -368,7 +388,6 @@ export function AppShell() {
   }, [rightPanelOpen, isMobile]);
   const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false);
   const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
-  const [mobileSidebarReady, setMobileSidebarReady] = useState(false);
   const sidebarWidthRef = useRef(SIDEBAR_DEFAULT_WIDTH);
   const rightPanelWidthRef = useRef(RIGHT_PANEL_FALLBACK_WIDTH);
   const getResponsiveRightPanelWidth = useCallback(
@@ -424,9 +443,6 @@ export function AppShell() {
   });
   const reclampSidebarWidth = sidebarResizer.reclampWidth;
   const reclampRightPanelWidth = rightPanelResizer.reclampWidth;
-  useEffect(() => {
-    setMobileSidebarReady(true);
-  }, []);
   // A closing sidebar keeps drawing until its slide is over (200 ms on a desktop,
   // 250 ms on a phone), then CSS stops rendering its contents — the tree, the file
   // explorer and the toolbar leave style, layout and paint until it is opened
@@ -483,7 +499,7 @@ export function AppShell() {
   const toolbarFeedRef = useRef(toolbarFeed);
   toolbarFeedRef.current = toolbarFeed;
   const {
-    branchTree, branchActiveLeafId, branchSwitchLocked,
+    branchTree, branchActiveLeafId, branchLabels, branchSwitchLocked,
     systemPrompt, systemTools, systemInfoLoading, systemInfoError,
     sessionStats, contextUsage, hasTurns,
   } = useSyncExternalStore(
@@ -594,6 +610,13 @@ export function AppShell() {
     }
     toggleLeft();
   }, [isMobile, toggleLeft]);
+
+  // On a phone the drawer and the right panel cover the page. Settings, over
+  // them, has its own Back.
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  const closeRightPanel = useCallback(() => setRightPanelOpen(false), []);
+  useBackToClose(isMobile && sidebarOpen && !settingsSection, closeSidebar);
+  useBackToClose(isMobile && rightPanelOpen && !settingsSection, closeRightPanel);
 
   const focusLastItem = useRef(false);
   const toggleToolbarMenu = (last = false) => {
@@ -883,7 +906,8 @@ export function AppShell() {
     // A closed Activity rail yields only to an actual parked file, not an empty workspace.
     if (!activeFileTabId || activeFileId || (!rightPanelOpen && activeFileTabId === "bg-tasks" && next.activeTabId) || activeFileTabId.startsWith("agent:") || activeFileTabId.startsWith("read:") || activeFileTabId.startsWith("turn:")) {
       setActiveFileTabId(next.activeTabId);
-      setRightPanelOpen(next.open);
+      // The page's first project parks nothing: a panel opened before it was known stays open.
+      if (currentKey) setRightPanelOpen(next.open);
     }
   }, [activeFileTabId, fileTabs, rememberSideTabs, rightPanelOpen]);
 
@@ -950,9 +974,10 @@ export function AppShell() {
       setAgentTabs((tabs) => [...tabs.filter((tab) => !tab.side), ...restored.tabs]);
       const nextId = restored.activeId === `agent:${selectedSession?.id}` ? null : restored.activeId;
       if (nextId || activeFileTabId?.startsWith("agent:") || !activeFileTabId) {
-        // Fall back to Activity when the last preview leaves with the previous session.
-        setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? "bg-tasks");
-        if (nextId) setRightPanelOpen(restored.open);
+        // With no session before (the page's load, a new chat) an empty panel lost no tab.
+        const staysOpen = !previous && !activeFileTabId && rightPanelOpen;
+        setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? null);
+        setRightPanelOpen(staysOpen || (nextId ? restored.open : Boolean(fileTabs.length || terminalTabs.length) && rightPanelOpen));
       }
       return;
     }
@@ -1028,8 +1053,11 @@ export function AppShell() {
         // the just-created empty chat during that initial synchronization.
         suppressCwdBumpRef.current = true;
         const draftId = `initial:${requestedCwd}`;
+        const draftKey = newSessionDraftKeyFor(draftId, data.cwd);
+        // The draft this cwd's fresh composer had before a reload comes back.
+        rekeyDraft(parkedNewSessionDraftKey(data.cwd), draftKey);
         setNewSessionDraftId(draftId);
-        activeNewSessionDraftKeyRef.current = `new:${draftId}:${data.cwd}`;
+        activeNewSessionDraftKeyRef.current = draftKey;
         const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         if (navigation?.type !== "reload") sidebarControlRef.current?.visitProject(data.cwd, data.projectKey);
         setNewSessionCwd(data.cwd);
@@ -1152,7 +1180,7 @@ export function AppShell() {
     const draftId = typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const draftKey = `new:${draftId}:${cwd}`;
+    const draftKey = newSessionDraftKeyFor(draftId, cwd);
     rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
     setNewSessionDraftId(draftId);
     activeNewSessionDraftKeyRef.current = draftKey;
@@ -1237,7 +1265,7 @@ export function AppShell() {
   const handleNewSession = useCallback((sessionId: string, cwd: string, projectKey?: string | null, options?: NewSessionOptions) => {
     noteSessionNavigation();
     invalidateWorkspaceRestore();
-    const draftKey = `new:${sessionId}:${cwd}`;
+    const draftKey = newSessionDraftKeyFor(sessionId, cwd);
     // Leaving a fresh composer for another cwd parks its draft there, as a
     // workspace switch does; New in the same cwd still starts empty. The bar
     // above the composer moves the composer instead: its draft (the live
@@ -1293,26 +1321,10 @@ export function AppShell() {
     activeCwd,
   });
 
-  // Client-built transient SessionInfo (new session / fork) lacks the
-  // server-computed projectKey, which the same-project check in
-  // handleCwdChange relies on. Hydrate it from the session list so switching
-  // worktrees right after creating a session doesn't close the chat.
-  const hydrateSelectedSession = useCallback((sessionId: string) => {
-    void fetch("/api/sessions", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ sessions: SessionInfo[] }>) : null))
-      .then((d) => {
-        const full = d?.sessions.find((s) => s.id === sessionId);
-        if (!full) return;
-        setSelectedSession((prev) => (
-          prev?.id === sessionId
-            ? { ...prev, ...full, transient: full.transient ?? false }
-            : prev
-        ));
-      })
-      .catch(() => {});
-  }, []);
-
-  // Called by ChatWindow when a new session gets its real id from pi
+  // Called by ChatWindow when a new session gets its real id from pi. The
+  // client-built row lacks the server's projectKey, which handleCwdChange's
+  // same-project check reads: the sidebar's reload brings it in
+  // (handleSessionsChange), as it does after a fork and at a run's end.
   const handleSessionCreated = useCallback((session: SessionInfo, sourceDraftKey: string) => {
     setRefreshKey((k) => k + 1);
     if (activeNewSessionDraftKeyRef.current !== sourceDraftKey) return;
@@ -1320,22 +1332,25 @@ export function AppShell() {
     activeNewSessionDraftKeyRef.current = null;
     setNewSessionCwd(null);
     setSelectedSession(session);
-    hydrateSelectedSession(session.id);
     router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
-  }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [invalidateWorkspaceRestore, router]);
 
   const deliverSessionNotification = useCallback(({
+    kind,
     targetSession,
     title,
     body,
     tag,
   }: {
+    kind: NotificationKind;
     targetSession: SessionInfo | null;
     title: string;
     body: string;
     tag?: string;
   }) => {
     if (!("Notification" in window)) return;
+    // Switched off: no notification, and no permission prompt for one.
+    if (!notificationAllowed(notificationPreferences, kind)) return;
 
     const fire = () => {
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
@@ -1353,16 +1368,16 @@ export function AppShell() {
 
     if (Notification.permission === "granted") {
       fire();
-      void setupPushSubscription(locale);
+      void setupPushSubscription(locale, notificationPreferences);
     } else if (Notification.permission === "default") {
       void Notification.requestPermission().then((p) => {
         if (p === "granted") {
           fire();
-          void setupPushSubscription(locale);
+          void setupPushSubscription(locale, notificationPreferences);
         }
       });
     }
-  }, [handleSelectSession, locale]);
+  }, [handleSelectSession, locale, notificationPreferences]);
 
   const handleAgentEnd = useCallback((end: AgentEndInfo) => {
     // The sidebar's reload merges the selected session's new row into it
@@ -1382,9 +1397,10 @@ export function AppShell() {
       });
     }
     deliverSessionNotification({
+      kind: "turnComplete",
       targetSession,
-      title: targetSession?.name ?? translate("i18n.sessionComplete"),
-      body: translate("i18n.taskFinished"),
+      title: (targetSession && sessionNotificationTitle(targetSession)) || translate("i18n.sessionComplete"),
+      body: translate(end.failed ? "i18n.taskFailed" : "i18n.taskFinished"),
       tag: targetSession ? `pi-session-complete:${targetSession.id}` : "pi-session-complete",
     });
   }, [deliverSessionNotification, selectedSession, translate]);
@@ -1410,6 +1426,7 @@ export function AppShell() {
     if (!claimExtensionAttentionNotification(request, notifiedAttentionRequestIdsRef.current)) return;
 
     deliverSessionNotification({
+      kind: "needsInput",
       targetSession: selectedSession,
       title: translate("i18n.attentionNeeded"),
       body: request.method === "custom"
@@ -1492,9 +1509,8 @@ export function AppShell() {
       id: newSessionId,
       transient: false,
     }));
-    hydrateSelectedSession(newSessionId);
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
-  }, [handleSelectSession, invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [handleSelectSession, invalidateWorkspaceRestore, router]);
 
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
@@ -1516,8 +1532,11 @@ export function AppShell() {
       const draftId = typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const draftKey = cwd ? newSessionDraftKeyFor(draftId, cwd) : null;
+      // What was left unsent in this cwd, as for New.
+      if (cwd && draftKey) rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
       setNewSessionDraftId(draftId);
-      activeNewSessionDraftKeyRef.current = cwd ? `new:${draftId}:${cwd}` : null;
+      activeNewSessionDraftKeyRef.current = draftKey;
       setSelectedSession(null);
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
@@ -1715,6 +1734,19 @@ export function AppShell() {
     if (runningSideTabs) setRefreshKey((key) => key + 1);
   }, [runningSideTabs]);
 
+  // Text selected in a file's Markdown preview goes to the chat on screen, not to the session
+  // whose link opened the file: its composer takes the quote.
+  const fileQuoteActions = useMemo(() => quoteSelectionEnabled ? {
+    chatInputRef,
+    revealComposer: () => {
+      // Now, not after this event: the composer takes no focus while the panel covers it.
+      flushSync(() => {
+        setRightPanelExpanded(false);
+        if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
+      });
+    },
+  } : undefined, [isMobile, quoteSelectionEnabled]);
+
   const handleTerminalClosed = (tab: TerminalTab) => {
     const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.n) : null;
     const remaining = terminalTabs.filter((item) => item.id !== tab.id);
@@ -1820,7 +1852,15 @@ export function AppShell() {
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
   const handleSessionEnded = useCallback((sessionId: string) => {
+    const shown = selectedSessionRef.current?.id === sessionId;
     handleSessionDeleted(sessionId);
+    // Ended or deleted elsewhere: what was typed there goes to the fresh composer in its place.
+    const draftKey = activeNewSessionDraftKeyRef.current;
+    if (shown && draftKey) {
+      const input = chatInputRef.current;
+      if (input) input.rekeyDraft(sessionId, draftKey);
+      else rekeyDraft(sessionId, draftKey);
+    }
     handleCloseFileTab(`agent:${sessionId}`);
   }, [handleSessionDeleted, handleCloseFileTab]);
 
@@ -1842,7 +1882,7 @@ export function AppShell() {
   // Show chat area if a session is selected, or if we have a cwd to start a new session in
   const effectiveNewSessionCwd = newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null);
   const newSessionDraftKey = selectedSession === null && effectiveNewSessionCwd
-    ? `new:${newSessionDraftId}:${effectiveNewSessionCwd}`
+    ? newSessionDraftKeyFor(newSessionDraftId, effectiveNewSessionCwd)
     : null;
   useLayoutEffect(() => {
     activeNewSessionDraftKeyRef.current = newSessionDraftKey;
@@ -1897,9 +1937,13 @@ export function AppShell() {
   const handleNewSessionBarFocusDone = useCallback(() => {
     newSessionBarFocusRef.current = null;
   }, []);
-  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd && !isManagedWorkspace(effectiveNewSessionCwd) ? (
+  const chatCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
+  const chatContext = chatCwd ? contextForCwd(sidebarNewSessionContext, chatCwd, newSessionMoveRef.current) : null;
+  // A session just created has no projectKey until the session list answers.
+  const chatProjectKey = selectedSession?.projectKey ?? chatContext?.project.key ?? null;
+  const newSessionContextBar = selectedSession === null && effectiveNewSessionCwd && chatContext && !isManagedWorkspace(effectiveNewSessionCwd) ? (
     <NewSessionContextBar
-      context={contextForCwd(sidebarNewSessionContext, effectiveNewSessionCwd, newSessionMoveRef.current)}
+      context={chatContext}
       mobile={isMobile}
       initialFocus={newSessionBarFocusRef.current}
       onInitialFocusDone={handleNewSessionBarFocusDone}
@@ -1912,8 +1956,20 @@ export function AppShell() {
   ) : null;
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
-  // While restoring initial session from URL, don't show the placeholder
-  const showPlaceholder = initialSessionRestored && !showChat;
+  const hasRecentProjects = useMemo(
+    () => sessionCatalog.some((session) => Boolean(session.projectRoot ?? session.cwd)),
+    [sessionCatalog],
+  );
+  // While restoring initial session or waiting for the first session list to pick a project,
+  // hold off on the no-project onboarding cards so returning users do not see them flash.
+  const showPlaceholder = showsProjectPlaceholder({
+    initialSessionRestored,
+    showChat,
+    catalogLoaded,
+    activeCwd,
+    requestedCwd: initialNavigation.requestedCwd,
+    hasRecentProjects,
+  });
   // "Get started" before a project is picked: the model step's grey title while none is available.
   const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
@@ -2405,8 +2461,8 @@ export function AppShell() {
     }}>
       {/* Mobile overlay backdrop */}
       <div
-        className={`sidebar-overlay-backdrop${mobileSidebarReady ? "" : " sidebar-mobile-pending"}`}
-        onClick={() => setSidebarOpen(false)}
+        className="sidebar-overlay-backdrop"
+        onClick={closeSidebar}
         style={{
           position: "fixed",
           inset: 0,
@@ -2424,7 +2480,7 @@ export function AppShell() {
         id="session-sidebar"
         tabIndex={-1}
         inert={rightPanelFullWidth || (isMobile && !sidebarOpen)}
-        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen ? " sidebar-settled" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
+        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen ? " sidebar-settled" : ""}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
           background: "var(--bg-panel)",
@@ -2514,6 +2570,7 @@ export function AppShell() {
               </div>
               {activeTopPanel === "branches" && (
                 <BranchNavigator tree={branchTree} activeLeafId={branchActiveLeafId}
+                  labels={branchLabels}
                   onLeafChange={(id) => { dismissToolbar(); handleBranchLeafChange(id); }}
                   locked={branchSwitchLocked} hasSession={showChat} />
               )}
@@ -2573,6 +2630,7 @@ export function AppShell() {
               sessionRunning={Boolean(selectedSession && runningSessionIds.has(selectedSession.id))}
               newSessionCwd={effectiveNewSessionCwd}
               newSessionDraftKey={newSessionDraftKey}
+              projectKey={chatProjectKey}
               newSessionContextBar={newSessionContextBar}
               initialNewSessionChoices={selectedSession === null ? carriedNewSessionChoices : null}
               onNewSessionChoicesChange={handleNewSessionChoicesChange}
@@ -2675,7 +2733,7 @@ export function AppShell() {
       <div
         aria-hidden="true"
         className={`right-panel-overlay-backdrop${rightPanelOpen ? " is-open" : ""}`}
-        onClick={() => setRightPanelOpen(false)}
+        onClick={closeRightPanel}
       />
       {rightPanelOpen && (
         <div
@@ -2781,6 +2839,7 @@ export function AppShell() {
                         sidebarControlRef.current?.locateFile(tab.filePath!);
                       }}
                       onAtMention={handleAtMention}
+                      quoteActions={activeAndOpen ? fileQuoteActions : undefined}
                       onOpenFile={(filePath, target) => handleOpenFile(
                         filePath,
                         getFileName(filePath),

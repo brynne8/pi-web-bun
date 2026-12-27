@@ -10,6 +10,8 @@ export interface ComposerSendDeps<Image = unknown> {
   value: string;
   attachedImages: Image[];
   isStreaming: boolean;
+  /** An extension asked something the person has not answered yet. */
+  awaitsAnswer?: boolean;
   /** The sessions quoted with `#`, which the message carries as tokens (lib/session-reference.ts). */
   attachedReferences?: readonly SessionReferenceTarget[];
   /** Whether the session can run a `/command` at all right now. */
@@ -64,6 +66,9 @@ export function handleComposerSendQueued<Image>(
   deps.onAudioUnlock?.();
   const images: Image[] | undefined = deps.attachedImages.length ? deps.attachedImages : undefined;
   const queue = () => {
+    // pi's TUI puts the question in the editor's place, so the agent never gets a message typed
+    // beside it, least of all one meant as its answer: the draft stays until it is answered.
+    if (deps.awaitsAnswer) return;
     const streamingBehavior = mode === "steer" ? "steer" : "followUp";
     if (msg.startsWith("/") && deps.onPromptWithStreamingBehavior) {
       deps.clearInput();

@@ -64,11 +64,13 @@ import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
 import type { MessageKey } from "@/lib/i18n/types";
 import { editableText } from "@/lib/text-editor";
 import { DownloadIcon, MoreIcon, PencilIcon, SearchIcon } from "./SidebarIcons";
+import { QuoteSelectionPopover, type QuoteSelectionPopoverProps } from "./QuoteSelectionPopover";
 import { SidebarMenu } from "./SidebarMenu";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { diffClipboardText, diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
+import { diffClipboardText, diffGapLabel, isOneSidedPatch, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
+import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
 import { useVirtualLines } from "@/hooks/useVirtualLines";
 import { usePreviewSelectAll } from "@/hooks/usePreviewSelectAll";
 import { blockSpacerHeights, highlightBlocks } from "@/lib/source-window";
@@ -90,8 +92,10 @@ interface Props {
   sourceSessionId?: string | null;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
-  /** Insert this file's relative path into the chat input (@ mention). */
+  /** Insert this file's relative path into the chat input (a mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
+  /** Quote text selected in the Markdown preview; absent while the setting is off or the tab is not shown. */
+  quoteActions?: Omit<QuoteSelectionPopoverProps, "rootRef" | "filePath">;
   onLocate?: () => void;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
@@ -1602,6 +1606,7 @@ export function FileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   onLocate,
   gitRefreshKey,
   initialDisplayMode,
@@ -1636,6 +1641,7 @@ export function FileViewer({
       onOpenFile={onOpenFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
+      quoteActions={quoteActions}
       onLocate={onLocate}
       gitRefreshKey={gitRefreshKey}
       initialDisplayMode={initialDisplayMode}
@@ -1654,6 +1660,7 @@ function TextFileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   onLocate,
   gitRefreshKey,
   initialDisplayMode,
@@ -1690,13 +1697,14 @@ function TextFileViewer({
   // tab and the watcher's `connected` synchronize run within a few frames of each other.
   const gitDiffInFlightRef = useRef<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const markdownPreviewRef = useRef<HTMLDivElement | null>(null);
   // The content box as state too, so its width can choose the diff's columns.
   const [contentBox, setContentBox] = useState<HTMLDivElement | null>(null);
   const attachContentBox = useCallback((element: HTMLDivElement | null) => {
     contentRef.current = element;
     setContentBox(element);
   }, []);
-  const diffLayout = useDiffLayout(contentBox);
+  const boxDiffLayout = useDiffLayout(contentBox);
   const autoDiffAppliedRef = useRef(false);
   const defaultPreviewEligibleRef = useRef(
     initialState === undefined && initialDisplayMode === undefined,
@@ -2040,6 +2048,10 @@ function TextFileViewer({
 
   const hasGitDiff = gitDiff?.supported === true && typeof gitDiff.patch === "string";
   const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
+  // A file created or deleted whole has lines on one side only: two columns
+  // would leave half the box empty and wrap every line in the other half.
+  const diffOneSided = useMemo(() => hasGitDiff && isOneSidedPatch(gitDiff.patch!), [hasGitDiff, gitDiff?.patch]);
+  const diffLayout: DiffLayout = diffOneSided ? "stacked" : boxDiffLayout;
 
   const isBinary = data?.binary === true;
   const isDelimitedTable = !isBinary && isDelimitedTablePath(filePath);
@@ -2083,6 +2095,7 @@ function TextFileViewer({
     [data],
   );
 
+  const markdownPreviewPlugins = useLazyMarkdownPlugins(markdownPreviewRehypePlugins);
   const markdownPreview = useMemo(
     () => (frontmatter ? normalizeDisplayMath(frontmatter.body) : ""),
     [frontmatter],
@@ -2983,20 +2996,26 @@ function TextFileViewer({
              title={t("i18n.htmlPreview")}
           />
         ) : isMarkdown && effectiveDisplayMode === "preview" ? (
+          <>
           <div
+            ref={markdownPreviewRef}
             className="markdown-body markdown-file-preview"
             style={{ padding: "24px 32px" }}
           >
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
             <ReactMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
-              rehypePlugins={markdownPreviewRehypePlugins}
+              rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={markdownComponents}
             >
               {markdownPreview}
             </ReactMarkdown>
           </div>
+          {quoteActions && (
+            <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
+          )}
+          </>
         ) : isDelimitedTable && effectiveDisplayMode === "preview" ? (
           <DelimitedTable
             content={content}

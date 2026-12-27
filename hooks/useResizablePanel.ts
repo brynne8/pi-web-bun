@@ -88,7 +88,6 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
   const preferredRef = useRef(defaultWidth);
   // Automatic sizing: no manual size yet, so the panel follows getDefaultWidth().
   const automatic = useRef(false);
-  const [width, setWidth] = useState(defaultWidth);
   const [isResizing, setIsResizing] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -102,6 +101,15 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
     (candidate: number) => clampPanelWidth(candidate, minWidth, effectiveMaxWidth()),
     [effectiveMaxWidth, minWidth],
   );
+
+  // From the first render: a stored size (or the default from getDefaultWidth) is
+  // shown at once instead of sliding from the default after the restore effect.
+  const [width, setWidth] = useState(() => {
+    if (typeof window === "undefined") return defaultWidth;
+    const stored = readStoredWidth(storageKey);
+    const candidate = stored ?? getDefaultWidth?.() ?? defaultWidth;
+    return clampPanelWidth(candidate, minWidth, Math.min(maxWidth, Math.max(minWidth, getMaxWidth())));
+  });
 
   const applyLiveWidth = useCallback((nextWidth: number) => {
     widthRef.current = nextWidth;

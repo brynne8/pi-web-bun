@@ -4,10 +4,13 @@ import test from "node:test";
 import {
   VISIBLE_PAGE_SIZE,
   captureScrollDistance,
+  forgetRequestedCursor,
   getNextVisibleCount,
+  loadOlderHistoryPage,
   nextRequestedCursor,
   nextVisibleCountForHead,
   olderPageRequest,
+  onHistorySentinel,
 } from "../lib/chat-lazy-load.ts";
 
 // The sentinel at the top of the message list asks for the older page when it comes into
@@ -15,7 +18,7 @@ import {
 // loaded history, which kept every row mounted and layout went with it.
 
 /** What the sentinel coming into view asks for. */
-function reachTop(input) {
+function sentinelRequest(input) {
   return olderPageRequest({
     pendingScrollRestore: null,
     loadingOlder: false,
@@ -32,44 +35,132 @@ test("a reading position that has not landed yet outranks the sentinel", async (
   // this callback's own distance-from-bottom restore and shove the viewport back to the
   // top of what is loaded — where the sentinel still shows and it asks again.
   for (const hasEarlierMessages of [true, false]) {
-    assert.deepEqual(reachTop({ pendingScrollRestore: { anchorEntryId: "e1" }, hasEarlierMessages }), { kind: "none" });
+    assert.deepEqual(sentinelRequest({ pendingScrollRestore: { anchorEntryId: "e1" }, hasEarlierMessages }), { kind: "none" });
   }
 });
 
 test("with every message loaded, reaching the top widens the window over rows still hidden", async () => {
   // The messages render as more rows than the window holds (an answer and its thinking
   // are two), so the sentinel shows while rows are still hidden: the window grows.
-  assert.deepEqual(reachTop({ hasEarlierMessages: false }), { kind: "widen" });
+  assert.deepEqual(sentinelRequest({ hasEarlierMessages: false }), { kind: "widen" });
   assert.equal(getNextVisibleCount(50), 100);
   assert.equal(captureScrollDistance(4000, 0), 4000, "the distance is captured to restore the viewport after the widen");
 });
 
 test("with older history on the server, reaching the top fetches the previous page", async () => {
-  assert.deepEqual(reachTop({}), { kind: "fetch", sessionId: "a", before: "older" });
+  assert.deepEqual(sentinelRequest({}), { kind: "fetch", sessionId: "a", before: "older" });
 });
 
 test("a report before the next cursor renders does not fetch the landed page again", async () => {
   const requested = nextRequestedCursor({ before: "older", landed: {}, requestedCursor: "older" });
-  assert.deepEqual(reachTop({ requestedCursor: requested }), { kind: "none" });
+  assert.deepEqual(sentinelRequest({ requestedCursor: requested }), { kind: "none" });
   // The next cursor renders, so the page it names may be asked for.
   assert.deepEqual(nextRequestedCursor({ before: "oldest", landed: {}, requestedCursor: "oldest" }), "oldest");
-  assert.deepEqual(reachTop({ historyCursor: "oldest", requestedCursor: "oldest" }), { kind: "none" });
+  assert.deepEqual(sentinelRequest({ historyCursor: "oldest", requestedCursor: "oldest" }), { kind: "none" });
+});
+
+// Mounts the observer effect with the given history state; `reachTop()` is the
+// sentinel coming into view, `render(cursor)` the next cursor rendering.
+function mount({ hasEarlierMessages, landed = true }) {
+  const calls = { visibleCount: 50, loads: [], anchors: 0 };
+  const context = {
+    loadingOlderRef: { current: false }, requestedCursorRef: { current: null },
+    hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",
+    setVisibleCount: (update) => { calls.visibleCount = update(calls.visibleCount); },
+    loadContext: (...args) => { calls.loads.push(args); return Promise.resolve(landed ? { oldestEntryId: "oldest" } : undefined); },
+  };
+  // ChatWindow's loadOlderPage and its sentinel observer, with this render's values.
+  context.loadOlderPage = (sid, before, options) => loadOlderHistoryPage(
+    context.requestedCursorRef, before, () => context.loadContext(sid, context.activeLeafId, before, options),
+  );
+  let observed = null;
+  const run = () => {
+    const { historyCursor } = context;
+    observed = (entries) => onHistorySentinel(entries, {
+      loadingOlderRef: context.loadingOlderRef,
+      captureScrollAnchor: () => { calls.anchors += 1; },
+      requestedCursorRef: context.requestedCursorRef,
+      hasEarlierMessages: context.hasEarlierMessages,
+      historyCursor,
+      sessionId: () => context.session?.id ?? context.sessionIdRef.current,
+      setVisibleCount: context.setVisibleCount,
+      loadOlderPage: context.loadOlderPage,
+    });
+  };
+  run();
+  return {
+    calls,
+    context,
+    reachTop: async () => {
+      observed([{ isIntersecting: true }]);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    render: (cursor) => {
+      context.historyCursor = cursor;
+      forgetRequestedCursor(context.requestedCursorRef, cursor);
+      run();
+    },
+  };
+}
+
+async function reachTop(state) {
+  const { calls, reachTop: report } = mount(state);
+  await report();
+  return calls;
+}
+
+const cursors = (calls) => calls.loads.map((args) => args[2]);
+
+test("the observer widens the window when every message is loaded", async () => {
+  assert.deepEqual(await reachTop({ hasEarlierMessages: false }), { visibleCount: 100, loads: [], anchors: 1 });
+});
+
+test("the observer fetches the previous page when older history is on the server", async () => {
+  const { visibleCount, loads, anchors } = await reachTop({ hasEarlierMessages: true });
+  assert.equal(visibleCount, 50);
+  assert.equal(anchors, 1);
+  assert.deepEqual(loads.map((args) => [...args]), [["a", "leaf", "older", undefined]]);
+});
+
+test("the observer does not fetch the landed page again before the next cursor renders", async () => {
+  const chat = mount({ hasEarlierMessages: true });
+  await chat.reachTop();
+  await chat.reachTop();
+  assert.deepEqual(cursors(chat.calls), ["older"]);
+  assert.equal(chat.calls.anchors, 1);
+  chat.render("oldest");
+  await chat.reachTop();
+  assert.deepEqual(cursors(chat.calls), ["older", "oldest"]);
 });
 
 test("a page that did not land is asked for again, and a cursor set meanwhile stands", async () => {
   // Nothing landed, so the same page may be asked for again.
   assert.equal(nextRequestedCursor({ before: "older", landed: undefined, requestedCursor: "older" }), null);
-  assert.deepEqual(reachTop({ requestedCursor: null }), { kind: "fetch", sessionId: "a", before: "older" });
+  assert.deepEqual(sentinelRequest({ requestedCursor: null }), { kind: "fetch", sessionId: "a", before: "older" });
   // Another call moved the cursor on while this page was in flight: its own stands.
   assert.equal(nextRequestedCursor({ before: "older", landed: {}, requestedCursor: "newest" }), "newest");
 });
 
 test("a page already loading is not asked for twice", async () => {
-  assert.deepEqual(reachTop({ loadingOlder: true }), { kind: "none" });
+  assert.deepEqual(sentinelRequest({ loadingOlder: true }), { kind: "none" });
 });
 
 test("a session that has no id yet is not asked for a page", async () => {
-  assert.deepEqual(reachTop({ sessionId: null }), { kind: "none" });
+  assert.deepEqual(sentinelRequest({ sessionId: null }), { kind: "none" });
+});
+
+test("a page that did not land, or a cursor a reload brought back, is fetched again", async () => {
+  const failed = mount({ hasEarlierMessages: true, landed: false });
+  await failed.reachTop();
+  await failed.reachTop();
+  assert.deepEqual(cursors(failed.calls), ["older", "older"]);
+
+  const reloaded = mount({ hasEarlierMessages: true });
+  await reloaded.reachTop();
+  reloaded.render("oldest");
+  reloaded.render("older");
+  await reloaded.reachTop();
+  assert.deepEqual(cursors(reloaded.calls), ["older", "older"]);
 });
 
 /** The window after one history landed: `render(ids, length)` is the next one. */

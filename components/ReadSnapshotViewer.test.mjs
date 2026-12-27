@@ -280,5 +280,5 @@ test("a read card opens the panel from its header and keeps its body only as the
   // carries: it sits under the result, so it follows the body and not the fold either.
   assert.equal((card.match(/\{showBody && /g) ?? []).length, 5);
   // Result images stay put: an image read keeps the card that shows it.
-  assert.match(messageView, /\{resultImages\.length > 0 && <ResultImages images=\{resultImages\} isError=\{isError\} \/>\}/);
+  assert.match(messageView, /\{expanded && resultImages\.length > 0 && <ResultImages images=\{resultImages\} isError=\{isError\} \/>\}/);
 });

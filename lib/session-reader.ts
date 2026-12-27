@@ -10,14 +10,15 @@ import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionCon
 import { sessionReferencesAsMentions } from "./session-reference-block.ts";
 import { normalizeToolCalls } from "./normalize.ts";
 import { withoutMessageSignatures } from "./message-signatures.ts";
-import { getClosedTurnCounts, getThinkingPreview, getTurnAnchors, type TurnAnchorMessage } from "./message-display.ts";
+import { withoutRepeatedToolDetails } from "./tool-result-display.ts";
+import { getBlankExchanges, getClosedTurnCounts, getThinkingPreview, getTurnAnchors, isEmptyReply, type TurnAnchorMessage } from "./message-display.ts";
 import { projectIdentityKey } from "./project-identity.ts";
 import { sessionPathKey } from "./session-path.ts";
 import { skillExpansionToCommand } from "./slash-display.ts";
 import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-result-images.ts";
 import { resolveProject, type ProjectInfo } from "./worktree.ts";
 import { readSideRelation } from "./side-session.ts";
-import { readSubagentRun, settleOrphanedSubagentStatus, SUBAGENT_META_TYPE } from "./subagents.ts";
+import { readSubagentParentSessionId, readSubagentRun, settleOrphanedSubagentStatus, SUBAGENT_META_TYPE } from "./subagents.ts";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner.ts";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared.ts";
 import { isRecord } from "./is-record.ts";
@@ -158,6 +159,20 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
     ...prefixEntries,
     ...parseSessionEntries(readBoundedTailLines(filePath, SESSION_RESULT_MAX_BYTES)),
   ];
+}
+
+/**
+ * A session file's header, and the session it hangs under when it is a subagent's or a side
+ * chat's. Reads two lines, not the file: pi-web writes the entry that names the parent right after
+ * the header. A subagent's holds its prompt too, so that line is read whole however long it is.
+ */
+export function readSessionHead(filePath: string): { header: SessionHeader; familyParentId: string | null } | null {
+  const [header, ...entries] = parseSessionEntries(
+    readBoundedLines(filePath, Number.POSITIVE_INFINITY, SESSION_RELATION_MAX_LINES),
+  ) as [SessionHeader | undefined, ...SessionEntry[]];
+  if (header?.type !== "session" || typeof header.id !== "string") return null;
+  const familyParentId = readSubagentParentSessionId(entries) ?? readSideRelation(entries)?.parentSessionId ?? null;
+  return { header, familyParentId };
 }
 
 export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
@@ -896,6 +911,8 @@ export interface BuildSessionContextOptions {
   deferUploads?: boolean;
   tail?: number;
   excludeLeaf?: boolean;
+  /** An older entry on the branch the page must reach (a search hit): `tail` counts from it. */
+  through?: string;
   /** Session id used to build lazy URLs for historical images. */
   sessionId?: string;
 }
@@ -952,26 +969,24 @@ function buildContextFromLookup(
   options: BuildSessionContextOptions,
   index?: ReadonlyMap<string, { turns: number; settings: ContextSettings }>,
 ): SessionContext {
-  const { tail, excludeLeaf } = options;
+  const { tail, excludeLeaf, through } = options;
   // History pages retain the original branch order, including compacted messages.
-  const sliced = sliceBranch(leaf, lookup, tail && tail > 0 ? tail : entryCount, excludeLeaf);
+  const sliced = sliceBranch(leaf, lookup, tail && tail > 0 ? tail : entryCount, excludeLeaf, through);
   const hasMore = Boolean(tail && tail > 0 && sliced[0]?.parentId);
   const turnsBefore = hasMore ? countTurnsBefore(lookup, sliced, entryCount, index?.get(sliced[sliced.length - 1].id)?.turns) : 0;
 
   // Convert messages and their IDs together to keep fork/navigation targets aligned.
-  const messages: AgentMessage[] = [];
-  const entryIds: string[] = [];
+  const converted: { message: AgentMessage; entryId: string }[] = [];
   for (const entry of sliced) {
-    const m = entryToUiMessage(entry, options);
-    if (m) {
-      messages.push(m);
-      entryIds.push(entry.id);
-    }
+    const message = entryToUiMessage(entry, options);
+    if (message) converted.push({ message, entryId: entry.id });
   }
+  const blank = getBlankExchanges(converted.map(({ message }) => message));
+  const shown = converted.filter((_, idx) => !blank[idx]);
 
   return {
-    messages,
-    entryIds,
+    messages: shown.map(({ message }) => message),
+    entryIds: shown.map(({ entryId }) => entryId),
     oldestEntryId: sliced[0]?.id ?? null,
     hasMore,
     turnsBefore,
@@ -1015,10 +1030,19 @@ function indexBranchContext(tip: SessionEntry, lookup: EntryLookup, entryCount: 
     if (shape) shapes.push(shape);
     return shapes.length - 1;
   });
-  const totals = getClosedTurnCounts(shapes);
+  const blank = getBlankExchanges(shapes);
+  const keptIndex = shapes.map((_, idx) => (blank[idx] ? -1 : idx));
+  const filtered = shapes.filter((_, idx) => !blank[idx]);
+  let filteredCount = 0;
+  const filteredAt = keptIndex.map((idx) => {
+    if (idx < 0) return -1;
+    return filteredCount++;
+  });
+  const totals = getClosedTurnCounts(filtered);
   const byId = new Map<string, { turns: number; settings: ContextSettings }>();
   let settings: ContextSettings = { thinkingLevel: "off", model: null };
   let hasModelChange = false;
+  let closedTurns = 0;
   branch.forEach((entry, i) => {
     if (entry.type === "thinking_level_change" && entry.thinkingLevel !== undefined) {
       settings = { ...settings, thinkingLevel: entry.thinkingLevel };
@@ -1031,7 +1055,9 @@ function indexBranchContext(tip: SessionEntry, lookup: EntryLookup, entryCount: 
         settings = { ...settings, model };
       }
     }
-    byId.set(entry.id, { turns: totals[shapeEnds[i]] ?? 0, settings });
+    const filteredIndex = shapeEnds[i] >= 0 ? filteredAt[shapeEnds[i]] : -1;
+    if (filteredIndex >= 0) closedTurns = totals[filteredIndex] ?? closedTurns;
+    byId.set(entry.id, { turns: closedTurns, settings });
   });
   return byId;
 }
@@ -1043,7 +1069,11 @@ function countTurnsBefore(
   closed?: number,
 ): number {
   const shown = page.map(turnAnchorShape).filter((shape): shape is TurnAnchorMessage => shape !== null);
-  if (closed !== undefined) return closed - getTurnAnchors(shown).filter(Boolean).length;
+  if (closed !== undefined) {
+    const blank = getBlankExchanges(shown);
+    const pageShown = shown.filter((_, idx) => !blank[idx]);
+    return closed - getTurnAnchors(pageShown).filter(Boolean).length;
+  }
   const above: TurnAnchorMessage[] = [];
   let current = page[0]?.parentId ? lookup(page[0].parentId) : undefined;
   while (current && maxEntries-- > 0) {
@@ -1052,11 +1082,15 @@ function countTurnsBefore(
     current = current.parentId ? lookup(current.parentId) : undefined;
   }
   above.reverse();
-  const onBranch = getTurnAnchors([...above, ...shown]);
-  const onPage = getTurnAnchors(shown);
+  // Left out as buildSessionContext() leaves them out of the pages.
+  const blank = getBlankExchanges([...above, ...shown]);
+  const aboveShown = above.filter((_, idx) => !blank[idx]);
+  const pageShown = shown.filter((_, idx) => !blank[above.length + idx]);
+  const onBranch = getTurnAnchors([...aboveShown, ...pageShown]);
+  const onPage = getTurnAnchors(pageShown);
   let turns = 0;
   for (let idx = 0; idx < onBranch.length; idx++) {
-    if (onBranch[idx] && (idx < above.length || !onPage[idx - above.length])) turns++;
+    if (onBranch[idx] && (idx < aboveShown.length || !onPage[idx - aboveShown.length])) turns++;
   }
   return turns;
 }
@@ -1096,10 +1130,11 @@ export function sliceActiveBranch(
   leafId: string | null,
   tail: number,
   excludeLeaf = false,
+  through?: string,
 ): readonly SessionEntry[] {
   if (tail <= 0) return entries;
   const lookup = indexEntries(entries);
-  return sliceBranch(leafId ? lookup(leafId) : entries.at(-1), lookup, tail, excludeLeaf);
+  return sliceBranch(leafId ? lookup(leafId) : entries.at(-1), lookup, tail, excludeLeaf, through);
 }
 
 function sliceBranch(
@@ -1107,6 +1142,7 @@ function sliceBranch(
   lookup: EntryLookup,
   tail: number,
   excludeLeaf = false,
+  through?: string,
 ): SessionEntry[] {
   // `before` names the oldest entry already loaded; start at its parent.
   if (excludeLeaf) leaf = leaf?.parentId ? lookup(leaf.parentId) : undefined;
@@ -1115,15 +1151,35 @@ function sliceBranch(
   let current: SessionEntry | undefined = leaf;
   let visible = 0;
   const rawCap = rawWindowCap(tail);
+  // With `through`, the page goes down to that entry whatever its size, and the window counts from there.
+  let reached = !through;
+  let windowStart = 0;
   while (current) {
+    if (current.id === through) {
+      reached = true;
+      visible = 0;
+      windowStart = chain.length;
+    }
     chain.push(current);
     if (countsTowardTail(current)) visible++;
-    if (visible >= tail || chain.length >= rawCap) break;
+    // Never between an empty reply and what it answers: getBlankExchanges() reads the two together.
+    const splitsExchange = current.type === "message" && isEmptyReply(current.message as AgentMessage);
+    if (reached && (visible >= tail || chain.length - windowStart >= rawCap) && !splitsExchange) break;
     current = current.parentId ? lookup(current.parentId) : undefined;
   }
   chain.reverse();
   return chain;
 }
+/** Whether `entryId` is `fromId` or one of its ancestors. */
+export function branchHolds(entries: readonly SessionEntry[], fromId: string | null, entryId: string): boolean {
+  const parents = new Map<string, string | null>();
+  for (const e of entries) parents.set(e.id, e.parentId);
+  for (let id = fromId; id; id = parents.get(id) ?? null) {
+    if (id === entryId) return true;
+  }
+  return false;
+}
+
 function parseEntryTimestamp(timestamp: string): number | undefined {
   const parsed = Date.parse(timestamp);
   return Number.isNaN(parsed) ? undefined : parsed;
@@ -1214,7 +1270,7 @@ function entryToUiMessage(
       if (entry.message.role === "system") return null;
       // pi stores summaries as entries of their own (below); `appendMessage()` takes no summary message.
       if (entry.message.role === "branchSummary" || entry.message.role === "compactionSummary") return null;
-      const displayMessage = withoutMessageSignatures(entry.message);
+      const displayMessage = withoutRepeatedToolDetails(withoutMessageSignatures(entry.message));
       let message = normalizeToolCalls(displayMessage);
       if ((message.role === "user" && options.deferUploads) ||
           (message.role === "toolResult" && options.deferToolResultImages)) {

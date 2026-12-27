@@ -1,4 +1,4 @@
-import type { Root as HastRoot } from "hast";
+import type { Element as HastElement, Root as HastRoot } from "hast";
 import type { VFile } from "vfile";
 import type { Options as ReactMarkdownOptions } from "react-markdown";
 
@@ -12,9 +12,15 @@ let katexLoading: Promise<void> | null = null;
 
 /** The `rehype-katex` plugin, in a chunk of its own, fetched the first time a rendered block holds math. */
 export function loadKatexPlugin(): Promise<void> {
-  katexLoading ??= import("rehype-katex").then((module) => {
-    katexPlugin = module.default as KatexPlugin;
-  });
+  katexLoading ??= import("rehype-katex").then(
+    (module) => {
+      katexPlugin = module.default as KatexPlugin;
+    },
+    (error: unknown) => {
+      katexLoading = null;
+      throw error;
+    },
+  );
   return katexLoading;
 }
 
@@ -39,23 +45,37 @@ export function markdownRehypePluginsWithKatex(plugins: RehypePlugins): RehypePl
   return withKatex;
 }
 
-// The three class names `rehype-katex` renders, and the only ones it renders:
-// `remark-math`'s inline `$…$` and flow `$$…$$`, and a ```math fence.
-const mathClassNames = ["math-inline", "math-display", "language-math"];
+// The classes `rehype-katex` renders: remark-math's two, and a ```math fence's.
+const mathClassNames = ["language-math", "math-display", "math-inline"];
 
-function holdsMathElement(node: unknown): boolean {
-  const className = (node as { properties?: { className?: unknown } }).properties?.className;
-  if (Array.isArray(className) && className.some((name) => mathClassNames.includes(String(name)))) return true;
-  const children = (node as { children?: unknown }).children;
-  return Array.isArray(children) && children.some(holdsMathElement);
+function isMathElement(element: HastElement): boolean {
+  const classes = element.properties.className;
+  return Array.isArray(classes) && mathClassNames.some((name) => classes.includes(name));
+}
+
+/** Puts each formula's LaTeX in its place as plain text; false when the tree has none. */
+function showMathSource(parent: HastRoot | HastElement): boolean {
+  let found = false;
+  parent.children.forEach((child, index) => {
+    if (child.type !== "element") return;
+    const only = child.tagName === "pre" && child.children.length === 1 ? child.children[0] : null;
+    const math = only?.type === "element" && isMathElement(only) ? only : isMathElement(child) ? child : null;
+    if (!math) {
+      found = showMathSource(child) || found;
+      return;
+    }
+    found = true;
+    parent.children[index] = { type: "element", tagName: "span", properties: { dir: "ltr" }, children: math.children };
+  });
+  return found;
 }
 
 /**
- * `rehype-katex` as a rehype plugin that waits for its chunk: the transform is
- * applied once it has been fetched, and fetching it starts here when the tree
- * holds a math element. A tree without one renders as it did before.
+ * `rehype-katex` as a rehype plugin that waits for its chunk: a formula shows its
+ * LaTeX until then, and fetching starts when a tree holds one. The `onLoaded`
+ * callback lets the component render again once the chunk landed.
  */
-export function rehypeKatexWhenLoaded() {
+export function rehypeKatexWhenLoaded({ onLoaded }: { onLoaded?: () => void } = {}) {
   return (tree: HastRoot, file: VFile): void => {
     // The loader is reached from a render, not from a module every session
     // evaluates, so a page with no math never fetches the chunk. A renderer
@@ -65,7 +85,8 @@ export function rehypeKatexWhenLoaded() {
       katexPlugin(katexOptions)(tree, file);
       return;
     }
-    if (holdsMathElement(tree)) void loadKatexPlugin();
+    if (!showMathSource(tree)) return;
+    loadKatexPlugin().then(onLoaded, () => { /* Stays LaTeX; the next render with a formula retries. */ });
   };
 }
 

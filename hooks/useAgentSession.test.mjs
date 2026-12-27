@@ -50,12 +50,14 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(agentStartSource, /cancelEventStreamGrace\(\)/);
   assert.match(agentSettledSource, /scheduleEventStreamClose\(sid\)/);
   // A stopped run ends quietly: the event says so (pi 1.1's agent_settled.aborted, carried on prompt_done).
-  assert.match(agentSettledSource, /onAgentEnd\?\.\(\{ aborted: event\.aborted === true, \.\.\.\(event\.subagentsActive === true \? \{ subagentsActive: true \} : \{\}\) \}\)/);
-  assert.match(promptDoneSource, /notifyPromptStage\(runId, event\.aborted === true, event\.subagentsActive === true\)/);
+  assert.match(agentSettledSource, /onAgentEnd\?\.\(agentEndInfo\(event\)\)/);
+  assert.match(source, /function agentEndInfo\(event: \{ aborted\?: boolean; failed\?: true; subagentsActive\?: true \}\): AgentEndInfo \{/);
+  assert.match(promptDoneSource, /notifyPromptStage\(runId, agentEndInfo\(event\)\)/);
+  assert.match(source, /aborted: event\.aborted === true,[\s\S]*?failed === true \? \{ failed: true \}[\s\S]*?subagentsActive === true \? \{ subagentsActive: true \}/);
   assert.match(promptDoneSource, /scheduleEventStreamClose\(sid\)/);
   assert.match(sendSource, /const definitivelyRejected = !submission\.posted/);
   assert.match(sendSource, /if \(!definitivelyRejected && sentSessionId\) \{[\s\S]*?waitForPromptSettlement/);
-  assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\("send_failed"\)/);
+  assert.match(sendSource, /restoreSubmission\(message, images, composerDraftKey\);[\s\S]*?if \(sentSessionId && submission\.posted\) \{[\s\S]*?reconcileAgentState\(sentSessionId\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?closeEvents\("send_failed"\)/);
   assert.doesNotMatch(
     sendSource,
     /rpcPromptPendingRef\.current = false;\s*agentRunningRef\.current = false;\s*closeEvents\("send_failed"\)/,
@@ -143,11 +145,11 @@ test("fresh sessions use the preference while persisted and live sessions restor
 
   assert.match(
     preferenceSource,
-    /const existingSessionId = session\?\.id;[\s\S]*?useLayoutEffect\(\(\) => \{\s*if \(!existingSessionId && \(!isNew \|\| sessionIdRef\.current\)\) return;\s*setToolPresetState\(getPreferredToolPreset\(\)\)/,
+    /const existingSessionId = session\?\.id;[\s\S]*?const presetProjectKey = opts\.projectKey \?\? \(session \? workspaceKeyOf\(session\) : newSessionCwd\);[\s\S]*?setToolPresetState\(getPreferredToolPreset\(presetProjectKey\)\)/,
   );
   assert.match(source, /if \(agentState\?\.running\) \{\s*loadTools\((sid|session\.id)\)/);
   assert.match(source, /d\.toolNames !== undefined \? getPresetFromToolNames\(d\.toolNames\) : CONFIGURED_TOOL_PRESET/);
-  assert.match(changeSource, /setPreferredToolPreset\(preset\)/);
+  assert.match(changeSource, /setPreferredToolPreset\(presetProjectKeyRef\.current, preset\)/);
   assert.match(changeSource, /type: "set_tools",\s*\.\.\.\(toolNames !== undefined \? \{ toolNames \} : \{\}\),/);
   assert.match(changeSource, /activeSessionId !== sid \|\| result\?\.recreated/);
   assert.match(changeSource, /result\?\.recreated[\s\S]*?maintainEventsConnected\(activeSessionId\)/);
@@ -163,9 +165,9 @@ test("a fresh composer starts from carried model picks and reports its own", () 
   assert.match(source, /const newSessionModelOverrideRef = useRef<SelectedModel \| null>\(initialChoices\?\.model \?\? null\);/);
   assert.match(source, /const thinkingLevelOverrideRef = useRef<ConcreteThinkingLevel \| null>\(initialChoices\?\.thinkingLevel \?\? null\);/);
   assert.match(source, /useEffect\(\(\) => \{\s*if \(isNew\) onNewSessionChoicesChange\?\.\(\{ model: newSessionModel, thinkingLevel: newSessionThinkingLevel \}\);\s*\}, \[isNew, newSessionModel, newSessionThinkingLevel, onNewSessionChoicesChange\]\);/);
-  assert.match(chatWindowSource, /newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd,/);
+  assert.match(chatWindowSource, /newSessionDraftKey, projectKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd,/);
   // The tool preset needs no carrying: every fresh composer starts from the stored pick.
-  assert.match(source, /setToolPresetState\(getPreferredToolPreset\(\)\)/);
+  assert.match(source, /setToolPresetState\(getPreferredToolPreset\(presetProjectKey\)\)/);
 });
 
 test("sessions the user never overrode follow pi's configured defaultTools (#700)", () => {
@@ -201,7 +203,7 @@ test("only the session-mount load probes disk for external appends", () => {
     source.indexOf("sessionHookMountedRef.current = false"),
   );
   assert.match(loadSessionSource, /options\?: ReadOptions/);
-  assert.match(loadSessionSource, /fetch\(sessionViewReadUrl\(sid, options\?\.force\)\)/);
+  assert.match(loadSessionSource, /fetch\(sessionViewReadUrl\(sid, options\?\.force, /);
   assert.match(loadSessionSource, /d\.wrapperRebuilt[\s\S]*?eventConnectionRef\.current\?\.close\("rebuilt"\)[\s\S]*?maintain\(sid\)/);
   assert.match(mountSource, /loadSession\(session\.id, !restoredFromCacheRef\.current, true, \{ force: true \}\)/);
   // A branch switch reads the branch's own window, never the one paged in under the old leaf.
@@ -229,7 +231,7 @@ test("forking stays available during a run while in-session branch switches wait
 
   assert.match(leafChangeSource, /if \(bashRunningRef\.current \|\| agentRunningRef\.current \|\| isCompacting\) return;/);
   assert.match(source, /const branchSwitchLocked = agentRunning \|\| bashRunning \|\| isCompacting;/);
-  assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked\)/);
+  assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked, data\?\.labels\)/);
   assert.match(appShellSource, /<BranchNavigator tree=\{branchTree\}[\s\S]*?locked=\{branchSwitchLocked\}/);
 });
 
@@ -315,7 +317,7 @@ test("stale fresh-session completion cannot replace the active composer", () => 
     appShellSource.indexOf("  const handleAgentEnd = useCallback"),
   );
 
-  assert.match(newSessionSource, /const draftKey = `new:\$\{sessionId\}:\$\{cwd\}`/);
+  assert.match(newSessionSource, /const draftKey = newSessionDraftKeyFor\(sessionId, cwd\)/);
   assert.match(newSessionSource, /activeNewSessionDraftKeyRef\.current = draftKey/);
   assert.match(createdSource, /activeNewSessionDraftKeyRef\.current !== sourceDraftKey/);
   assert.match(cwdChangeSource, /const currentFreshCwd = newSessionCwd \?\? activeCwd/);
@@ -442,9 +444,9 @@ test("uses server pagination state instead of guessing from rendered rows", () =
     source.indexOf("const loadTools = useCallback"),
   );
   assert.match(source, /const \[hasEarlierMessages, setHasEarlierMessages\] = useState\(false\)/);
-  assert.match(source, /setHasEarlierMessages\(d\.context\.hasMore\)/);
-  assert.match(source, /setHistoryCursor\(d\.context\.oldestEntryId\)/);
-  assert.match(loadContextSource, /setData\(\(prev\) => \{[\s\S]*messages: \[\.\.\.d\.context\.messages, \.\.\.prev\.context\.messages\]/);
+  assert.match(source, /setHasEarlierMessages\(page\.hasMore\)/);
+  assert.match(source, /setHistoryCursor\(page\.oldestEntryId\)/);
+  assert.match(loadContextSource, /setData\(\(prev\) => \{[\s\S]*messages: \[\.\.\.page\.messages, \.\.\.prev\.context\.messages\]/);
   // The page the sentinel asks for is named by the server's cursor, never by a
   // rendered row (lib/chat-lazy-load.ts decides it).
   assert.match(chatWindowSource, /olderPageRequest\(\{[\s\S]*?historyCursor,/);
@@ -658,7 +660,7 @@ test("queues extension dialogs and custom panels by request id instead of sharin
   assert.match(source, /const waitingExtensionDialogCount = Math\.max\(0, extensionDialogs\.length - 1\);/);
   assert.match(source, /const waitingCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(\(request\) => !isPanelWebCardRequest\(request\)\), \[panelCustomUis\]\);/);
   assert.match(source, /const longLivedCustomUis = useMemo\(\(\) => panelCustomUis\.filter\(isPanelWebCardRequest\), \[panelCustomUis\]\);/);
-  assert.match(source, /notices: noticeState\.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,/);
+  assert.match(source, /notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,/);
   assert.match(chatWindowSource, /waitingCustomUis, longLivedCustomUis,/);
 });
 

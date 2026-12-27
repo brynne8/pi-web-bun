@@ -80,6 +80,9 @@ test("never previews a report the guard would have leaked into", () => {
   }, t);
   assert.doesNotMatch(row, /Pi Web|Treat it as tool output|bun run dev|get_result/);
 });
+const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { loadHtmlParser, loadKatex } = await jiti.import("@/lib/markdown");
+await Promise.all([loadKatex(), loadHtmlParser()]);
 
 test("renders math in headings without disabling heading navigation", () => {
   const html = renderToStaticMarkup(
@@ -95,6 +98,28 @@ test("renders math in headings without disabling heading navigation", () => {
   assert.match(html, /data-preview-heading-index="0"/);
   assert.match(html, /data-preview-heading-index="1"/);
   assert.doesNotMatch(html, /disabled=""/);
+});
+
+test("an outline heading names its own place among the headings the reply renders", () => {
+  const text = (html) => html.replace(/<[^>]*>/g, "");
+  for (const markdown of [
+    "# One\n\n## Two\n\n#### Deep\n\n### Three",
+    "> ## Quoted\n\n## Real one\n\n## Real two",
+    "- item\n\n  ## In a list\n\n## Real one",
+    "<h2>Raw</h2>\n\n## Real one",
+    "text <h3>inline</h3>\n\n## Real one",
+    "<!-- <h2>gone</h2> -->\n\n## Real one",
+    "```html\n<h2>code</h2>\n```\n\n## Real one",
+    "note[^1]\n\n[^1]: ## Footnote\n\n## Real one",
+  ]) {
+    const outline = renderToStaticMarkup(React.createElement(AssistantOutline, { markdown, onHeadingClick() {} }));
+    const reply = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(MarkdownBody, null, markdown)));
+    // What a jump counts: useTurnNavigation()'s querySelectorAll("h1, h2, h3").
+    const rendered = [...reply.matchAll(/<h([1-3])\b[^>]*>(.*?)<\/h\1>/g)].map((match) => text(match[2]));
+    const buttons = [...outline.matchAll(/data-preview-heading-index="(\d+)"[^>]*>(.*?)<\/button>/g)];
+    assert.ok(buttons.length > 0, markdown);
+    for (const [, index, label] of buttons) assert.equal(rendered[Number(index)], text(label), markdown);
+  }
 });
 
 test("counts tool calls per assistant reply, including replies that also answer", () => {
@@ -168,4 +193,28 @@ test("the minimap has rows for loaded turns or turns above the page (#2157)", ()
   assert.equal(minimapHasRows(0, 0), false);
   assert.equal(minimapHasRows(2, 0), true);
   assert.equal(minimapHasRows(0, 3), true);
+});
+
+test("a turn's entry labels show under its prompt, on the desktop preview and the phone list", () => {
+  const turn = (text, labels) => ({ userMessage: { role: "user", content: text }, assistantPreviews: [], scrollTop: 0, toolCount: 0, labels });
+  for (const touch of [false, true]) {
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+      React.createElement(ChatMinimapTurnsList, {
+        nodes: [
+          { index: 0, topRatio: 0, targetTurn: turn("first prompt", ["start", "result"]) },
+          { index: 1, topRatio: 1, targetTurn: turn("second prompt", []) },
+        ],
+        turnsBefore: 0,
+        activeIndex: null,
+        touch,
+        onEarlier() {},
+        onSelectTurn() {},
+        onSelectAssistant() {},
+        onSelectHeading() {},
+      })));
+    assert.equal((html.match(/data-turn-label=""/g) ?? []).length, 2);
+    assert.ok(html.indexOf("first prompt") < html.indexOf(">start<"));
+    assert.ok(html.indexOf(">result<") < html.indexOf("second prompt"));
+    assert.match(html, /class="label_[^"]*"[^>]*title="Label: start"/);
+  }
 });

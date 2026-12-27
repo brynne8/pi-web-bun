@@ -1047,4 +1047,3 @@ export function debugSessionTitle(summary: DebugSessionSummary, idleInMs: number
   if (summary.starts > 1) parts.push(t("debug.overlay.starts", { count: summary.starts }));
   return parts.join(" · ");
 }
-

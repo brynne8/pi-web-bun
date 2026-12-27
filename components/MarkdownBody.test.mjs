@@ -12,11 +12,12 @@ const jiti = createJiti(import.meta.url, {
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
 const { cacheMermaidSvg, clearMermaidSvgCache, mermaidSvgCacheKey } = await jiti.import("./MermaidBlock.tsx");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
-const { normalizeDisplayMath, markdownPreviewRemarkPlugins, markdownPreviewRehypePlugins, markdownRemarkPlugins, markdownRehypePlugins } = await jiti.import("../lib/markdown.ts");
+const { loadHtmlParser, normalizeDisplayMath, markdownPreviewRemarkPlugins, markdownPreviewRehypePlugins, markdownRemarkPlugins, markdownRehypePlugins } = await jiti.import("../lib/markdown.ts");
 const { loadKatexPlugin } = await jiti.import("../lib/markdown-katex.ts");
-// KaTeX arrives in a chunk of its own and the render is synchronous, so a test
-// that asserts on rendered math waits for that chunk the way a second frame does.
-await loadKatexPlugin();
+// KaTeX and rehype-raw arrive in chunks of their own and the render is synchronous,
+// so a test that asserts on rendered math or HTML waits for those chunks the way a
+// second frame does.
+await Promise.all([loadKatexPlugin(), loadHtmlParser()]);
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 function renderMarkdown(markdown, props = {}) {
@@ -303,7 +304,7 @@ test("keepMathAsText renders no formula, as a thinking card does", () => {
   assert.match(renderMarkdown("Compute $x + y$ first."), /class="katex"/);
   // A ```math fence is the one math form carrying no dollar: an ordinary fence here.
   const fence = renderMarkdown("```math\nx + y\n```", { keepMathAsText: true });
-  assert.match(fence, /markdown-code-lang">math</);
+  assert.match(fence, /markdown-code-lang markdown-code-fold[^>]*>[\s\S]*?math<\/button>/);
   assert.doesNotMatch(fence, /class="katex|markdown-math-display/);
 });
 

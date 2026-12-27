@@ -30,7 +30,7 @@ const { openWhenServing } = require("./browser-opener.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createRunRecordTracker, getOpenUrl, getRunDir, isServerAnswering } = require("./run-records.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { getPackageVersion, runCommand } = require("./pi-web-commands.cjs");
+const { checkStartPort, getPackageVersion, runCommand } = require("./pi-web-commands.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { formatReachableAddresses } = require("./network-addresses.cjs");
 
@@ -53,7 +53,12 @@ if (launchOptions.help) {
 }
 
 if (launchOptions.command === "start") {
-  startServer(launchOptions);
+  ignoreClosedOutput();
+  // A check that fails leaves the port to the server, as before it existed.
+  checkStartPort(launchOptions).catch(() => null).then((code) => {
+    if (code === null) startServer(launchOptions);
+    else exitWhenIdle(code);
+  });
 } else {
   runCommand(launchOptions).then(
     exitWhenIdle,
@@ -75,8 +80,6 @@ function exitWhenIdle(code) {
 }
 
 function startServer({ port, hostname, openBrowser }) {
-  ignoreClosedOutput();
-
   const pkgDir = path.join(__dirname, "..");
   const distDir = path.join(pkgDir, "dist");
 

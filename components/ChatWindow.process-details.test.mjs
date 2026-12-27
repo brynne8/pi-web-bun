@@ -149,7 +149,7 @@ test("a call reporting an outcome is never merged into a run of its neighbours",
 
 test("skips custom messages without display and counts them nowhere (#1043)", () => {
   // pi's TUI never renders them; one card per idle session restart flooded the chat.
-  assert.match(source, /const msg = options\.messageOverride \?\? messages\[idx\];\s*if \(msg\.role === "custom" && msg\.customType === SIDE_BOUNDARY_MESSAGE_TYPE\) \{[\s\S]*?<SideChatDivider[\s\S]*?\}\s*if \(isHiddenCustomMessage\(msg\)\) return null;/);
+  assert.match(source, /const msg = options\.messageOverride \?\? messages\[idx\];\s*if \(msg\.role === "custom" && msg\.customType === SIDE_BOUNDARY_MESSAGE_TYPE\) \{[\s\S]*?<SideChatDivider[\s\S]*?\}\s*if \(isHiddenMessage\(msg\)\) return null;/);
 });
 
 test("a turn's footer is the turn's, rendered once where the turn ends", () => {

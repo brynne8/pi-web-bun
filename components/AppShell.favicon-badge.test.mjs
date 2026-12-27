@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { runStripped } from "../lib/__fixtures__/strip-types.mjs";
 import { isHiddenRelation } from "../lib/session-family.ts";
+import { sessionNotificationTitle } from "../lib/session-fork-name.ts";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 
@@ -23,6 +24,7 @@ function runHandleAgentEnd({ end, selectedSession, attention }) {
     setExplorerRefreshKey: () => {},
     selectedSession,
     isHiddenRelation,
+    sessionNotificationTitle,
     shouldShowBrowserNotification: () => attention,
     deliverSessionNotification: (notice) => notifications.push(notice),
     translate: (key) => key,
@@ -63,6 +65,18 @@ test("a stopped run, an unfinished task, a subagent or a side chat never badges 
     const { hiddenFinishedSessionIds } = runHandleAgentEnd({ end, selectedSession: session, attention: true });
     assert.deepEqual([...hiddenFinishedSessionIds], [], label);
   }
+});
+
+test("the notification names the session as its row does and says when the run failed", () => {
+  const notice = (end, selectedSession) => {
+    const [{ title, body }] = runHandleAgentEnd({ end, selectedSession, attention: true }).notifications;
+    return { title, body };
+  };
+  const unnamed = { id: "open", firstMessage: "please look at\nthe login page" };
+  assert.deepEqual(notice({ aborted: false, failed: true }, unnamed), { title: "please look at the login page", body: "i18n.taskFailed" });
+  assert.deepEqual(notice({ aborted: false }, { ...unnamed, name: "Login flash" }), { title: "Login flash", body: "i18n.taskFinished" });
+  assert.deepEqual(notice({ aborted: false }, { id: "open", firstMessage: "(no messages)" }), { title: "i18n.sessionComplete", body: "i18n.taskFinished" });
+  assert.deepEqual(notice({ aborted: false }, null), { title: "i18n.sessionComplete", body: "i18n.taskFinished" });
 });
 
 test("opening the tab drops the hidden finishes (#1484)", () => {

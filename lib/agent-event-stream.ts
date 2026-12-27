@@ -9,6 +9,8 @@ import {
 import type { DebugEventStream } from "./debug-types.ts";
 import { recordRuntimeDiagnostic } from "./runtime-diagnostics.ts";
 import { errorMessage } from "./errors.ts";
+import { withoutImageData } from "./live-images.ts";
+import { ToolOutputEncoder } from "./tool-output-delta.ts";
 
 export interface AgentEventStreamSession {
   readonly isStreaming: boolean;
@@ -161,13 +163,16 @@ export function countAgentEventStreams(): number {
  * Open the SSE transport immediately, then publish the session snapshot only
  * after the agent is ready and its event listener has been installed.
  * `meta` (the page's id, the request's reported address and browser label) only labels the
- * stream for the debug panel.
+ * stream for the debug panel. `outputDeltas`: the page puts a running tool's output together from
+ * its changes (lib/tool-output-delta.ts); without it every update carries the whole output.
+ * `deferImages`: it loads a message's images by URL (lib/live-images.ts).
  */
 export function createAgentEventStream(
   req: Request,
   sessionId: string,
   sessionPromise: Promise<AgentEventStreamSession>,
   meta?: { holder?: string | null; address?: string | null; client?: string | null },
+  { outputDeltas = false, deferImages = false }: { outputDeltas?: boolean; deferImages?: boolean } = {},
 ): ReadableStream<Uint8Array> {
   let cancelStream: (closeController: boolean | "error") => void = () => {};
 
@@ -181,6 +186,7 @@ export function createAgentEventStream(
       // Latest `tool_execution_update` per tool call id, waiting for the flush.
       const pendingToolUpdates = new Map<string, ToolExecutionUpdateWireEvent>();
       let toolUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+      const toolOutputs = outputDeltas ? new ToolOutputEncoder() : null;
 
       // "error": hard-terminate the response, so the SSE client sees a broken stream and
       // reconnects — used on process shutdown and when a client stops consuming.
@@ -223,7 +229,7 @@ export function createAgentEventStream(
         queuedBytes: () => Math.max(0, STREAM_HIGH_WATER_MARK_BYTES - (controller.desiredSize ?? STREAM_HIGH_WATER_MARK_BYTES)),
       };
       streamInfos.set(cleanup, info);
-      const canEnqueue = (droppable = false) => {
+      const canEnqueue = (droppable = false): boolean => {
         if (closed) return false;
         const desiredSize = controller.desiredSize;
         if (desiredSize === null) {
@@ -256,28 +262,32 @@ export function createAgentEventStream(
         }
         return true;
       };
-      const enqueueText = (text: string, options?: { droppable?: boolean }) => {
-        if (!canEnqueue(options?.droppable)) return;
+      const enqueueText = (text: string, options?: { droppable?: boolean }): boolean => {
+        if (!canEnqueue(options?.droppable)) return false;
         try {
           controller.enqueue(encoder.encode(text));
           info.lastWriteAt = Date.now();
+          return true;
         } catch {
           cleanup(false);
+          return false;
         }
       };
       // Everything the stream carries goes through here, as the `AgentWireEvent` the page parses.
-      const encode = (data: AgentWireEvent, options?: { droppable?: boolean }) => {
+      const encode = (data: AgentWireEvent, options?: { droppable?: boolean }): boolean => {
         // Avoid materializing events that will be dropped, and avoid invoking payload getters
         // after the client has already closed the stream. Recheck in enqueueText in case
         // serialization itself caused reentrant stream activity.
-        if (!canEnqueue(options?.droppable)) return;
-        enqueueText(`data: ${JSON.stringify(data)}\n\n`, options);
+        if (!canEnqueue(options?.droppable)) return false;
+        return enqueueText(`data: ${JSON.stringify(data)}\n\n`, options);
       };
       const flushToolUpdates = () => {
         toolUpdateTimer = null;
         const updates = [...pendingToolUpdates.values()];
         pendingToolUpdates.clear();
-        for (const update of updates) encode(update, { droppable: true });
+        for (const update of updates) {
+          if (encode(toolOutputs?.encode(update) ?? update, { droppable: true })) toolOutputs?.note(update);
+        }
       };
       const sendClientEvent = (clientEvent: AgentWireEvent) => {
         if (closed) return;        if (clientEvent.type === "tool_execution_update") {
@@ -294,12 +304,15 @@ export function createAgentEventStream(
         } else if (clientEvent.type === "agent_end") {
           pendingToolUpdates.clear();
         }
+        toolOutputs?.settle(clientEvent);
         encode(clientEvent, { droppable: isDroppableEvent(clientEvent) });
       };
       const forwardEvent = (event: ServerAgentEvent, snapshot: unknown) => {
         if (closed) return;        if (isEventIncludedInSnapshot(event, snapshot)) return;
         const clientEvent = toClientAgentEvent(event);
-        if (clientEvent) sendClientEvent(clientEvent);
+        if (deferImages && clientEvent?.type === "message_end") {
+          sendClientEvent({ ...clientEvent, message: withoutImageData(clientEvent.message) });
+        } else if (clientEvent) sendClientEvent(clientEvent);
       };
 
       const publishSession = async () => {

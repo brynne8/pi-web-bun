@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "vinext/shims/server";
 import { getLiveRpcSession } from "@/lib/rpc-manager";
 import { isWebCardToolName, readWebCardModule, recalledWebCards, type WebCard, type WebCardModuleRef } from "@/lib/web-plugins";
 
@@ -55,6 +55,7 @@ function moduleResponse(card: WebCardModuleRef): Response {
       "Content-Type": "text/javascript; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
       // Opened directly, the module is text in a sandbox, never a script of this origin.
       "Content-Security-Policy": "sandbox; default-src 'none'",
       "X-Card-Version": loaded.version,

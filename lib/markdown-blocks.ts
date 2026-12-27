@@ -1,4 +1,8 @@
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// The fence lines normalizeDisplayMath() (lib/markdown.ts) reads, by the same rules.
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+// Only the first marker may be indented: a nested marker follows the spaces after
+// the one before it, so a line of spaced markers ("*   *   *") backtracks linearly.
+const LIST_ITEM_FENCE = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})+)(`{3,}(?!.*`)|~{3,})/;
 const LIST_ITEM = /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/;
 const HTML_TAG = /<[A-Za-z!/?]/;
 const INLINE_CODE = /`[^`]*`/g;
@@ -6,7 +10,7 @@ const INLINE_CODE = /`[^`]*`/g;
 const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
 
 interface SplitState {
-  fence: { marker: string; size: number } | null;
+  fence: { marker: string; size: number; indent: number } | null;
   inMath: boolean;
   rawHtml: boolean;
   afterBlank: boolean;
@@ -123,7 +127,10 @@ export function splitMarkdownBlocksIncremental(
       };
     }
 
+
     const blank = line.trim() === "";
+    // A line indented less than a list item's text ends the item, and a fence in it.
+    if (fence && !blank && !/^ *\t/.test(line) && line.search(/[^ ]/) < fence.indent) fence = null;
     if (afterBlank && !blank && !fence && !inMath && !rawHtml && current.length > 0
       && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
       committed.push(current.join("\n") + "\n");
@@ -131,12 +138,14 @@ export function splitMarkdownBlocksIncremental(
     }
     current.push(line);
 
-    const fenceMatch = line.match(FENCE);
+    const listItemFence: RegExpMatchArray | null = fence ? null : line.match(LIST_ITEM_FENCE);
+    const fenceLine: string = line.slice(listItemFence?.[1].length ?? fence?.indent ?? 0);
+    const fenceMatch = fenceLine.match(FENCE);
     if (fenceMatch) {
       const marker = fenceMatch[1][0];
       const size = fenceMatch[1].length;
-      if (!fence) fence = { marker, size };
-      else if (marker === fence.marker && size >= fence.size && /^[ \t]*\r?$/.test(line.slice(fenceMatch[0].length))) fence = null;
+      if (!fence) fence = { marker, size, indent: listItemFence?.[1].length ?? 0 };
+      else if (marker === fence.marker && size >= fence.size && /^[ \t]*\r?$/.test(fenceLine.slice(fenceMatch[0].length))) fence = null;
     } else if (!fence) {
       // A definition line keeps the whole text one block (see above), and the
       // checkpoint goes back to the start, so the next chunk splits it whole too.

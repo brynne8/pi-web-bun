@@ -6,7 +6,8 @@
  * (it copies the finished entries of its current branch), so it is offered
  * everywhere: while the family runs and from the archive too. Insert into chat
  * only adds a chip to the open composer (nothing is written), so it is offered
- * everywhere a saved session is, beside Open in new tab. Open in new tab only
+ * everywhere a saved session is, and so is Copy session ID, which only fills
+ * the clipboard; both sit beside Open in new tab. Open in new tab only
  * navigates (a browser tab loads the session's link): it is offered everywhere
  * a saved session is, after the actions that manage the session and before
  * Delete. Never first: a menu's first item takes focus when it opens, so Enter
@@ -23,6 +24,7 @@ import type { SessionUiStateRequest } from "./session-ui-state-shared.ts";
 export type SessionMenuActionId =
   | "open-new-tab"
   | "insert-into-chat"
+  | "copy-id"
   | "pin"
   | "unpin"
   | "rename"
@@ -49,6 +51,7 @@ export function sessionMenuEntries(
 ): SessionMenuEntry[] {
   if (status.transient) return [];
   const openNewTab: SessionMenuEntry = { kind: "action", id: "open-new-tab", shortcut: "T" };
+  const copyId: SessionMenuEntry = { kind: "action", id: "copy-id", shortcut: "C" };
   if (context === "archive") {
     return [
       { kind: "action", id: "unarchive", shortcut: "A" },
@@ -56,6 +59,7 @@ export function sessionMenuEntries(
       { kind: "action", id: "rename", shortcut: "R" },
       { kind: "action", id: "fork", shortcut: "F" },
       { kind: "action", id: "insert-into-chat", shortcut: "I" },
+      copyId,
       openNewTab,
       { kind: "separator" },
       { kind: "action", id: "delete", shortcut: "D" },
@@ -71,6 +75,7 @@ export function sessionMenuEntries(
       ? { kind: "action", id: "archive", shortcut: "A", disabledReason: "running" }
       : { kind: "action", id: "archive", shortcut: "A" },
     { kind: "action", id: "insert-into-chat", shortcut: "I" },
+    copyId,
     openNewTab,
     { kind: "separator" },
     { kind: "action", id: "delete", shortcut: "D" },

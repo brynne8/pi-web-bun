@@ -127,11 +127,22 @@ async function readStagedRenameSource(
   return undefined;
 }
 
+/** Whether the repository has no commit yet: `git rev-parse` then finds no HEAD and exits with 1. */
+async function isUnbornHead(repositoryRoot: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await git(repositoryRoot, ["rev-parse", "--verify", "--quiet", "HEAD"], { signal });
+    return false;
+  } catch (error) {
+    return (error as { code?: unknown }).code === 1;
+  }
+}
+
+/** The tracked files' lines changed since HEAD; null when there is no commit to compare with. */
 async function readTrackedLineStats(
   cwd: string,
   pathspec: string,
   signal?: AbortSignal,
-): Promise<{ additions: number; deletions: number }> {
+): Promise<{ additions: number; deletions: number } | null> {
   try {
     const output = await git(cwd, [
       "--literal-pathspecs",
@@ -155,7 +166,7 @@ async function readTrackedLineStats(
     }
     return { additions, deletions };
   } catch {
-    return { additions: 0, deletions: 0 };
+    return await isUnbornHead(cwd, signal) ? null : { additions: 0, deletions: 0 };
   }
 }
 
@@ -166,7 +177,7 @@ const UNTRACKED_READ_CHUNK_BYTES = 64 * 1024;
 const NEWLINE = 0x0a;
 
 /**
- * An untracked text file's lines as a new-file diff counts them: one per "\n", plus
+ * A new text file's lines as a new-file diff counts them: one per "\n", plus
  * one for a last line without it. Empty, binary (a NUL byte), larger than the text
  * preview, and anything but a regular file count 0. Read in chunks into `buffer`,
  * up to the size lstat reported, as readFileSync read up to the size it found.
@@ -325,8 +336,9 @@ export async function getGitStatus(cwd: string, signal?: AbortSignal, recentFile
       worktreeStatus: entry.worktreeStatus,
     });
   }
-  const untrackedAdditions = await countUntrackedLines(
-    files.flatMap((file) => (file.status === "untracked" ? [file.filePath] : [])),
+  // Before the first commit every file is new, staged ones too.
+  const newFileAdditions = await countUntrackedLines(
+    files.flatMap((file) => (file.status === "untracked" || !trackedLineStats ? [file.filePath] : [])),
     signal,
     recentFileMs,
   );
@@ -336,8 +348,8 @@ export async function getGitStatus(cwd: string, signal?: AbortSignal, recentFile
     isGitRepository: true,
     repositoryRoot,
     files,
-    additions: trackedLineStats.additions + untrackedAdditions,
-    deletions: trackedLineStats.deletions,
+    additions: (trackedLineStats?.additions ?? 0) + newFileAdditions,
+    deletions: trackedLineStats?.deletions ?? 0,
   };
 }
 

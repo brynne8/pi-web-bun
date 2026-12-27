@@ -446,7 +446,7 @@ test("keeps streamed tool input out of collapsed markup while counting it", () =
   assert.equal(getTokenEstimateText(block), block.rawInput);
 });
 
-test("renders a write as its arguments, not as a JSON blob", () => {
+test("renders a write as its file text, not as a JSON blob or argument table", () => {
   const block = {
     type: "toolCall",
     toolCallId: "call-write-file",
@@ -463,11 +463,11 @@ test("renders a write as its arguments, not as a JSON blob", () => {
       content: [block],
     });
 
-    // The path was the argument this card never showed.
+    // The header names the file; the body is the text alone, as pi's TUI shows it.
     assert.ok(html.includes("src/example.ts"));
     assert.match(html, /first line\nsecond line\n/);
     assert.doesNotMatch(html, /"content":/);
-    assert.ok(html.includes("<table"));
+    assert.ok(!html.includes("<table"));
   } finally {
     clearExpandedToolCalls();
   }
@@ -1145,6 +1145,34 @@ test("marks apply_patch returned failures as errors even when isError is unset",
   assert.match(html, /class="tool-status is-failure"[^>]*>[\s\S]*?Failed<\/span>/);
 });
 
+test("labels the missing old side of a file an apply_patch adds", () => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-patch-2",
+    toolName: "apply_patch",
+    input: {
+      input: "*** Begin Patch\n*** Add File: src/new.ts\n+fresh\n*** Update File: src/kept.ts\n-old\n+new\n*** End Patch",
+    },
+  };
+  clearExpandedToolCalls();
+  setToolCallExpanded(block.toolCallId, true);
+  try {
+    const html = renderMessage({
+      role: "assistant",
+      provider: "openai",
+      model: "gpt-test",
+      content: [block],
+    });
+
+    assert.match(html, /title="New file"/);
+    assert.match(html, /title="src\/new\.ts"/);
+    assert.equal(html.split('title="src/kept.ts"').length - 1, 2, "the updated file names both columns");
+    assert.doesNotMatch(html, /title="Before"|title="After"/);
+  } finally {
+    clearExpandedToolCalls();
+  }
+});
+
 test("collapses a displayed custom message from its header alone", () => {
   const custom = (props) => renderMessage({
     role: "custom",
@@ -1175,6 +1203,50 @@ test("collapses a displayed custom message from its header alone", () => {
   );
 });
 
+test("shows the applied diff in two columns only when the tool call is expanded", (t) => {
+  const block = {
+    type: "toolCall",
+    toolCallId: "call-edit-1",
+    toolName: "edit",
+    input: { path: "/tmp/file.txt", edits: [{ oldText: "two", newText: "TWO" }] },
+  };
+  const result = {
+    role: "toolResult",
+    toolCallId: block.toolCallId,
+    content: [{ type: "text", text: "ok" }],
+    details: {
+      patch: [
+        "--- /tmp/file.txt",
+        "+++ /tmp/file.txt",
+        "@@ -1,2 +1,2 @@",
+        " one",
+        "-two",
+        "+TWO",
+      ].join("\n"),
+    },
+  };
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  const render = () => renderMessage({
+    role: "assistant",
+    provider: "anthropic",
+    model: "claude-test",
+    content: [block],
+  }, { toolResults: new Map([[block.toolCallId, result]]) });
+
+  const collapsed = render();
+  assert.match(collapsed, /file\.txt/);
+  assert.doesNotMatch(collapsed, />two<|>TWO</);
+
+  setToolCallExpanded(block.toolCallId, true);
+  const html = render();
+  // The diff stands in for the input, which is the same change.
+  assert.doesNotMatch(html, /oldText/);
+  assert.match(html, /var\(--danger\)/);
+  assert.match(html, /var\(--success\)/);
+  assert.match(html, />two</);
+  assert.match(html, />TWO</);
+});
+
 test("renders custom-message images as buttons that open a larger preview", () => {
   const html = renderMessage({
     role: "custom",
@@ -1187,7 +1259,7 @@ test("renders custom-message images as buttons that open a larger preview", () =
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
 });
 
-test("shows tool-result images while the tool details stay collapsed", () => {
+test("shows tool-result images only when the tool call is expanded", (t) => {
   const block = {
     type: "toolCall",
     toolCallId: "call-shot-1",
@@ -1202,20 +1274,26 @@ test("shows tool-result images while the tool details stay collapsed", () => {
       { type: "image", data: "YWJj", mimeType: "image/png" },
     ],
   };
-  const html = renderMessage({
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  const render = () => renderMessage({
     role: "assistant",
     provider: "anthropic",
     model: "claude-test",
     content: [block],
   }, { toolResults: new Map([[block.toolCallId, result]]) });
 
+  const collapsed = render();
+  assert.match(collapsed, /page_screenshot/);
+  assert.doesNotMatch(collapsed, /<img|captured-1280x720/);
+
+  setToolCallExpanded(block.toolCallId, true);
+  const html = render();
   assert.match(html, /<button[^>]+aria-label="Preview image"[^>]*>/);
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
-  assert.doesNotMatch(html, /captured-1280x720/);
-  assert.doesNotMatch(html, /"tabId"/);
+  assert.match(html, /captured-1280x720/);
 });
 
-test("user and tool-result images load lazily and decode off the main thread", () => {
+test("user and tool-result images load lazily and decode off the main thread", (t) => {
   const userHtml = renderMessage({
     role: "user",
     content: [
@@ -1233,6 +1311,8 @@ test("user and tool-result images load lazily and decode off the main thread", (
     toolCallId: block.toolCallId,
     content: [{ type: "image", data: "YWJj", mimeType: "image/png" }],
   };
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  setToolCallExpanded(block.toolCallId, true);
   const toolHtml = renderMessage({
     role: "assistant",
     provider: "anthropic",
@@ -1937,8 +2017,8 @@ test("one column names a file section by the file's own path, not by Before and 
 `);
   const html = renderPatchFiles(files, "stacked");
 
-  assert.ok(html.includes("b/one.ts"), "the first file names its section");
-  assert.ok(html.includes("b/two.ts"), "the second file names its section");
+  assert.ok(html.includes(">one.ts<"), "the first file names its section");
+  assert.ok(html.includes(">two.ts<"), "the second file names its section");
   assert.ok(!html.includes(">Before<") && !html.includes(">After<"), "two labels over one column read as two columns");
 });
 
@@ -2051,7 +2131,7 @@ test("keeps a deferred thought's preview out of the paragraph gate", () => {
   assert.match(html, />Historical first line<\/span>/);
 });
 
-test("a read image the model saw as a placeholder says so under the card, collapsed or not", (t) => {
+test("a read image the model saw as a placeholder says so on the card, collapsed or not", (t) => {
   const block = { type: "toolCall", toolCallId: "read-image-unsupported", toolName: "read", input: { path: "red.png" } };
   t.after(() => setToolCallExpanded(block.toolCallId, false));
   const message = { role: "assistant", provider: "fake", model: "text-only", content: [block] };
@@ -2069,7 +2149,7 @@ test("a read image the model saw as a placeholder says so under the card, collap
     setToolCallExpanded(block.toolCallId, expanded);
     const html = renderMessage(message, { toolResults: new Map([[block.toolCallId, result]]) });
     assert.ok(textOf(html).includes(notice), expanded ? "expanded" : "collapsed");
-    assert.match(html, /<img/, "the image still shows");
+    assert.equal(/<img/.test(html), expanded, "the image shows only when expanded");
   }
 
   setToolCallExpanded(block.toolCallId, true);

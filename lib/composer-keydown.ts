@@ -1,3 +1,5 @@
+import { isInterruptKey, type InterruptKeyPress } from "./interrupt-key.ts";
+
 // The composer's key handling: what Enter, Tab, the arrows and Escape do, and which of
 // them a popup menu or an IME composition takes first. Kept out of the component so a
 // test can drive it with a plain event object.
@@ -11,7 +13,7 @@ export interface ComposerKeyEvent {
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
-  nativeEvent: { isComposing?: boolean; keyCode?: number };
+  nativeEvent: { isComposing?: boolean; keyCode?: number; code?: string };
   preventDefault(): void;
 }
 
@@ -61,6 +63,9 @@ export interface ComposerKeyDownDeps<SlashCommand = unknown, AtMatch = unknown, 
   setHashMenuOpen: (open: boolean) => void;
   applyHashCompletion: (session: HashMatch) => void;
   onAbort?: () => void;
+  /** PageUp / PageDown scroll the transcript above, as pi's fullscreen TUI does (#2351). */
+  onScrollTranscript?: (direction: "up" | "down") => void;
+  textareaRef?: { current: { scrollHeight?: number; clientHeight?: number; scrollTop?: number } | null };
   onSteer?: (...args: never[]) => void;
   onFollowUp?: (...args: never[]) => void;
   sendQueued: (mode: "steer" | "followup") => void;
@@ -257,6 +262,20 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
     }
   }
 
+  if ((e.key === "PageUp" || e.key === "PageDown") && !isComposing && deps.onScrollTranscript) {
+    const modified = e.shiftKey || e.altKey || e.ctrlKey || e.metaKey;
+    const menuOpen = !deps.extensionUiOpen
+      && (Boolean(deps.argumentCompletion?.items.length) || deps.historyMenuOpen
+        || deps.slashMenuOpen || deps.atMenuOpen || deps.hashMenuOpen);
+    const ta = deps.textareaRef?.current;
+    const draftScrolls = Boolean(ta && typeof ta.scrollHeight === "number" && typeof ta.clientHeight === "number" && ta.scrollHeight > ta.clientHeight);
+    if (!modified && !menuOpen && !draftScrolls) {
+      e.preventDefault();
+      deps.onScrollTranscript(e.key === "PageUp" ? "up" : "down");
+      return;
+    }
+  }
+
   // Tab nests the Markdown list items the selection touches; anywhere else the key
   // keeps its native focus move. Shift+Tab moves them back out one level. The menus
   // above have taken their keys already.
@@ -275,8 +294,11 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
     return;
   }
 
-  // Esc stops the agent when no slash/@/#/history menu or IME composition is active.
-  if (e.key === "Escape" && !isComposing && deps.isStreaming && deps.onAbort) {
+  // Esc — or pi's app.interrupt binding — stops the agent when no menu or composition is active.
+  const interrupt = isInterruptKey({
+    key: e.key, code: nativeEvent.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+  } as InterruptKeyPress);
+  if (interrupt && !isComposing && deps.isStreaming && deps.onAbort) {
     e.preventDefault();
     deps.onAbort();
     return;

@@ -41,6 +41,7 @@ import {
   invalidateSessionPathCache,
   listAllSessions,
   mergeSessionLists,
+  readSessionHead,
   readSessionHeader,
   resolveSessionPath,
 } from "./session-reader.ts";
@@ -50,6 +51,28 @@ import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents.ts";
 import { readSideRelation } from "./side-session.ts";
 import type { SessionEntry, SessionHeader } from "./types.ts";
 import { errorMessage } from "./errors.ts";
+
+// The ids deleted here, newest last, so a page still on one is told it ended
+// (`wasSessionDeleted()`, the events route) instead of retrying a 404. An
+// unknown id alone does not say that: pi writes a new session's file only
+// with its first reply, so a restart mid-reply forgets that session too.
+const DELETED_IDS_KEY = Symbol.for("pi-web:deleted-session-ids");
+const MAX_DELETED_IDS = 1000;
+
+function deletedIds(): Set<string> {
+  const store = globalThis as { [DELETED_IDS_KEY]?: Set<string> };
+  return store[DELETED_IDS_KEY] ??= new Set();
+}
+
+export function wasSessionDeleted(id: string): boolean {
+  return deletedIds().has(id);
+}
+
+function rememberDeleted(id: string): void {
+  const ids = deletedIds();
+  ids.add(id);
+  if (ids.size > MAX_DELETED_IDS) ids.delete([...ids][0]);
+}
 
 /** Most ids one POST /api/sessions/delete takes; the sidebar sends a bigger project in parts. */
 export const MAX_SESSION_DELETE_IDS = 500;
@@ -214,27 +237,27 @@ export async function deleteSessions(
       if (!scannedHeader?.parentSession || !familyPathKeys.has(sessionPathKey(scannedHeader.parentSession))) continue;
       if (typeof scannedHeader.id === "string" && indexedChildIds.has(scannedHeader.id)) continue;
       try {
-        const lines = fs.readFileSync(childPath, "utf8").split("\n");
-        bodyByKey.set(key, lines);
-        const header = JSON.parse(lines[0]) as { type?: string; id?: string };
-        if (header.type !== "session" || typeof header.id !== "string") continue;
-        const entries = lines.slice(1).flatMap((line) => {
-          try { return [JSON.parse(line) as SessionEntry]; } catch { return []; }
-        });
-        const subagent = readSubagentRun(entries, header.id, childPath);
-        if (subagent) {
-          addChild(childrenByParent, subagent.parentSessionId, header.id);
-          sessionPaths.set(header.id, childPath);
-        } else {
-          const side = readSideRelation(entries);
-          if (side) {
-            addChild(childrenByParent, side.parentSessionId, header.id);
-            sessionPaths.set(header.id, childPath);
-          }
+        const head = readSessionHead(childPath);
+        if (!head) continue;
+        let familyParentId = head.familyParentId;
+        if (familyParentId === null) {
+          // The metadata may sit below the second line: read the file once and keep its lines.
+          const lines = fs.readFileSync(childPath, "utf8").split("\n");
+          bodyByKey.set(key, lines);
+          const header = JSON.parse(lines[0]) as { type?: string; id?: string };
+          if (header.type !== "session" || typeof header.id !== "string") continue;
+          const entries = lines.slice(1).flatMap((line) => {
+            try { return [JSON.parse(line) as SessionEntry]; } catch { return []; }
+          });
+          const subagent = readSubagentRun(entries, header.id, childPath);
+          familyParentId = subagent?.parentSessionId ?? readSideRelation(entries)?.parentSessionId ?? null;
         }
+        if (familyParentId === null) continue;
+        addChild(childrenByParent, familyParentId, head.header.id);
+        sessionPaths.set(head.header.id, childPath);
         const familySizeBefore = familyPathKeys.size;
         familyPathKeys.add(key);
-        seedFamily(header.id);
+        seedFamily(head.header.id);
         if (familyPathKeys.size > familySizeBefore) grew = true;
       } catch { /* skip malformed or concurrently removed sessions */ }
     }
@@ -368,6 +391,7 @@ export async function deleteSessions(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    rememberDeleted(deletedId);
     invalidateSessionPathCache(deletedId);
     invalidateSessionManagerCache(deletedPath);
   }

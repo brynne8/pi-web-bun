@@ -393,6 +393,8 @@ export function createProjectCommandBashExtension(options: {
           : "`timeout` caps the run in seconds.",
       );
       const description = descriptionLines.join("\n");
+      // Kept across commands: on Windows pi remembers the shell it found per operations object.
+      let shell: { path: string | undefined; sessionId: string | undefined; operations: BashOperations } | undefined;
       pi.registerTool({
         ...displayDefinition,
         description,
@@ -415,16 +417,24 @@ export function createProjectCommandBashExtension(options: {
           if (bg && input.run_in_background === true) {
             return startBackgroundCommand(options, input, context);
           }
+          const shellPath = options.settings.getShellPath();
+          const sessionId = bg && context?.sessionManager ? context.sessionManager.getSessionId() : undefined;
+          const prefix = composeShellCommandPrefix(options.settings.getShellCommandPrefix());
+          if (!shell || shell.path !== shellPath || shell.sessionId !== sessionId) {
+            shell = {
+              path: shellPath,
+              sessionId,
+              operations: createProjectCommandBashOperations({
+                shellPath,
+                commandPrefix: prefix,
+                autoBackgroundMs: bg ? FOREGROUND_AUTO_BACKGROUND_MS : undefined,
+                bgTask: bg && sessionId ? { sessionId, notify: bg.notify } : undefined,
+              }),
+            };
+          }
           const executionDefinition = createBashToolDefinition(options.cwd, {
-            commandPrefix: composeShellCommandPrefix(options.settings.getShellCommandPrefix()),
-            operations: createProjectCommandBashOperations({
-              shellPath: options.settings.getShellPath(),
-              commandPrefix: composeShellCommandPrefix(options.settings.getShellCommandPrefix()),
-              autoBackgroundMs: bg ? FOREGROUND_AUTO_BACKGROUND_MS : undefined,
-              bgTask: bg && context?.sessionManager
-                ? { sessionId: context.sessionManager.getSessionId(), notify: bg.notify }
-                : undefined,
-            }),
+            commandPrefix: prefix,
+            operations: shell.operations,
           });
           try {
             return await executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
@@ -525,16 +535,13 @@ export function createProjectCommandPowerShellExtension(options: { cwd: string }
     name: POWERSHELL_HOST_EXTENSION_NAME,
     hidden: true,
     factory: (pi) => {
+      const operations = createProjectCommandBashOperations({ localOperations: createLocalPowerShellOperations() });
       pi.registerTool({
         ...createPowerShellToolDefinition(options.cwd),
         // Active only when named (`defaultTools`, the PowerShell switch, a preset), as pi's own is (#1235).
         defaultActive: false,
         execute(toolCallId, params, signal, onUpdate, context) {
-          const executionDefinition = createPowerShellToolDefinition(options.cwd, {
-            operations: createProjectCommandBashOperations({
-              localOperations: createLocalPowerShellOperations(),
-            }),
-          });
+          const executionDefinition = createPowerShellToolDefinition(options.cwd, { operations });
           return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
         },
       });
@@ -562,10 +569,33 @@ function preferUserToolExtension(base: LoadExtensionsResult, hostPath: string, t
   };
 }
 
+export function isProjectCommandExtensionPath(path: string): boolean {
+  return path === HOST_EXTENSION_PATH || path === POWERSHELL_HOST_EXTENSION_PATH;
+}
+
+export function createProjectCommandShellExtensions(options: {
+  cwd: string;
+  settings: ProjectShellSettings;
+  tools: readonly string[];
+}): InlineExtension[] {
+  return [
+    ...(options.tools.includes("bash")
+      ? [createProjectCommandBashExtension({ cwd: options.cwd, settings: options.settings })]
+      : []),
+    ...(options.tools.includes("powershell")
+      ? [createProjectCommandPowerShellExtension({ cwd: options.cwd })]
+      : []),
+  ];
+}
+
 export function preferUserBashExtension(base: LoadExtensionsResult): LoadExtensionsResult {
   return preferUserToolExtension(base, HOST_EXTENSION_PATH, "bash");
 }
 
 export function preferUserPowerShellExtension(base: LoadExtensionsResult): LoadExtensionsResult {
   return preferUserToolExtension(base, POWERSHELL_HOST_EXTENSION_PATH, "powershell");
+}
+
+export function preferUserProjectCommandExtensions(base: LoadExtensionsResult): LoadExtensionsResult {
+  return preferUserPowerShellExtension(preferUserBashExtension(base));
 }

@@ -38,7 +38,6 @@ import {
   type SidebarRow,
 } from "@/lib/session-tree";
 import {
-  DEFAULT_RECENT_COLLAPSED,
   forgetRetiredSidebarKeys,
   loadArchiveCollapsed,
   loadFilesCollapsed,
@@ -70,6 +69,7 @@ import {
   type SessionMenuActionId,
   worktreeCreateFailure,
 } from "@/lib/sidebar-actions";
+import { archiveDeleteQuestion, projectDeleteQuestion } from "@/lib/sidebar-menus";
 import { shortenPath } from "@/lib/display-path";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
@@ -102,6 +102,7 @@ import { revertGitFileChanges } from "@/lib/git-revert-request";
 import { encodeFilePathForApi, getFileDirectory } from "@/lib/file-paths";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { useDropReadMarks } from "@/hooks/useDropReadMarks";
+import { NEW_SESSION_SHORTCUT } from "@/hooks/useKeyboardShortcuts";
 import {
   createServerClock,
   manualMarkTime,
@@ -384,10 +385,10 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   /** A row of the file tree or the changed list, opened at the pointer by a right-click. */
   | { kind: "file"; target: FileRowTarget; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askRevert?: boolean; askDelete?: boolean }
-  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
   | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement }
   | { kind: "file-root"; anchor: SidebarMenuAnchor; opener: HTMLElement | null };
@@ -410,6 +411,7 @@ const TOAST_TITLE_MAX = 28;
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, string> = {
   "open-new-tab": "sidebar.openInNewTab",
   "insert-into-chat": "sidebar.insertIntoChat",
+  "copy-id": "session.copyId",
   pin: "sidebar.pin",
   unpin: "sidebar.unpin",
   rename: "sidebar.rename",
@@ -425,6 +427,7 @@ function sessionActionIcon(id: SessionMenuActionId): ReactNode {
   switch (id) {
     case "open-new-tab": return <OpenInNewTabIcon />;
     case "insert-into-chat": return <MessageIcon />;
+    case "copy-id": return <CopyIcon />;
     case "pin": return <PinIcon />;
     case "unpin": return <PinOffIcon />;
     case "rename": return <PencilIcon />;
@@ -753,7 +756,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   };
   const [changesCount, setChangesCount] = useState(0);
   const [changesCollapsed, setChangesCollapsed] = useState(true);
-  const [showIgnoredFiles, setShowIgnoredFiles] = useState(false);
+  const [showIgnoredFiles, setShowIgnoredFiles] = useState(() => loadShowIgnoredFiles());
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
   const [fileManager, setFileManager] = useState<FileManagerAvailability | null>(null);
   const [workIds, setWorkIds] = useState<Set<string>>(() => new Set());
@@ -795,14 +798,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // shown alone. Both layouts render the same elements in the same order,
   // only attributes and a few rows of their own differ, so a switch (the
   // setting, the phone breakpoint) never remounts the explorer, the tree or
-  // the picker. The tab, the folded section, the group choices and the
-  // pinned section start as the server renders them and are restored from
-  // browser storage after hydration; the layout's choice is read the same
-  // way (useFilesPlacement's server snapshot).
+  // the picker. The tab, the folds and the list's mode are read from browser
+  // storage by the first render, which is the browser's own (the server sends
+  // the page empty, app/page.tsx): put back by a mount effect they would come
+  // late, after the list on a slow load, since React runs what a mount effect
+  // sets there at its idle priority.
   const filesPlacement = useFilesPlacement();
   const stacked = filesPlacement === "below";
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("sessions");
-  const [filesCollapsed, setFilesCollapsed] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(() => loadSidebarTab());
+  const [filesCollapsed, setFilesCollapsed] = useState(() => loadFilesCollapsed());
   // The file tree starts listing only once the files panel has been in view;
   // from then on it stays mounted and open (the files tab, or the section
   // below the sessions). A reader who only chats never pays for it.
@@ -817,19 +821,16 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   // open for the page after they stopped being current (keepOutgoingGroupOpen;
   // never saved), how many families "show more" has revealed per group
   // (SHOW_MORE_STEP a click), the pinned section, the archive view.
-  const [groupExpansion, setGroupExpansion] = useState<Readonly<Record<string, boolean>>>({});
+  const [groupExpansion, setGroupExpansion] = useState<Readonly<Record<string, boolean>>>(() => loadGroupExpansion());
   const [keptOpenGroups, setKeptOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [moreShown, setMoreShown] = useState<Readonly<Record<string, number>>>({});
-  const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
+  const [pinnedCollapsed, setPinnedCollapsed] = useState(() => loadPinnedCollapsed());
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
-  const [listMode, setListMode] = useState<SidebarListMode>("recent");
-  const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>(DEFAULT_RECENT_COLLAPSED);
-  // True once the mount effect below has put the browser's folds back: set
-  // in the same batch, so a render that has it has them too.
-  const [sidebarPrefsRestored, setSidebarPrefsRestored] = useState(false);
+  const [listMode, setListMode] = useState<SidebarListMode>(() => loadListMode());
+  const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>(() => loadRecentCollapsed());
   // The archive view's folded projects, per browser (lib/sidebar-prefs.ts).
-  const [archiveCollapsed, setArchiveCollapsed] = useState<readonly string[]>([]);
+  const [archiveCollapsed, setArchiveCollapsed] = useState<readonly string[]>(() => loadArchiveCollapsed());
   const [archiveView, setArchiveViewState] = useState(false);
   // The fold and the archive view move (hooks/useSidebarMotion.ts): only
   // when the user folds or goes in or out, never on a restore, a drag, keys,
@@ -1015,27 +1016,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const [workplaceError, setWorkplaceError] = useState<string | null>(null);
   const [workplaceBusy, setWorkplaceBusy] = useState(false);
 
-  // Browser storage is unavailable during server rendering. Restore the
-  // sidebar preferences after hydration: read in a state initializer, a saved
-  // Files tab would make the first client render differ from the server's
-  // HTML (a hydration error, and the server markup thrown away). The group
-  // choices load before the retired keys go: the old ones move to v2 then.
-  useEffect(() => {
-    const tab = loadSidebarTab();
-    if (tab !== "sessions") setSidebarTab(tab);
-    const groups = loadGroupExpansion();
-    if (Object.keys(groups).length > 0) setGroupExpansion(groups);
-    if (loadPinnedCollapsed()) setPinnedCollapsed(true);
-    setListMode(loadListMode());
-    const recentFolds = loadRecentCollapsed();
-    setRecentCollapsed(recentFolds);
-    const archiveFolds = loadArchiveCollapsed();
-    if (archiveFolds.length > 0) setArchiveCollapsed(archiveFolds);
-    setFilesCollapsed(loadFilesCollapsed());
-    if (loadShowIgnoredFiles()) setShowIgnoredFiles(true);
-    setSidebarPrefsRestored(true);
-    forgetRetiredSidebarKeys();
-  }, []);
+  // After the first render has read the group choices: the retired key's go
+  // to v2 there.
+  useEffect(() => forgetRetiredSidebarKeys(), []);
 
   // `alongside` runs in the same render as the new list, when it lands: the
   // running poll's answer, so the two never show one state each.
@@ -1382,8 +1365,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   }, [onRunningSessionIdsChange, runningSessionIds]);
 
   useEffect(() => {
+    if (loading) return;
     onSessionsChange?.(allSessions);
-  }, [allSessions, onSessionsChange]);
+  }, [allSessions, loading, onSessionsChange]);
 
   // The tab strip's favicon mirrors what the rows show (#1483): a persistent
   // badge after the completion sound fades, cleared the same way the blue dot is.
@@ -1613,7 +1597,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
 
   // Auto-select cwd and restore session from URL on first load
   useEffect(() => {
-    if (allSessions.length === 0 || skipInitialProjectSelection) return;
+    if (loading || skipInitialProjectSelection) return;
 
     if (selectedCwd === null) {
       // If restoring a session, set cwd to match that session
@@ -1631,10 +1615,14 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
         onInitialRestoreDone?.();
         if (initialSessionLinked) showToast(t("sidebar.sessionNotFound"));
       }
-      const projects = orderProjects(getRecentProjects(allSessions), visits.projects);
-      if (projects.length > 0) setInitialRecentCwd(projects[0].root);
+      const detailsSettled = Boolean(initialSessionId) || sessionDetailsLoaded
+        || !allSessions.some((session) => session.detailsPending);
+      if (detailsSettled) {
+        const projects = orderProjects(getRecentProjects(allSessions), visits.projects);
+        if (projects.length > 0) setInitialRecentCwd(projects[0].root);
+      }
     }
-  }, [allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t, setSelectedCwd]);
+  }, [loading, allSessions, selectedCwd, visits.projects, initialSessionId, initialSessionLinked, skipInitialProjectSelection, sessionDetailsLoaded, onSelectSession, onInitialRestoreDone, showToast, t, setSelectedCwd]);
 
   // Prefer an exact UI selection while a refetch is in flight. Once the
   // response catches up, the server-resolved path handles Windows case and
@@ -2638,7 +2626,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     }
     const sessionId = openRevealRef.current;
     // What the tree waits for before it shows rows (treeLoading below), the folds, the tree on the page.
-    if (!sessionId || loading || !uiStateLoaded || !sidebarPrefsRestored || !mainTreeShown) return;
+    if (!sessionId || loading || !uiStateLoaded || !mainTreeShown) return;
     openRevealRef.current = null;
     const focus = openRevealFocusRef.current;
     openRevealFocusRef.current = null;
@@ -2678,7 +2666,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
       block: "nearest",
       ...(focus?.sessionId === sessionId ? { takeFocusFrom: focus.takeFocusFrom } : {}),
     });
-  }, [selectedSessionId, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, sidebarPrefsRestored, mainTreeShown, saveGroupChoices]);
+  }, [selectedSessionId, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, mainTreeShown, saveGroupChoices]);
 
   // Fork (the row menu's F): the server copies the family's current branch
   // into a new session beside it (POST /api/sessions/[id]/fork) and leaves
@@ -2779,6 +2767,12 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     switch (id) {
       case "open-new-tab": openFamilyInNewTab(family); break;
       case "insert-into-chat": onInsertSessionReference?.(family.root); break;
+      case "copy-id":
+        void copyText(family.root.id).then(
+          () => showToast(t("session.copied")),
+          (error) => showToast(errorMessage(error)),
+        );
+        break;
       case "pin": setFamilyPinned(family, true); break;
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
@@ -2794,6 +2788,22 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const openRowMenu = useCallback((row: SessionRow, anchor: SidebarMenuAnchor, opener: HTMLElement | null) => {
     if (row.status.transient) return;
     setMenu({ kind: "row", row, anchor, opener });
+  }, []);
+
+  // Where a right-click's menu opens, and its opener.
+  const contextMenuPlace = useCallback((event: ReactMouseEvent): { anchor: SidebarMenuAnchor; opener: HTMLElement | null } => {
+    const rowElement = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    // The keyboard's context-menu key reports no pointer position.
+    const anchor: SidebarMenuAnchor = event.clientX === 0 && event.clientY === 0 && rowElement
+      ? buttonAnchor(rowElement, "start")
+      : { kind: "point", x: event.clientX, y: event.clientY };
+    // Focus goes back into the row it came from (the keyboard case). An
+    // element elsewhere (the composer) is not made the menu's opener, whose
+    // next click the menu would take as "close"; it gets focus back after.
+    const active = document.activeElement;
+    const inRow = active instanceof HTMLElement && rowElement !== null && rowElement.contains(active);
+    contextMenuFocusRef.current = !inRow && active instanceof HTMLElement && active !== document.body ? active : null;
+    return { anchor, opener: inRow ? active : null };
   }, []);
 
   // Right-click: an extension listening for the downstream event (a pi-web
@@ -2818,19 +2828,9 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     }
     if (session.transient) return;
     event.preventDefault();
-    const rowElement = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    // The keyboard's context-menu key reports no pointer position.
-    const anchor: SidebarMenuAnchor = event.clientX === 0 && event.clientY === 0 && rowElement
-      ? buttonAnchor(rowElement, "start")
-      : { kind: "point", x: event.clientX, y: event.clientY };
-    // Focus goes back into the row it came from (the keyboard case). An
-    // element elsewhere (the composer) is not made the menu's opener, whose
-    // next click the menu would take as "close"; it gets focus back after.
-    const active = document.activeElement;
-    const inRow = active instanceof HTMLElement && rowElement !== null && rowElement.contains(active);
-    contextMenuFocusRef.current = !inRow && active instanceof HTMLElement && active !== document.body ? active : null;
-    openRowMenu(row, anchor, inRow ? active : null);
-  }, [confirmDeleteRootId, loadSessions, openRowMenu, renamingRootId]);
+    const { anchor, opener } = contextMenuPlace(event);
+    openRowMenu(row, anchor, opener);
+  }, [confirmDeleteRootId, contextMenuPlace, loadSessions, openRowMenu, renamingRootId]);
 
   const treeSelectionInput = useMemo(() => ({
     sessions: allSessions,
@@ -2841,11 +2841,19 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     selectedSessionId,
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId]);
 
-  const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
+  const openGroupMenu = useCallback((project: SidebarProject, anchor: SidebarMenuAnchor, opener: HTMLElement | null) => {
     const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now()).length;
     const allCount = familiesToArchive(treeSelectionInput, project.key, "all", Date.now()).length;
-    setMenu({ kind: "group", project, olderCount, allCount, anchor: buttonAnchor(opener, "end"), opener });
+    setMenu({ kind: "group", project, olderCount, allCount, anchor, opener });
   }, [treeSelectionInput]);
+  const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
+    openGroupMenu(project, buttonAnchor(opener, "end"), opener);
+  }, [openGroupMenu]);
+  const handleGroupContextMenu = useCallback((project: SidebarProject, event: ReactMouseEvent) => {
+    event.preventDefault();
+    const { anchor, opener } = contextMenuPlace(event);
+    openGroupMenu(project, anchor, opener);
+  }, [contextMenuPlace, openGroupMenu]);
 
   const archiveProjectSessions = useCallback((project: SidebarProject, olderThanMs: number | "all") => {
     const ids = familiesToArchive(treeSelectionInput, project.key, olderThanMs, Date.now());
@@ -2927,6 +2935,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   const handleArchiveGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
     setMenu({ kind: "archive-group", project, anchor: buttonAnchor(opener, "end"), opener });
   }, []);
+  const handleArchiveGroupContextMenu = useCallback((project: SidebarProject, event: ReactMouseEvent) => {
+    event.preventDefault();
+    setMenu({ kind: "archive-group", project, ...contextMenuPlace(event) });
+  }, [contextMenuPlace]);
 
   const openArchiveMenu = useCallback((opener: HTMLElement) => {
     setMenu((current) => (current?.kind === "archive" ? null : { kind: "archive", anchor: buttonAnchor(opener, "end"), opener }));
@@ -3275,16 +3287,10 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     />
   );
 
-  const projectDeleteBody = (project: SidebarProject): ReactNode => {
-    const { ids, running } = familiesToDelete(treeSelectionInput, project.key);
+  const projectDeleteBody = (project: SidebarProject, archivable: number): ReactNode => {
+    const deletable = familiesToDelete(treeSelectionInput, project.key);
     return deleteQuestionBody({
-      heading: t("sidebar.deleteProjectSessionsHeading", { name: project.name }),
-      headingTitle: project.root,
-      notes: [
-        t("sidebar.deleteProjectSessionsMessage"),
-        ...(running > 0 ? [t("sidebar.deleteProjectSessionsRunning", { count: running })] : []),
-      ],
-      count: ids.length,
+      ...projectDeleteQuestion(project, deletable, archivable, t),
       onConfirm: () => deleteAllProjectSessions(project),
       onCancel: () => askProjectDelete(project.key, false),
     });
@@ -3563,12 +3569,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
   };
 
   const archiveDeleteBody = (scope: ArchiveDeleteScope | { projectKey: string }, project: SidebarProject | null): ReactNode => deleteQuestionBody({
-    heading: project
-      ? t("sidebar.deleteArchivedInProjectHeading", { name: project.name })
-      : t(scope === "old" ? "sidebar.deleteOldArchivedHeading" : "sidebar.deleteAllArchivedHeading"),
-    headingTitle: project?.root,
-    notes: [t("sidebar.deleteArchivedMessage")],
-    count: archiveDeleteIds(scope).length,
+    ...archiveDeleteQuestion(scope, project, archiveDeleteIds(scope).length, t),
     onConfirm: () => deleteArchived(scope),
     onCancel: () => askArchiveDelete(undefined),
   });
@@ -3589,7 +3590,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     menuTitle = project.name;
     menuLabel = t("sidebar.projectActions", { name: project.name });
     menuItems = groupMenuItems(project, menu.olderCount, menu.allCount);
-    if (menu.askDelete) menuBody = projectDeleteBody(project);
+    if (menu.askDelete) menuBody = projectDeleteBody(project, menu.allCount);
     menuWidth = 264;
   } else if (menu?.kind === "file-root") {
     menuLabel = menuTitle = t("files.rootLabel");
@@ -3686,6 +3687,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     },
     onGroupNew: handleGroupNew,
     onGroupMenu: handleGroupMenu,
+    onGroupContextMenu: handleGroupContextMenu,
     onPinEmptyGroup: (project: SidebarProject) => {
       void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: true });
       // The button goes with the pin: its group's header takes the focus.
@@ -3693,6 +3695,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     },
     onToggleArchiveGroup: handleToggleArchiveGroup,
     onArchiveGroupMenu: handleArchiveGroupMenu,
+    onArchiveGroupContextMenu: handleArchiveGroupContextMenu,
     onOpenOtherProject: handleOpenOtherProject,
     onOpenArchive: () => openArchiveView(),
     // The archive view has no group rows: only the main tree's can be dragged.
@@ -3994,7 +3997,8 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
           type="button"
           className="sidebar-new-button"
           onClick={handleNewSession}
-          title={t("sidebar.chooseWorkplace")}
+          title={`${t("sidebar.chooseWorkplace")} (${NEW_SESSION_SHORTCUT})`}
+          aria-keyshortcuts="Control+Alt+N"
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t(stacked ? "sidebar.newChat" : "sidebar.new")}</span>

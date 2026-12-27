@@ -6,8 +6,10 @@ import { existsSync } from "fs";
 import { llamaCppExtension } from "./pi-sdk-internals.ts";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope.ts";
 import { findDeferredModel, findDeferredStartupModel, rememberProviderModels } from "./deferred-provider-models.ts";
-import { createProjectCommandBashExtension, createProjectCommandPowerShellExtension, preferUserBashExtension, preferUserPowerShellExtension } from "./project-command-env.ts";
+import { createProjectCommandBashExtension, createProjectCommandPowerShellExtension, createProjectCommandShellExtensions, preferUserBashExtension, preferUserPowerShellExtension, preferUserProjectCommandExtensions } from "./project-command-env.ts";
 import { cacheSessionPath, catalogFirstMessage, findSessionIdsByShortId, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, listAllSessions, resolveSessionPath } from "./session-reader.ts";
+import { isBlankUserMessage } from "./message-display.ts";
+import { sessionNotificationTitle } from "./session-fork-name.ts";
 import { appendSessionNameSource } from "./session-name-source.ts";
 import { realPathOrResolved } from "./paths.ts";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust.ts";
@@ -468,6 +470,20 @@ function runtimeMessageText(entry: SessionMessageEntry): string {
     .join(" ");
 }
 
+/**
+ * A live session's title for its pushes, as its sidebar row has it once the file is listed: `name`,
+ * else the first user message with text (scanSessionFileInfo()), a skill expansion as its command.
+ */
+export function runtimeNotificationTitle(name: string | undefined, manager: Pick<SessionManager, "getEntries">): string | undefined {
+  if (name) return sessionNotificationTitle({ name });
+  for (const entry of manager.getEntries()) {
+    if (entry.type !== "message" || entry.message.role !== "user") continue;
+    const text = runtimeMessageText(entry);
+    if (text.trim()) return sessionNotificationTitle({ firstMessage: catalogFirstMessage(text) });
+  }
+  return undefined;
+}
+
 function runtimeMessageActivityMs(entry: SessionMessageEntry): number | undefined {
   if (entry.message.role !== "user" && entry.message.role !== "assistant") return undefined;
   if (typeof entry.message.timestamp === "number") return entry.message.timestamp;
@@ -510,7 +526,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
     const header = manager.getHeader();
     const entries = manager.getEntries();
     const messages = entries.filter((entry): entry is SessionMessageEntry => entry.type === "message");
-    const firstUserMessage = messages.find((entry) => entry.message.role === "user");
+    const firstUserMessage = messages.find((entry) => entry.message.role === "user" && !isBlankUserMessage(entry.message));
     const sessionFile = manager.getSessionFile() ?? session.sessionFile;
     const persisted = Boolean(sessionFile && existsSync(sessionFile));
     const subagent = readSubagentRun(entries as unknown as SessionEntry[], header?.id ?? session.sessionId, sessionFile ?? "");
@@ -914,6 +930,13 @@ export async function startRpcSession(
       exactSystemPrompt: subagentResources.exactSystemPrompt
         ?? (chatOnly ? subagentResources.appendSystemPrompt[0] ?? "" : undefined),
     }) : undefined;
+    const subagentProjectCommandExtensions = subagentResources && !chatOnly
+      ? createProjectCommandShellExtensions({
+          cwd: sessionCwd,
+          settings: settingsManager,
+          tools: subagentResources.tools,
+        })
+      : [];
     const subagentExtensionFactories = [
       createSubagentCompactionGuardExtension(),
       createOmitEmptyToolsExtension(),
@@ -937,7 +960,16 @@ export async function startRpcSession(
         ? [...subagentMcp.extensions, createSubagentMcpPolicyExtension(() => subagentResources)]
         : []),
       ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
+      ...subagentProjectCommandExtensions,
     ];
+    const subagentBaseLoaderOptions = subagentResources
+      ? subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager))
+      : undefined;
+    const subagentExtensionsOverride = subagentBaseLoaderOptions && subagentProjectCommandExtensions.length > 0
+      ? (base: Parameters<typeof preferUserProjectCommandExtensions>[0]) => preferUserProjectCommandExtensions(
+          subagentBaseLoaderOptions.extensionsOverride ? subagentBaseLoaderOptions.extensionsOverride(base) : base,
+        )
+      : subagentBaseLoaderOptions?.extensionsOverride;
     const eventBus = createEventBus();
     const webPlugins = new WebPluginHost(eventBus);
     // Before any wrapper exists: an extension's footer reads the git branch as it is created.
@@ -952,7 +984,8 @@ export async function startRpcSession(
         eventBus,
         ...(subagentResources
         ? {
-            ...subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager)),
+            ...subagentBaseLoaderOptions,
+            ...(subagentExtensionsOverride ? { extensionsOverride: subagentExtensionsOverride } : {}),
             ...skillsBinding!.loaderOptions,
             extensionFactories: subagentExtensionFactories,
             noPromptTemplates: true,
@@ -1192,13 +1225,13 @@ export async function startRpcSession(
       rememberWebCards: !chatOnly && !subagentResources && !isSideChat,
       exactSystemPrompt,
       chatOnly,
-      onAgentRunComplete: (completedSessionId, sessionName) => {
-        void notifySessionComplete(completedSessionId, sessionName).catch((error) => {
+      onAgentRunComplete: (completedSessionId, sessionName, failed) => {
+        void notifySessionComplete(completedSessionId, runtimeNotificationTitle(sessionName, inner.sessionManager), failed).catch((error) => {
           console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
         });
       },
       onAwaitingInput: (waitingSessionId, sessionName, requestId, message) => {
-        void notifySessionWaiting(waitingSessionId, sessionName, requestId, message).catch((error) => {
+        void notifySessionWaiting(waitingSessionId, runtimeNotificationTitle(sessionName, inner.sessionManager), requestId, message).catch((error) => {
           console.error("[pi-web] failed to send waiting push:", error instanceof Error ? error.message : error);
         });
       },

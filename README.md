@@ -34,7 +34,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 - **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
 - **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
 - **Code mode on, and a Tools page**: Code mode's choice, mode, tool-list budget and sandbox live under Settings › Tools, beside the names of the tools the open session offers.
-- **English, Simplified Chinese, Traditional Chinese, Korean, and Russian UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
+- **English, Simplified Chinese, and Traditional Chinese UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
 
 ## Bun setup
 
@@ -181,7 +181,6 @@ Useful on the first run; none of it needs configuring unless the entry says othe
 
 **A compaction re-reads the prompt text files.** Compact the conversation and the session reads `APPEND_SYSTEM.md` and the `AGENTS.md` files again, so text you edited while it ran reaches the next request. A run that follows no compaction sends the request it would have sent, so a provider's prompt cache keeps hitting. Upstream keeps the prompt the session started with until you type `/reload` or start a new session. ([Note](./docs/agents/sessions.md#a-compaction-re-reads-the-prompt-text-files-libprompt-sourcests-librpc-managerts))
 
-**A `write` card shows its path beside the text.** A tool card whose arguments are all single values lists one row per argument, and a value with lines of its own becomes a scrollable block; here that includes a `write`, whose rows are the file's path next to the text it wrote. The rule is all of the arguments or none: one nested value, like an MCP argument holding a list, and the card shows the JSON as before. Upstream took the rows from this fork in [#1324](https://github.com/agegr/pi-web/pull/1324) and keeps a `write` out of them: there the card shows the file's text alone, with no path beside it. ([Note](./docs/agents/sessions.md#tool-execution-events-on-the-sse-stream))
 
 **What the model wrote stays on screen; only the workings fold.** A turn renders as segments: its sentences stay where they were written, and each run of thinking and tool calls between them folds into its own "Process details" group. With reasoning hidden, groups count only the messages you can open and empty groups disappear. A row of the same tool counts itself once ("bash ×4"), and its calls open one step inside that row. One footer below the last group gives the turn's token counts and time, the files it changed and a Copy of everything it wrote; a run that stopped on a provider error or an output limit says so just above it ([#906](https://github.com/agegr/pi-web/issues/906)). Upstream folds a turn's workings into one Process details group, and keeps the counts, the changed-file list and the failure notice on the answer message itself. ([Note](./docs/agents/sessions.md#a-turn-shows-every-word-it-wrote-only-the-workings-fold-processdetailsgroup-componentschatwindowtsx))
 

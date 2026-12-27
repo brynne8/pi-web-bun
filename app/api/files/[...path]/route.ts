@@ -40,6 +40,7 @@ import { pageStreamLabel, registerPageStream } from "@/lib/page-stream-registry"
 import { streamFile } from "@/lib/file-stream-response";
 import { grantHtmlPreview, htmlPreviewRoot, htmlPreviewUrl } from "@/lib/html-preview";
 import { errorMessage } from "@/lib/errors";
+import { compareFileNames } from "@/lib/search-tree";
 import { frameAncestorsDirective } from "@/lib/frame-ancestors";
 import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManagedDirectory } from "@/lib/file-manage";
 import { MAX_TEXT_EDIT_REQUEST_BYTES, TextEditError } from "@/lib/text-edit";
@@ -102,12 +103,13 @@ const MANAGE_TYPES = new Set(["mkdir", "move", "delete"]);
 
 // mkdir: the path is the parent folder, body { name }. move: the path is the
 // entry, body { destination, name } (a rename keeps its folder). delete: the
-// path is the entry. The explorer refreshes itself afterwards.
+// path is the entry, body { isDir } what the user was asked about. The explorer
+// refreshes itself afterwards.
 async function manageEntry(request: NextRequest, segments: string[], type: string): Promise<NextResponse> {
   if (!hasJsonContentType(request)) {
     return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   }
-  const body = await request.json().catch(() => null) as { name?: unknown; destination?: unknown } | null;
+  const body = await request.json().catch(() => null) as { name?: unknown; destination?: unknown; isDir?: unknown } | null;
   const target = filePathFromApiSegments(segments);
   const roots = await getAllowedFileRoots();
   try {
@@ -120,7 +122,7 @@ async function manageEntry(request: NextRequest, segments: string[], type: strin
       }
       return NextResponse.json({ path: await moveEntry(target, body.destination, body.name, roots) });
     }
-    await deleteEntry(target, roots);
+    await deleteEntry(target, roots, body?.isDir === false);
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof FileManageError) {
@@ -464,19 +466,19 @@ export async function GET(
         if (stat.size > IMAGE_PREVIEW_MAX_BYTES) {
           return NextResponse.json({ error: "Image too large (>10MB)" }, { status: 413 });
         }
-        return streamFile(filePath, stat, imageMime, request.headers.get("range"));
+        return streamFile(filePath, stat, imageMime, request.headers);
       }
       const audioMime = getAudioMime(filePath);
       if (audioMime) {
-        return streamFile(filePath, stat, audioMime, request.headers.get("range"));
+        return streamFile(filePath, stat, audioMime, request.headers);
       }
       const videoMime = getVideoMime(filePath);
       if (videoMime) {
-        return streamFile(filePath, stat, videoMime, request.headers.get("range"));
+        return streamFile(filePath, stat, videoMime, request.headers);
       }
       const documentMime = getDocumentMime(filePath);
       if (documentMime) {
-        return streamFile(filePath, stat, documentMime, request.headers.get("range"));
+        return streamFile(filePath, stat, documentMime, request.headers);
       }
       const rawOffset = request.nextUrl.searchParams.get("offset");
       if (rawOffset !== null && !/^\d+$/.test(rawOffset)) {
@@ -504,7 +506,7 @@ export async function GET(
         return NextResponse.json({ error: "Not a file" }, { status: 400 });
       }
       const mime = getImageMime(filePath) || getAudioMime(filePath) || getVideoMime(filePath) || getDocumentMime(filePath) || "application/octet-stream";
-      return streamFile(filePath, stat, mime, request.headers.get("range"), true);
+      return streamFile(filePath, stat, mime, request.headers, true);
     }
 
     if (type === "meta") {
@@ -688,7 +690,7 @@ export async function GET(
       .sort((a, b) => {
         // Dirs first, then files, both alphabetically
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-        return a.name.localeCompare(b.name);
+        return compareFileNames(a.name, b.name);
       });
 
     return NextResponse.json({
