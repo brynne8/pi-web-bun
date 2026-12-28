@@ -22,7 +22,7 @@ import { findDeferredModel } from "./deferred-provider-models.ts";
 import { isBlockingExtensionUiRequest } from "./extension-ui-queue.ts";
 import { liveOutputPreview } from "./message-display.ts";
 import { isRecord } from "./is-record.ts";
-import { createProjectCommandBashOperations } from "./project-command-env.ts";
+import { createProjectCommandOperationsForShell } from "./project-command-env.ts";
 import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, openSessionManager, readLatestSessionEntryId, resolveSessionPath } from "./session-reader.ts";
 import { appendSessionNameSource } from "./session-name-source.ts";
 import { expandSessionReferences, resolveSessionReferenceForSend } from "./session-reference.ts";
@@ -2752,9 +2752,9 @@ export class AgentSessionWrapper {
               // An extension's operations get what pi gives them: no `env` (its
               // executor's own, a sandbox's). Wrapping them would hand the host's
               // environment and agent bin directory into that sandbox.
-              operations: hooked?.operations ?? createProjectCommandBashOperations({
-                shellPath: this.inner.settingsManager.getShellPath(),
-              }),
+              // A `!` command runs in the same shell the session's shell tool uses: PowerShell
+              // under the Windows PowerShell switch, so it needs no bash installed.
+              operations: hooked?.operations ?? createProjectCommandOperationsForShell(this.inner.settingsManager),
             });
           }
           this.persistBashOnlySession();
