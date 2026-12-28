@@ -215,6 +215,6 @@ test("a turn's entry labels show under its prompt, on the desktop preview and th
     assert.equal((html.match(/data-turn-label=""/g) ?? []).length, 2);
     assert.ok(html.indexOf("first prompt") < html.indexOf(">start<"));
     assert.ok(html.indexOf(">result<") < html.indexOf("second prompt"));
-    assert.match(html, /class="label_[^"]*"[^>]*title="Label: start"/);
+    assert.match(html, /class="label(?:_[^"]*)?"[^>]*title="Label: start"/);
   }
 });

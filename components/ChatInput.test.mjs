@@ -3,19 +3,18 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-import { handleComposerKeyDown } from "../lib/composer-keydown.ts";
-import { handleComposerPaste, pasteIntoComposer } from "../lib/composer-paste.ts";
-import { composerKeyAction } from "../lib/composer-keys.ts";
-import { handleComposerFilePick } from "../lib/composer-file-pick.ts";
-import { runBuiltinCommand } from "../lib/composer-builtin-command.ts";
-import { handleComposerSend, handleComposerSendQueued } from "../lib/composer-send.ts";
-import { chooseModel } from "../lib/model-selector-choose.ts";
-
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
   tryNative: false,
 });
+const { handleComposerKeyDown } = await jiti.import("../lib/composer-keydown.ts");
+const { handleComposerPaste, pasteIntoComposer } = await jiti.import("../lib/composer-paste.ts");
+const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
+const { handleComposerFilePick } = await jiti.import("../lib/composer-file-pick.ts");
+const { runBuiltinCommand } = await jiti.import("../lib/composer-builtin-command.ts");
+const { handleComposerSend, handleComposerSendQueued } = await jiti.import("../lib/composer-send.ts");
+const { chooseModel } = await jiti.import("../lib/model-selector-choose.ts");
 const React = await jiti.import("react");
 const { SettingsSectionIcon } = await jiti.import("./SettingsSectionIcon.tsx");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
