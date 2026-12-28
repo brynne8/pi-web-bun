@@ -2562,6 +2562,8 @@ pre, code {
   cursor: pointer;
 }
 .composer-popup-row.has-gutter { padding-right: 36px; }
+/* An outline's entry (a Markdown preview's contents): the label stands in for the icon column. */
+.composer-popup-row.is-leveled { padding-inline-start: calc(12px + var(--menu-item-level) * 12px); }
 .composer-popup-row.is-active { background: var(--bg-selected); color: var(--text); font-weight: 600; }
 .composer-popup-row:not([aria-disabled="true"]):hover,
 .composer-popup-row:focus-visible { background: var(--bg-hover); }

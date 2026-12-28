@@ -69,6 +69,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
+import { buildSubagentProgress, messageText, projectRunMessages, type SubagentActiveTool, type SubagentProgress } from "./subagent-progress.ts";
 
 interface HostSession {
   readonly inner: AgentSessionLike;
@@ -76,6 +77,8 @@ interface HostSession {
   readonly cwd: string;
   isAlive(): boolean;
   isRunning(): boolean;
+  /** The tool calls running now (`AgentSessionWrapper`). */
+  getActiveTools?(): readonly SubagentActiveTool[];
   waitUntilReady(): Promise<void>;
   waitForCompactionContinuation?(): Promise<void> | undefined;
   /**
@@ -153,6 +156,8 @@ type StoredSubagentExecution = {
    * first run's `createdAt`. Absent on a run stored before a hot reload.
    */
   dispatchedAt?: number;
+  /** What `getProgress()` reads, set once the run leaves the queue: its session, where its entries begin, and when. */
+  progress?: { manager: SessionManager; from: number; startedAt: number };
 };
 
 /** A run's completion `notifyParent()` is delivering; `since` is absent on one added before a hot reload. */
@@ -206,17 +211,6 @@ function lastAssistantStop(sessionManager: { getEntries?: () => unknown }): { ab
   return undefined;
 }
 
-type RunMessage = { role?: unknown; stopReason?: unknown; content?: unknown };
-
-function messageText(message: RunMessage): string {
-  if (!Array.isArray(message.content)) return typeof message.content === "string" ? message.content.trim() : "";
-  return message.content
-    .map((block: { type?: unknown; text?: unknown }) => (block?.type === "text" && typeof block.text === "string" ? block.text : ""))
-    .join("").trim();
-}
-
-type RunEntry = { type?: unknown; id?: unknown; targetId?: unknown; replacement?: { content?: unknown } | null; message?: RunMessage };
-
 /**
  * A run's report: every answer the run appended that ended without tool calls, joined, plus its
  * last message however it ended. A steer arriving as the child writes its answer starts another
@@ -226,18 +220,7 @@ type RunEntry = { type?: unknown; id?: unknown; targetId?: unknown; replacement?
 function runResultText(sessionManager: { getEntries?: () => unknown }, from: number): string | undefined {
   const entries = sessionManager.getEntries?.();
   if (!Array.isArray(entries)) return undefined;
-  const runEntries = (entries as RunEntry[]).slice(from);
-  // An edit always follows its target, so the run's own range holds every edit of its messages.
-  const edits = new Map<unknown, RunEntry["replacement"]>();
-  for (const entry of runEntries) if (entry?.type === "context_edit") edits.set(entry.targetId, entry.replacement);
-  const messages = runEntries.flatMap((entry): RunMessage[] => {
-    if (entry?.type !== "message" || entry.message?.role !== "assistant") return [];
-    if (!edits.has(entry.id)) return [entry.message];
-    const replacement = edits.get(entry.id);
-    if (!replacement) return [];
-    const content = typeof replacement.content === "string" ? [{ type: "text", text: replacement.content }] : replacement.content;
-    return [{ ...entry.message, content }];
-  });
+  const messages = projectRunMessages(entries, from).filter((message) => message.role === "assistant");
   let last = messages.length - 1;
   // `getLastAssistantText()` passes over a request stopped before any output.
   while (last >= 0 && messages[last].stopReason === "aborted" && Array.isArray(messages[last].content) &&
@@ -1040,6 +1023,8 @@ export function createSubagentController(
         const limiter = installTurnLimiter(inner, stored, turnLimit, activeTools);
         let result: SubagentRunInfo;
         const runStart = sessionManager.getEntries().length;
+        // What `getProgress()` reads: where this run's entries begin and when it started.
+        stored.progress = { manager: sessionManager, from: runStart, startedAt: Date.now() };
         try {
           // A profile's `mcp: on` connects this child's own mcp.json servers before
           // its first prompt (the parent's host does not cover a child).
@@ -1263,6 +1248,8 @@ export function createSubagentController(
       let result: SubagentRunInfo;
       // Earlier runs' messages are on the same branch; only this run's answers are its result.
       const runStart = manager.getEntries().length;
+      // What `getProgress()` reads: where this run's entries begin and when it started.
+      stored.progress = { manager, from: runStart, startedAt: Date.now() };
       try {
         if (!wrapper!.isAlive()) throw new Error(CLOSED_BEFORE_RUN);
         await prepareChildMcp(wrapper, stored);
@@ -1529,7 +1516,22 @@ export function createSubagentController(
     return `Subagent ${short} is not running (${run.status}). Continue it with Agent: { resume: "${short}", prompt: "<instruction>", description: "<label>" }.`;
   }
 
-async function steer(sessionId: string, message: string): Promise<void> {
+  /**
+   * How far a running run has come, for the session that started it only. Reading it changes
+   * nothing: the result stays uncollected, so the completion report still arrives.
+   */
+  function getProgress(sessionId: string, parentSessionId: string): SubagentProgress | undefined {
+    const stored = getSubagentRuns().get(sessionId);
+    if (!stored?.progress || stored.run.status !== "running" || stored.run.parentSessionId !== parentSessionId) return undefined;
+    return buildSubagentProgress({
+      entries: stored.progress.manager.getEntries(),
+      from: stored.progress.from,
+      activeTools: dependencies.getSession(sessionId)?.getActiveTools?.() ?? [],
+      elapsedMs: Date.now() - stored.progress.startedAt,
+    });
+  }
+
+  async function steer(sessionId: string, message: string): Promise<void> {
     sessionId = await resolveSessionId(sessionId);
     const wrapper = dependencies.getSession(sessionId);
     if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal(await steerRefusal(sessionId), 409);
@@ -1674,7 +1676,7 @@ async function steer(sessionId: string, message: string): Promise<void> {
   return {
     // `abort` goes to the tools as well as to the routes: the parent that started a run can end one
     // it no longer wants, and does not need a report back telling it what it just did.
-    extensionRuntime: { start, resume, get, list, steer, abort, notifyParent, markResultConsumed, resolveSessionId },
+    extensionRuntime: { start, resume, get, list, steer, abort, notifyParent, markResultConsumed, resolveSessionId, getProgress },
     resolveSessionId,
     get,
     steer,

@@ -74,6 +74,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useSessionSwipe } from "@/hooks/useSessionSwipe";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import { useFileHints } from "@/hooks/useFileHints";
@@ -1955,6 +1956,13 @@ export function AppShell() {
     />
   ) : null;
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
+  const sessionSwipe = useSessionSwipe(
+    isMobile && !sidebarOpen && !rightPanelOpen && !activeTopPanel && !toolbarMenuOpen && !mobileMinimapOpen && !settingsSection,
+    () => {
+      sidebarControlRef.current?.showSessions();
+      setSidebarOpen(true);
+    },
+  );
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   const hasRecentProjects = useMemo(
     () => sessionCatalog.some((session) => Boolean(session.projectRoot ?? session.cwd)),
@@ -2618,7 +2626,7 @@ export function AppShell() {
         </div>
 
         {/* Chat content */}
-        <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        <div {...sessionSwipe} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           {showChat ? (
             <ChatWindow
               key={sessionKey}

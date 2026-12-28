@@ -165,6 +165,10 @@ function withoutMessage(messages: AgentMessage[], message: AgentMessage): AgentM
   return index === -1 ? messages : [...messages.slice(0, index), ...messages.slice(index + 1)];
 }
 
+function isSlashCommandMessage(message: AgentMessage): boolean {
+  return message.role === "user" && typeof message.content === "string" && message.content.trim().startsWith("/");
+}
+
 function countUserMessages(messages: readonly AgentMessage[], key: string): number {
   return messages.reduce((count, message) => (
     message.role === "user" && userMessageKey(message) === key ? count + 1 : count
@@ -1108,19 +1112,31 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // A read-ahead can fill the cache after this read started but before it
       // returned. That snapshot is not the window on screen: reusing the still
       // empty refs would replace the response with an empty chat. Only an
-      // already rendered, aligned window may be preserved.
-      const currentWindowReady = Boolean(cached
+      // already rendered window may be preserved.
+      const windowRendered = Boolean(cached
         && entryIdsRef.current.length > 0
-        && entryIdsRef.current.length === messagesRef.current.length
         && snapshotCoversLoadedEntries(cached, entryIdsRef.current));
       // Metadata can change the revision without changing the transcript. A shared
       // ancestor is not enough: the fresh messages must end the displayed window.
       const offset = entryIdsRef.current.length - freshEntryIds.length;
-      const revisionUnchanged = Boolean(options?.keepPagedWindow !== false
-        && currentWindowReady && d.snapshotRevision
+      const sameRevision = Boolean(windowRendered
+        && d.snapshotRevision
         && (cached?.revision === d.snapshotRevision || d.treeFormat === "summary")
         && freshEntryIds.length > 0 && offset >= 0
         && freshEntryIds.every((id, index) => id === entryIdsRef.current[offset + index]));
+      // An optimistic bubble sits above the entries the file has: the window
+      // shown is not the file's, so the matching revision is not "unchanged".
+      const hasUnbackedMessages = messagesRef.current.length !== entryIdsRef.current.length;
+      const revisionUnchanged = Boolean(options?.keepPagedWindow !== false
+        && sameRevision && !hasUnbackedMessages);
+      // A command that writes nothing to the session leaves its bubble with no
+      // entry to match, and the revision never moves. While the send still
+      // owns settlement, this read keeps the bubble instead of replacing the
+      // window with what the file has — the drop is the send's own to make.
+      const keepPendingBubble = Boolean(options?.keepPagedWindow !== false
+        && sameRevision && hasUnbackedMessages
+        && ((unconfirmedSendRef.current?.sid === sid && unconfirmedSendRef.current.runId === promptRunIdRef.current)
+          || optimisticUserMessageKeyRef.current !== null));
       shownRevisionRef.current = d.snapshotRevision ? { sid, revision: d.snapshotRevision } : null;
       const loaded = {
         messages: messagesRef.current,
@@ -1129,7 +1145,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         hasMore: hasEarlierMessagesRef.current,
         turnsBefore: earlierTurnCountRef.current,
       };
-      const view: SessionData = revisionUnchanged
+      const preserveLoaded = revisionUnchanged || keepPendingBubble;
+      const view: SessionData = preserveLoaded
         ? { ...d, context: { ...d.context, ...loaded } }
         : isReadingHistoryRef.current?.() ? { ...d, context: fromLoadedStart(d.context, loaded) } : d;
       setData(view);
@@ -1154,11 +1171,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           totalActiveMs: d.totalActiveMs,
           loadedEntryIds: entryIdsRef.current,
         });
-      } else {
+      } else if (!keepPendingBubble) {
         const next = { messages: view.context.messages, entryIds: view.context.entryIds ?? [] };
         setMessageKeyAliases((aliases) => carryMessageKeys({ ...loaded, aliases }, next));
         // The read has their entry ids in `entryIds`.
         setLiveUserEntryIds(new Map());
+        messagesRef.current = next.messages;
+        entryIdsRef.current = next.entryIds;
         setMessages(next.messages);
         setEntryIds(next.entryIds);
         setHistoryCursor(view.context.oldestEntryId);
@@ -1172,7 +1191,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
       setCurrentThinkingOverride(null);
       setError(null);
-      const readSnapshot = revisionUnchanged ? null : snapshotOfSessionRead(sid, view);
+      const readSnapshot = preserveLoaded ? null : snapshotOfSessionRead(sid, view);
       if (readSnapshot) setSessionViewSnapshot(readSnapshot);
       if (d.wrapperRebuilt) {
         eventConnectionRef.current?.close("rebuilt");
@@ -1801,7 +1820,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // changed keeps the view's messages (the snapshot revision is the same), so it would never
   // drop the bubble itself.
   const dropUnconfirmedBubble = useCallback((pending: UnconfirmedSend) => {
-    if (sessionHookMountedRef.current) setMessages((prev) => withoutMessage(prev, pending.bubble));
+    if (sessionHookMountedRef.current) {
+      messagesRef.current = withoutMessage(messagesRef.current, pending.bubble);
+      setMessages((prev) => withoutMessage(prev, pending.bubble));
+    }
     const snapshot = getSessionViewSnapshot(pending.sid);
     if (snapshot?.messages.includes(pending.bubble)) {
       setSessionViewSnapshot({ ...snapshot, messages: withoutMessage(snapshot.messages, pending.bubble) });
@@ -2001,6 +2023,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // must not overwrite the messages of the run currently streaming.
     if (promptRunIdRef.current !== runId) return;
     const readSeqBefore = sessionReadSeqRef.current;
+    // The server is idle: drop an active optimistic bubble on reload unless an
+    // unconfirmed send still owns settlement via settleUnconfirmedSend().
+    const ownsUnconfirmedSend = unconfirmedSendRef.current?.sid === sid && unconfirmedSendRef.current.runId === runId;
+    if (!ownsUnconfirmedSend && optimisticUserMessageKeyRef.current !== null) {
+      optimisticUserMessageKeyRef.current = null;
+      optimisticUserMessageRef.current = null;
+      if (sid) invalidateSessionReads(sid);
+    }
     try {
       if (sid) await loadSession(sid);
     } finally {
@@ -2013,6 +2043,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       rpcPromptPendingRef.current = false;
       sdkAgentActiveRef.current = false;
       optimisticUserMessageKeyRef.current = null;
+      optimisticUserMessageRef.current = null;
       const wasRunning = settleUiStage();
       if (promptWasPending) {
         notifyPromptStage(runId);
@@ -2373,12 +2404,23 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const runId = promptRunIdRef.current;
           const promptWasPending = rpcPromptPendingRef.current;
           rpcPromptPendingRef.current = false;
+          const hadOptimisticBubble = optimisticUserMessageKeyRef.current !== null;
+          const pendingBubble = hadOptimisticBubble ? optimisticUserMessageRef.current : null;
           optimisticUserMessageKeyRef.current = null;
+          optimisticUserMessageRef.current = null;
           const firstNotification = notifyPromptStage(runId, agentEndInfo(event));
           if (!promptWasPending && !firstNotification) break;
 
+          if (pendingBubble && isSlashCommandMessage(pendingBubble)) {
+            messagesRef.current = withoutMessage(messagesRef.current, pendingBubble);
+            setMessages((prev) => withoutMessage(prev, pendingBubble));
+          }
+
           const sid = sessionIdRef.current;
-          if (sid) void loadSession(sid);
+          if (sid) {
+            if (hadOptimisticBubble) invalidateSessionReads(sid);
+            void loadSession(sid);
+          }
           // An extension-injected agent may already have started before the
           // command's prompt_done. Keep that active stage visible and let its
           // agent_settled event perform the next completion transition.
@@ -2491,8 +2533,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const delivered = normalizeToolCalls(completed);
           const deliveredKey = userMessageKey(delivered);
           const optimisticKey = optimisticUserMessageKeyRef.current;
-          optimisticUserMessageKeyRef.current = null;
           const bubble = optimisticKey === deliveredKey ? optimisticUserMessageRef.current : null;
+          optimisticUserMessageKeyRef.current = null;
+          optimisticUserMessageRef.current = null;
           deliveredUserMessageRef.current = { timestamp: delivered.timestamp, messages: bubble ? [bubble, delivered] : [delivered] };
           // While the run's own bubble waits, a delivered user message is its prompt.
           if (optimisticKey) markPromptLanded();
@@ -2736,6 +2779,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const savedViewIds = entryIdsRef.current;
     const lastEntryIdAtSend = savedViewIds.at(-1) ?? null;
     const sameTextAfterSend = countUserMessages(messagesRef.current.slice(savedViewIds.length), userKey);
+    messagesRef.current = [...messagesRef.current, userMsg];
     setMessages((prev) => [...prev, userMsg]);
     optimisticUserMessageKeyRef.current = userKey;
     optimisticUserMessageRef.current = userMsg;
@@ -2754,11 +2798,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // sent message yet: the queue rows show it, and the transcript shows it when
     // the flush delivers it. Drop the optimistic bubble for it.
     const dropOptimisticUserMessage = () => {
+      messagesRef.current = withoutMessage(messagesRef.current, userMsg);
       setMessages((prev) => {
         const index = prev.lastIndexOf(userMsg);
         return index === -1 ? prev : [...prev.slice(0, index), ...prev.slice(index + 1)];
       });
       optimisticUserMessageKeyRef.current = null;
+      optimisticUserMessageRef.current = null;
     };
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
     let sentSessionId: string | null = null;
@@ -2842,6 +2888,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       submittingRef.current = null;
       rpcPromptPendingRef.current = false;
+      messagesRef.current = withoutMessage(messagesRef.current, userMsg);
       setMessages((prev) => withoutMessage(prev, userMsg));
       // A folder that no longer exists never reached the model: the composer's
       // banner names it (translated) instead of the server's English notice.
@@ -2849,6 +2896,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       else addNotice({ type: "error", message: e instanceof Error ? e.message : String(e) });
       restoreSubmission(message, images, composerDraftKey);
       optimisticUserMessageKeyRef.current = null;
+      optimisticUserMessageRef.current = null;
       // Rejection only describes this submission. Another tab or an event we
       // missed may still have a real run active for the same session, so keep
       // its SSE connection until server state says the wrapper is idle.

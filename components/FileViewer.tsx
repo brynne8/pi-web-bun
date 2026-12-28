@@ -47,6 +47,7 @@ import { isDelimitedTablePath } from "@/lib/delimited-table";
 import { decideFileDisplay } from "@/lib/file-viewer-display";
 import { FrontmatterCard } from "./FrontmatterCard";
 import { FileTextEditor } from "./FileTextEditor";
+import { MarkdownContentsButton } from "./MarkdownContentsButton";
 import { copyText } from "@/lib/clipboard";
 import {
   endFileDraft,
@@ -2757,6 +2758,9 @@ function TextFileViewer({
           >
             <PencilIcon size={16} />
           </button>
+        )}
+        {isMarkdown && !editing && effectiveDisplayMode === "preview" && (
+          <MarkdownContentsButton rootRef={markdownPreviewRef} source={markdownPreview} plugins={markdownPreviewPlugins} />
         )}
       </FileBar>
 

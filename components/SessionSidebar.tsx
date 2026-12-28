@@ -346,6 +346,8 @@ export interface SessionSidebarControl {
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
   locateFile(path: string): void;
+  /** Shows the session list (a phone's right swipe inside the transcript). */
+  showSessions(): void;
 }
 
 type WorktreeEntry = WorktreeChoice;
@@ -1827,6 +1829,15 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     return true;
   };
 
+  // With the files below the sessions there are no tabs: whatever would pick
+  // one (the archive view, the search's fallback) leaves the saved tab as it
+  // is, for the tabs layout and phones.
+  const switchTab = useCallback((tab: SidebarTab) => {
+    if (stacked) return;
+    setSidebarTab(tab);
+    saveSidebarTab(tab);
+  }, [stacked]);
+
   const startNewSessionRef = useRef<() => boolean>(() => false);
 
   useImperativeHandle(controlRef, () => ({
@@ -1834,6 +1845,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
+    showSessions: () => switchTab("sessions"),
     locateFile: (path) => locateFileRef.current(path),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
@@ -1853,7 +1865,7 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees, setSelectedCwd]);
+  }), [createWorktree, refreshWorktrees, setSelectedCwd, switchTab]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd's folder is known to be gone (a removed worktree, #1875).
@@ -2268,15 +2280,6 @@ export function SessionSidebar({ settingsButton, onCloseDrawer, selectedSessionI
     treeRevealIdRef.current += 1;
     setTreeReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
   }, [applyUiState, model.projectKeysToRecord, projectByKey]);
-
-  // With the files below the sessions there are no tabs: whatever would pick
-  // one (the archive view, the search's fallback) leaves the saved tab as it
-  // is, for the tabs layout and phones.
-  const switchTab = useCallback((tab: SidebarTab) => {
-    if (stacked) return;
-    setSidebarTab(tab);
-    saveSidebarTab(tab);
-  }, [stacked]);
 
   // Every fold and unfold goes through here (the toggle, revealFiles, the
   // file search, changes and upload keys, a file manager error), and moves;

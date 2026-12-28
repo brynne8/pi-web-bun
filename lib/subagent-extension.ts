@@ -17,6 +17,7 @@ import {
   type SubagentProfile,
   type SubagentRunInfo,
 } from "./subagents.ts";
+import { subagentProgressText, type SubagentProgress } from "./subagent-progress.ts";
 import { worktreeHasUncommittedFiles } from "./worktree.ts";
 import { shortSessionId } from "./session-short-id.ts";
 
@@ -276,6 +277,11 @@ export interface SubagentExtensionRuntime {
    * Optional so a fake runtime without it still runs; nothing is suppressed for it then.
    */
   beginResultCollection?(sessionId: string): () => void;
+  /**
+   * How far a running run has come; undefined for a session that did not start it. Optional so a
+   * fake runtime without it still runs; a running run then answers with its status alone.
+   */
+  getProgress?(sessionId: string, parentSessionId: string): SubagentProgress | undefined;
 }
 
 export type SubagentProfileProvider = () => readonly SubagentProfile[];
@@ -436,7 +442,7 @@ export interface SubagentResultRequest {
   waitTimeoutSeconds?: number;
   signal?: AbortSignal;
   /** The parent's own entries, for naming the subagents a mistyped id could have meant. */
-  sessionManager?: { getEntries?: () => unknown };
+  sessionManager?: { getEntries?: () => unknown; getSessionId?: () => string | undefined };
 }
 
 export interface SubagentResultAnswer {
@@ -491,6 +497,14 @@ export async function lookupSubagentResult(
     }
     if (!run) {
       return { text: withSubagentCandidates(`Subagent not found: ${request.id}`, request.sessionManager), isError: true };
+    }
+    // A subagent of this session that is still running answers with how far it has come,
+    // in place of a bare status. Reading it collects nothing: the report still arrives on
+    // its own, so this is the one answer that never marks the run collected.
+    if (run.status === "running") {
+      const callerId = request.sessionManager?.getSessionId?.();
+      const progress = callerId ? runtime.getProgress?.(run.sessionId, callerId) : undefined;
+      if (progress) return { text: subagentProgressText(run, progress), details: subagentToolDetails(run) };
     }
     // The parent now holds this result, so the completion notification must not deliver the same
     // text again and wake a duplicate turn — a foreground run whose wait expired reports on its

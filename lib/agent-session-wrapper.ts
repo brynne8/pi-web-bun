@@ -55,6 +55,7 @@ import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSess
 import { readSessionToolSelection } from "./session-tool-selection.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
 import { recordSessionClosed } from "./rpc-session-lifecycle.ts";
+import type { SubagentActiveTool } from "./subagent-progress.ts";
 
 // ============================================================================
 // Types
@@ -899,6 +900,15 @@ export class AgentSessionWrapper {
         ? { type: this.lastCommandType, at: this.lastCommandAt }
         : null,
     };
+  }
+
+  /** The tool calls running now, for a subagent's progress (#2359); one inside a codemode script belongs to its script. */
+  getActiveTools(): SubagentActiveTool[] {
+    return [...this.activeToolEvents.values()].flatMap(({ start, startedAt }) => (
+      start.type === "tool_execution_start"
+        ? [{ toolName: String(start.toolName), args: start.args, elapsedMs: performance.now() - startedAt }]
+        : []
+    ));
   }
 
   /** The MCP host's state for the debug panel; null without a host (Chat only, MCP unavailable). */

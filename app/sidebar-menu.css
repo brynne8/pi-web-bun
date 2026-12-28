@@ -229,6 +229,10 @@ html[data-keyboard-open] .sidebar-sheet {
   font-size: 15px;
 }
 
+.sidebar-sheet .composer-popup-row.is-leveled {
+  padding-inline-start: calc(16px + var(--menu-item-level) * 14px);
+}
+
 .sidebar-sheet .composer-popup-row-note {
   font-size: 13px;
 }
