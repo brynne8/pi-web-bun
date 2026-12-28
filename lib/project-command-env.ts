@@ -29,6 +29,7 @@ import { buildBgTaskNotification, type BgTaskOutcome } from "./bg-task-notificat
 import { collapseTerminalOverwrites } from "./ansi-overwrite.ts";
 import { createShellStreamCollapse } from "./shell-frame-collapse.ts";
 import { sanitizeProjectCommandEnvironment } from "./project-environment.ts";
+import { isPowerShellToolEnabled } from "./powershell-settings.ts";
 
 const HOST_EXTENSION_NAME = "pi-web-project-command-environment";
 const HOST_EXTENSION_PATH = `<inline:${HOST_EXTENSION_NAME}>`;
@@ -586,6 +587,21 @@ export function createProjectCommandShellExtensions(options: {
       ? [createProjectCommandPowerShellExtension({ cwd: options.cwd })]
       : []),
   ];
+}
+
+/**
+ * The operations a `!` command runs with: PowerShell when the session's shell tool is
+ * PowerShell (the Windows PowerShell switch), otherwise bash at the configured shell path.
+ * The model's shell tool and the `!` command read the same `defaultTools` setting through
+ * {@link isPowerShellToolEnabled}, so the two never run in two different shells.
+ */
+export function createProjectCommandOperationsForShell(
+  settings: { getDefaultTools(): string[] | undefined; getShellPath(): string | undefined },
+  platform: NodeJS.Platform = process.platform,
+): BashOperations {
+  return isPowerShellToolEnabled(settings.getDefaultTools(), platform)
+    ? createProjectCommandBashOperations({ localOperations: createLocalPowerShellOperations() })
+    : createProjectCommandBashOperations({ shellPath: settings.getShellPath() });
 }
 
 export function preferUserBashExtension(base: LoadExtensionsResult): LoadExtensionsResult {
