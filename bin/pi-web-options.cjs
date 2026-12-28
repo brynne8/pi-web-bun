@@ -9,6 +9,7 @@ const CLI_OPTIONS = {
   port: { type: "string", short: "p" },
   hostname: { type: "string", short: "H" },
   "no-open": { type: "boolean" },
+  "phone-access": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 };
 
@@ -55,6 +56,8 @@ Options:
   -p, --port <port>          Server port (default: 30141, or PORT)
   -H, --hostname <host>      Bind hostname (default: 127.0.0.1, or PI_WEB_HOSTNAME)
       --no-open              Do not open a browser automatically
+      --phone-access         Run an EasyTier tunnel so a phone can reach this server
+                             (needs PI_WEB_PASSWORD and an easytier-core program)
   -h, --help                 Show this help message and exit
 
 Environment:
@@ -64,6 +67,9 @@ Environment:
   PI_WEB_APP_NAME            PWA manifest name (trimmed; default Pi Web)
   PI_WEB_PASSWORD            Enable browser password login and API Basic Auth
   PI_WEB_ALLOWED_HOSTS       Extra exact proxy/custom hostnames, comma-separated
+  PI_WEB_PHONE_ACCESS        Set to 1/true/yes/on to run phone access like --phone-access
+  PI_WEB_PHONE_LANG          Phone access page language: en, zh-Hans or zh-Hant
+  PI_WEB_PHONE_CORE          Path to easytier-core for phone access (else the PATH one)
   PI_WEB_FRAME_ANCESTORS     Other origins allowed to embed Pi Web in an iframe, comma-separated
   PI_WEB_SKIP_VERSION_CHECK  Set to 1 to disable Pi Web update checks
   PI_WEB_IDLE_TIMEOUT_MS     Session idle timeout in ms (0 disables; default 600000)
@@ -136,6 +142,7 @@ function parseLaunchOptions(args = process.argv.slice(2), env = process.env) {
     port: normalizePort(values.port ?? env.PORT ?? "30141"),
     hostname: values.hostname ?? env.PI_WEB_HOSTNAME ?? "127.0.0.1",
     openBrowser: !values["no-open"] && !isEnabled(env.PI_WEB_NO_OPEN),
+    phoneAccess: values["phone-access"] === true || isEnabled(env.PI_WEB_PHONE_ACCESS),
   };
 }
 

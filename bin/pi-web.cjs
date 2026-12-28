@@ -33,6 +33,8 @@ const { createRunRecordTracker, getOpenUrl, getRunDir, isServerAnswering } = req
 const { checkStartPort, getPackageVersion, runCommand } = require("./pi-web-commands.cjs");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { formatReachableAddresses } = require("./network-addresses.cjs");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { phoneAccessProblem, resolveEasytierCore, phoneAccessEnv } = require("./phone-access-launch.cjs");
 
 const READY_POLL_MS = 200;
 
@@ -79,7 +81,7 @@ function exitWhenIdle(code) {
   setTimeout(() => process.exit(code), 2_000).unref();
 }
 
-function startServer({ port, hostname, openBrowser }) {
+function startServer({ port, hostname, openBrowser, phoneAccess }) {
   const pkgDir = path.join(__dirname, "..");
   const distDir = path.join(pkgDir, "dist");
 
@@ -91,6 +93,21 @@ function startServer({ port, hostname, openBrowser }) {
 
   const loopbackHostnames = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
   const passwordEnabled = Boolean(process.env.PI_WEB_PASSWORD);
+
+  // Phone access answers before the server starts: a refused switch should
+  // cost nothing, and half a phone tunnel is worse than none.
+  const phoneProblem = phoneAccessProblem({ phoneAccess, passwordEnabled, port });
+  if (phoneProblem) {
+    console.error(phoneProblem);
+    process.exit(1);
+  }
+  const easytierCore = phoneAccess ? resolveEasytierCore({ pkgDir }) : null;
+  if (phoneAccess && !easytierCore) {
+    console.error(
+      "Phone access needs easytier-core: install EasyTier, name the program with PI_WEB_PHONE_CORE, or fetch it with packaging/easytier/fetch.sh (see docs/agents/phone-access.md).",
+    );
+    process.exit(1);
+  }
 
   if (!fs.existsSync(path.join(distDir, "server", "index.js"))) {
     console.error("Build artifacts not found. Please report this issue.");
@@ -147,6 +164,8 @@ function startServer({ port, hostname, openBrowser }) {
 
   child.stdout.on("data", (chunk) => process.stdout.write(chunk));
 
+  if (phoneAccess) startPhoneAccess({ pkgDir, port, core: easytierCore, serverChild: child });
+
   // vinext repeats no `-H` value of its own, but a wildcard bind still routes
   // nowhere: name the interfaces and their addresses instead.
   const reachable = formatReachableAddresses(hostname, port);
@@ -168,4 +187,48 @@ function startServer({ port, hostname, openBrowser }) {
     readyTimer.unref();
     child.once("exit", () => clearInterval(readyTimer));
   }
+}
+
+// The phone access helper: packaging/phone-access/main.mjs, next to this
+// server and ended with it. Its stdout line `setup <url>` names the page the
+// phone scans; its stderr lines are for the terminal, as upstream's launchers
+// showed them.
+function startPhoneAccess({ pkgDir, port, core, serverChild }) {
+  const helper = spawn(
+    process.execPath,
+    [path.join(pkgDir, "packaging", "phone-access", "main.mjs")],
+    {
+      cwd: pkgDir,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...phoneAccessEnv({ pkgDir, port, core }) },
+      windowsHide: true,
+    },
+  );
+  let pending = "";
+  helper.stdout.on("data", (chunk) => {
+    pending += String(chunk);
+    let end;
+    while ((end = pending.indexOf("\n")) >= 0) {
+      const line = pending.slice(0, end).trim();
+      pending = pending.slice(end + 1);
+      if (line.startsWith("setup ")) {
+        process.stdout.write(`Phone access setup page: ${line.slice("setup ".length)}\n`);
+      }
+    }
+  });
+  // What ends the helper the launcher did not ask for is worth the terminal:
+  // the key file, easytier-core and the password all fail loudly through it.
+  helper.stderr.on("data", (chunk) => process.stderr.write(chunk));
+  let askedToStop = false;
+  const stopHelper = () => {
+    askedToStop = true;
+    helper.kill("SIGTERM");
+  };
+  helper.once("exit", (code, signal) => {
+    if (!askedToStop && serverChild.exitCode === null) {
+      process.stderr.write(`[pi-web] phone access ended: ${signal ?? `exit code ${code}`}\n`);
+    }
+  });
+  serverChild.once("exit", stopHelper);
+  process.once("exit", stopHelper);
 }

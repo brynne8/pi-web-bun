@@ -96,10 +96,10 @@ app/api/app-update/route.ts                                         GET current 
 
 ## The launcher (`bin/`)
 
-the `pi-web` launcher and its CLI — CommonJS, and the only shipped directory outside app/ and public/
+the `pi-web` launcher and its CLI — CommonJS, shipped beside `packaging/`, the other shipped directories outside app/ and public/
 
 ```
-bin/pi-web.cjs             version check, server start, browser open, then the subcommands
+bin/pi-web.cjs             version check, server start, browser open, then the subcommands; `--phone-access` runs the helper beside the server
 bin/pi-web-options.cjs     the options each subcommand and the server start accept, and the strict parse that refuses an unknown one
 bin/pi-web-commands.cjs    version | status | stop | open | update, and which run record each one selects
 bin/pi-web-update.cjs      the npm invocation, the install kind, and the update run
@@ -112,6 +112,19 @@ bin/pi-web-node-args.cjs   --no-wasm-lazy-compilation for the server child on ri
 bin/vinext-cli.cjs         locate vinext's ESM-only CLI without relying on .bin symlinks, which npx may not have written
 bin/vinext-secrets.cjs     remove vinext's prerender secret file before the production server starts, so no secret ships
 bin/prepare-terminal.cjs   restore the executable bit node-pty 1.1.0 drops on its macOS spawn-helper binaries
+bin/phone-access-launch.cjs  how --phone-access finds easytier-core, picks the setup page's language, and lays out the helper's state
+```
+
+## Phone access (`packaging/`)
+
+```
+packaging/phone-access/main.mjs     the helper: runs easytier-core, serves the setup page, prints its URL
+packaging/phone-access/gate.mjs     the TLS gate whose key the Android app pins, from a hand-rolled certificate
+packaging/phone-access/login.mjs    the one-time login code, traded for a session with the server's password
+packaging/phone-access/network.mjs  the network's key, both sides' EasyTier configuration, and easytier-core's connection lines
+packaging/phone-access/page.mjs     the setup page and its QR code
+packaging/locales/strings.mjs       parseStrings and the self-check that keeps every language table level with the page
+packaging/easytier/fetch.sh         download the easytier-core release that packaging/easytier/release pins, by SHA-256
 ```
 
 ## `lib/`

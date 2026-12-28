@@ -35,6 +35,7 @@
 - **文中的 shell 变量不会变成公式**：句子里的 `$HOME`、`$PATH`，还有夹在两个美元符号中间的中文句子，都按原样显示，不再被渲染成数学公式。
 - **Git worktree**：从侧边栏切换 checkout，同时把同一仓库不同 worktree 的会话归在一起。
 - **网页配置**：无需离开 Pi Web，即可管理 Provider 登录和 API Key、模型、模型测试、插件包及技能。
+- **手机跨网络访问**：`pi-web --phone-access` 会在设了密码的服务端旁运行一条 EasyTier 隧道，并打印一个供手机扫描的配对页面；手机随后在自己的 `127.0.0.1` 上访问到这台电脑——不需要 HTTPS，也不用改路由器设置。
 - **Code mode 默认开着，设置单占一页**：Code mode 的选项、模式、工具列表预算和沙箱都在「设置 › 工具」里，旁边就是当前会话可用的工具名。
 - **英文、简体中文、繁体中文界面**：Pi Web 首次打开时跟随浏览器语言，也可在**设置 › 常规 › 语言**里切换语言。
 
@@ -259,6 +260,8 @@ pi SDK 会读取该设置，并按包管理器（`npm`、`pnpm`、`bun`）调整
 
 **任何文件夹里的图片都能在对话里渲染出来。** Markdown 里的图片或片段只要写了项目文件夹之外的路径，就照常显示而不会变成破图：为了渲染而读取文件，不论是对话、文件预览还是技能里画的，都不再询问文件允许清单。列出文件夹、写入、移动和删除文件仍限制在会话文件夹里。原版会拒绝允许清单之外的读取，图片只剩下替代文字。（[说明](./agents/chat-transcript.md#local-media-in-markdown-componentsmarkdownbodytsx)）
 
+**手机在任何网络下都能连上 Pi Web。** `pi-web --phone-access` 会在设了密码的服务端旁运行一条 EasyTier 隧道，并打印一个设置页面；手机用 Pi Web Android 版或 EasyTier 应用扫描页面上的码后，就在自己的 `127.0.0.1` 上拿到这台电脑——不需要 HTTPS，也不用改路由器设置。原版只把该功能装进桌面应用（[#2361](https://github.com/agegr/pi-web/pull/2361)），npm 包和 Docker 镜像都不带；本分支由命令行运行它，npm 包也会带上。（[说明](./agents/phone-access.md)）
+
 ## 快速开始（原版，Node.js）
 
 ### 通过 npm
@@ -325,7 +328,7 @@ PI_WEB_APP_NAME='工作 Pi' pi-web
 PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
 ```
 
-密码不会加密连接。要通过互联网访问，请用反向代理提供 HTTPS，或者用 VPN；并把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。
+密码不会加密连接。要通过互联网访问，请用反向代理提供 HTTPS，或者用 VPN；并把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。若只要让手机访问，`pi-web --phone-access` 会改开一条 EasyTier 隧道：它需要 `PI_WEB_PASSWORD` 和一个 `easytier-core` 程序（[说明](./agents/phone-access.md)）。
 
 明文 HTTP 下浏览器最多只开六个连接，同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
 

@@ -33,6 +33,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 - **Shell variables that stay out of the math**: `$HOME` and `$PATH` in a sentence, and a Chinese sentence between two dollar signs, read as typed instead of turning into a formula.
 - **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
 - **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
+- **Phone access from any network**: `pi-web --phone-access` runs an EasyTier tunnel beside a password-protected server and prints a code to scan, and the phone reaches this computer at its own `127.0.0.1` — no HTTPS and no router settings.
 - **Code mode on, and a Tools page**: Code mode's choice, mode, tool-list budget and sandbox live under Settings › Tools, beside the names of the tools the open session offers.
 - **English, Simplified Chinese, and Traditional Chinese UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
 
@@ -257,6 +258,8 @@ Useful on the first run; none of it needs configuring unless the entry says othe
 
 **Images from any folder render in a chat.** A Markdown image or clip naming a path outside the project folders shows up instead of breaking: reading a file to render it never asks the file allow-list, whether it is drawn in a transcript, a file preview or a skill. Listing folders, writing, moving and deleting files stay inside the session folders. Upstream refuses the read outside its allow-list, so the picture appears as its alt text. ([Note](./docs/agents/chat-transcript.md#local-media-in-markdown-componentsmarkdownbodytsx))
 
+**A phone reaches Pi Web on any network.** `pi-web --phone-access` runs an EasyTier tunnel beside the password-protected server and prints a setup page whose code a phone scans; the Pi Web app for Android or the EasyTier app then holds this computer at the phone's own `127.0.0.1` — no HTTPS, no router settings. Upstream ships the feature inside its desktop apps only ([#2361](https://github.com/agegr/pi-web/pull/2361)), in neither the npm package nor Docker; here the CLI runs it and the npm package ships it. ([Note](./docs/agents/phone-access.md))
+
 ## Quick Start (upstream, Node.js)
 
 ### From npm
@@ -323,7 +326,7 @@ Anyone who can reach Pi Web can run commands on your computer through the agent.
 PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
 ```
 
-The password does not encrypt the connection. Over the internet, use HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`.
+The password does not encrypt the connection. Over the internet, use HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`. For a phone alone, `pi-web --phone-access` opens an EasyTier tunnel instead: it needs `PI_WEB_PASSWORD` and an `easytier-core` program ([Note](./docs/agents/phone-access.md)).
 
 Over plain HTTP the browser opens at most six connections, so many open chats, terminals or previews make requests wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
 
