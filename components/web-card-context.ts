@@ -26,8 +26,8 @@ export type WebCardForCall = {
   cwd: string;
   /** The open request this call's card answers, if any. */
   requestId: string | null;
-  /** The tool reports an outcome: its card is what the turn produced, not a step in it. */
-  outcome: boolean;
+  /** The registration pinned this card: top-level, out of the folded workings. */
+  pin: boolean;
   answer: (requestId: string, value: unknown) => void;
   fallBack: (requestId: string) => void;
 };
@@ -40,7 +40,7 @@ export function useWebCardForCall(toolName: string, toolCallId: string): WebCard
     sessionId: context.sessionId,
     cwd: context.cwd,
     requestId: context.waits.get(toolCallId) ?? null,
-    outcome: flag.outcome,
+    pin: flag.pin,
     answer: context.answer,
     fallBack: context.fallBack,
   };

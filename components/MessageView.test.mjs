@@ -2165,12 +2165,12 @@ test("readImageUnsupportedModel reads only a read result's model name", () => {
   assert.equal(readImageUnsupportedModel("read", undefined), null);
 });
 
-test("a card reporting an outcome is up without being opened, and only the reader closes it", (t) => {
+test("a pinned card is up without being opened, and only the reader closes it", (t) => {
   const block = { type: "toolCall", toolCallId: "call-goal", toolName: "finish_goal", input: { summary: "every requirement verified" } };
   const result = { role: "toolResult", toolCallId: "call-goal", content: [{ type: "text", text: "RECORDED: awaiting review" }] };
   t.after(() => clearExpandedToolCalls());
 
-  const renderCard = (outcome) => withCardHost(() => renderToStaticMarkup(
+  const renderCard = (pin) => withCardHost(() => renderToStaticMarkup(
     React.createElement(
       I18nProvider,
       null,
@@ -2178,7 +2178,7 @@ test("a card reporting an outcome is up without being opened, and only the reade
         WebCardContext.Provider,
         {
           value: {
-            sessionId: "s-1", cwd: "/p", cards: new Map([["finish_goal", { outcome }]]),
+            sessionId: "s-1", cwd: "/p", cards: new Map([["finish_goal", { pin }]]),
             waits: new Map(), answer: () => {}, fallBack: () => {},
           },
         },
@@ -2205,7 +2205,7 @@ test("a card reporting an outcome is up without being opened, and only the reade
 
   // The same tool without the registration is an ordinary card: folded until opened.
   clearExpandedToolCalls();
-  assert.ok(!frame(renderCard(false)), "a card that reports no outcome waits to be opened");
+  assert.ok(!frame(renderCard(false)), "an ordinary card, nothing pinned, waits to be opened");
 });
 
 test("a collapsed custom message's preview never ends in half an emoji", () => {

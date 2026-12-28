@@ -1,6 +1,6 @@
 import { NextResponse } from "vinext/shims/server";
 import { getLiveRpcSession } from "@/lib/rpc-manager";
-import { isWebCardToolName, readWebCardModule, recalledWebCards, type WebCard, type WebCardModuleRef } from "@/lib/web-plugins";
+import { isWebCardToolName, readWebCardModule, recalledWebCards, recalledWebCardPins, type WebCard, type WebCardModuleRef } from "@/lib/web-plugins";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +13,10 @@ export const dynamic = "force-dynamic";
 // loaded in this process, or none. A command's card exists only while its request is open in a
 // live session. Nothing here starts a session, and only a file a loaded extension named, inside
 // its tool's or command's own folder, is ever read.
-function sessionCards(sessionId: string | null, cwd: string | null): Map<string, WebCard> {
+function sessionCards(sessionId: string | null, cwd: string | null): { cards: Map<string, WebCard>; pins: ReadonlySet<string> } {
   const live = sessionId ? getLiveRpcSession(sessionId) : undefined;
-  if (live) return live.getWebCards();
-  return cwd ? recalledWebCards(cwd) : new Map();
+  if (live) return { cards: live.getWebCards(), pins: live.getWebCardPins() };
+  return cwd ? { cards: recalledWebCards(cwd), pins: recalledWebCardPins(cwd) } : { cards: new Map(), pins: new Set() };
 }
 
 export async function GET(request: Request) {
@@ -30,14 +30,20 @@ export async function GET(request: Request) {
     return moduleResponse(card);
   }
 
-  const cards = sessionCards(url.searchParams.get("session"), url.searchParams.get("cwd"));
+  const sessionId = url.searchParams.get("session");
+  const cwd = url.searchParams.get("cwd");
+  const { cards, pins } = sessionCards(sessionId, cwd);
   const tool = url.searchParams.get("tool");
 
   if (tool === null) {
-    // Each card carries what its extension said it is for: `outcome` cards are what the
-    // reader has to see, and the page keeps those out of the folded workings.
+    // Each card carries the layout promise its extension made: `pin` cards stay at the
+    // transcript's top level, out of the folded workings. `pins` names the custom message
+    // types an extension made the same promise for — a policy with no module of its own.
     return NextResponse.json(
-      { cards: Array.from(cards.values(), (card) => ({ tool: card.tool, outcome: card.outcome })).sort((a, b) => a.tool.localeCompare(b.tool)) },
+      {
+        cards: Array.from(cards.values(), (card) => ({ tool: card.tool, pin: card.pin })).sort((a, b) => a.tool.localeCompare(b.tool)),
+        pins: Array.from(pins).sort(),
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   }

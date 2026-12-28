@@ -603,10 +603,15 @@ export class ExtensionUiHost {
     return resolveWebCards(this.options.webPlugins.getRegistrations(), this.options.getAllTools());
   }
 
+  /** The customTypes an extension pinned to the transcript's top level (ADR 0008, point 2). */
+  getWebCardPins(): ReadonlySet<string> {
+    return this.options.webPlugins?.getCustomTypePins() ?? new Set();
+  }
+
   rememberCwdWebCards(): void {
     if (!this.options.rememberWebCards || !this.options.isAlive()) return;
     try {
-      rememberWebCards(this.options.cwd(), this.getWebCards());
+      rememberWebCards(this.options.cwd(), this.getWebCards(), this.getWebCardPins());
     } catch (error) {
       console.warn(`[pi-web] session ${this.options.sessionId()}: could not list web cards:`, error instanceof Error ? error.message : error);
     }

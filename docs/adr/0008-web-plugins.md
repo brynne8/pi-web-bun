@@ -13,6 +13,11 @@ Amended 2026-12-01: a command's `custom()` can claim a card too, and choose to
 float like the extension panel or stay in a right-panel tab (see "A command's
 card", implemented).
 
+Amended 2026-12-28: the fold flag is `pin`, a layout promise any registration
+can make — `outcome` named one reason as if it were the only one — and a
+registration may pin the extension's displayed custom messages by `customType`
+(point 2, implemented).
+
 ## Context
 
 - **Forks carry their changes in the core files.** On 2026-11-28, 58 of the 150
@@ -85,8 +90,9 @@ card", implemented).
 
 2. **Two messages on pi's event bus are the only pi-web convention in the
    extension.**
-   - `pi-web/v1/tool-card` `{ tool, entry, outcome? }` registers a card for a
-     tool.
+   - `pi-web/v1/tool-card` `{ tool, entry, pin? }` registers a card for a
+     tool, or `{ customType, pin }` pins the extension's displayed custom
+     messages of that type without a card of their own.
    - `pi-web/v1/claim-ui` `{ toolCallId }` hands one `ctx.ui.custom` request to
      that card (point 7). From a command, `{ entry, placement, props, onMessage }`
      names the card itself (see "A command's card").
@@ -98,13 +104,20 @@ card", implemented).
    but the messages are the contract and an extension needs no dependency to send
    them.
 
-   `outcome: true` says what the tool's result is for: the thing the reader came
-   to read (a run reporting itself done and waiting to be accepted, a job that
-   finished) rather than one step among many. Pi Web keeps such a card out of the
-   folded workings and unfolded until the reader closes it — a report the turn
-   ends with is worth more than the quiet a fold buys. Nothing else changes: the
-   card, its frame and its claim work exactly as without the field, and a card
-   whose `custom()` waits on an answer is kept open for that reason alone.
+   `pin: true` says what pi-web promises the reader about the card's place: it
+   stays at the transcript's top level — out of the folded workings, unfolded
+   until the reader closes it, never merged into a run of similar calls — because
+   the extension, not the page, decided this entry is something to be found rather
+   than a step to be skimmed. Nothing else changes: the card, its frame and its
+   claim work exactly as without the field, and a card whose `custom()` waits on an
+   answer is kept open for that reason alone. `outcome: true` is the original
+   spelling of `pin: true`, kept as an alias; it described one motivation (a report
+   the turn ends with) as if the fold rule were about that motivation, and an entry
+   worth pinning need not be a result — a goal instruction that opens a turn is not.
+   The `customType` form is policy alone: no module, no entry to resolve, and
+   `pin: false` unpins again. A custom message of a pinned type takes its own
+   top-level segment wherever it sits, which is how a message that opens a turn
+   stays on screen without the page guessing anchors from its position.
 
 3. **pi decides where a card exists; pi-web keeps no plugin state.**
    - **Listening before load.** pi-web passes its own `createEventBus()` to each

@@ -26,8 +26,8 @@ export interface TurnPart {
 }
 
 export interface TurnSegment {
-  /** `answer` is the model's own output; `process` is what it did to get there; `outcome` is a call its extension says the reader has to see. */
-  kind: "answer" | "process" | "outcome";
+  /** `answer` is the model's own output; `process` is what it did to get there; `pinned` is an entry its extension registered to keep at the top level. */
+  kind: "answer" | "process" | "pinned";
   parts: TurnPart[];
   /** Stored messages in the segment, for the group's "N messages". */
   messageCount: number;
@@ -37,17 +37,17 @@ export interface TurnSegment {
 /**
  * The segment a block belongs to. What reads as the turn's output rather than as its
  * workings is what stays on screen: text the model wrote and an image it returned, and
- * a call registered as an outcome — a card that reports what the turn produced (a run
- * asking to be accepted) is something the reader came for, not a step shown on demand.
+ * an entry its extension pinned — a layout promise the extension made for the reader,
+ * not a guess the page makes about what matters.
  */
-function segmentKindOf(block: AssistantContentBlock, isOutcome: (toolName: string) => boolean): TurnSegment["kind"] {
+function segmentKindOf(block: AssistantContentBlock, isPinnedTool: (toolName: string) => boolean): TurnSegment["kind"] {
   if (block.type === "image") return "answer";
   if (block.type === "text") return block.text.trim().length > 0 ? "answer" : "process";
-  if (block.type === "toolCall") return isOutcome(block.toolName) ? "outcome" : "process";
+  if (block.type === "toolCall") return isPinnedTool(block.toolName) ? "pinned" : "process";
   return "process";
 }
 
-const noOutcome = () => false;
+const neverPinned = () => false;
 
 /**
  * A block that renders nothing: empty thinking once the turn is finished, and a
@@ -73,13 +73,15 @@ function countToolCalls(blocks: AssistantContentBlock[], start: number, end: num
  * same kind merge, so thinking and tool calls spanning several stored messages —
  * one assistant entry per tool call — form one group, and the words in between get
  * their own place on screen. A displayed custom message belongs with the workings
- * around it: it joins the group it follows, and opens one after an answer.
+ * around it: it joins the group it follows, and opens one after an answer — unless
+ * its extension pinned the type, which earns it a top-level row of its own.
  */
 export function splitTurnSegments(
   messages: AgentMessage[],
   from: number,
   to: number,
-  isOutcome: (toolName: string) => boolean = noOutcome,
+  isPinnedTool: (toolName: string) => boolean = neverPinned,
+  isPinnedCustomType: (customType: string) => boolean = neverPinned,
 ): TurnSegment[] {
   const segments: TurnSegment[] = [];
   let current: TurnSegment | null = null;
@@ -111,8 +113,9 @@ export function splitTurnSegments(
 
     if (message.role === "custom") {
       if (isHiddenCustomMessage(message)) continue;
-      // Its own part: a custom message has no blocks to carry.
-      const segment = segmentFor("process");
+      // Its own part: a custom message has no blocks to carry. A pinned type stands at the
+      // turn's top level; anything else files with the workings, as it always did.
+      const segment = segmentFor(isPinnedCustomType(message.customType ?? "") ? "pinned" : "process");
       if (!segment.parts.some((part) => part.index === index && part.custom)) {
         segment.parts.push({ index, start: -1, end: -1, custom: true });
         segment.messageCount += 1;
@@ -135,8 +138,8 @@ export function splitTurnSegments(
     for (let block = 0; block < blocks.length; block++) {
       const entry = blocks[block];
       if (!entry || rendersNothing(entry)) continue;
-      // With no outcome tool registered, every call is workings, as it always was.
-      const kind = segmentKindOf(entry, isOutcome);
+      // With nothing pinned, every call is workings and every custom message joins them, as always.
+      const kind = segmentKindOf(entry, isPinnedTool);
       if (runKind === null) {
         runKind = kind;
         runStart = block;

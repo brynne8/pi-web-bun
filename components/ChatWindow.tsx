@@ -345,13 +345,13 @@ const noop = () => {};
  * a thought (hidden or not) and a note beside the calls do not count, because
  * they are commentary on the calls rather than blocks of their own.
  */
-function partToolFamily(blocks: readonly AssistantContentBlock[], isOutcomeTool: (toolName: string) => boolean): { family: ToolFamily | null; toolName?: string; callCount: number; calls: readonly RunCall[] } {
+function partToolFamily(blocks: readonly AssistantContentBlock[], isPinnedTool: (toolName: string) => boolean): { family: ToolFamily | null; toolName?: string; callCount: number; calls: readonly RunCall[] } {
   const calls = blocks.filter((block) => block.type === "toolCall").map((block) => ({ id: block.toolCallId, toolName: block.toolName }));
   if (calls.length === 0) return { family: null, callCount: 0, calls };
   if (blocks.length !== calls.length) return { family: null, callCount: 0, calls };
-  // A call reporting an outcome stands alone however many neighbours it has: inside a
-  // run's `tool ×3` it stops being the thing the reader came to read.
-  if (blocks.some((block) => block.type === "toolCall" && isOutcomeTool(block.toolName))) return { family: null, callCount: calls.length, calls };
+  // A pinned call stands alone however many neighbours it has: inside a run's `tool ×3` it
+  // stops being the thing the extension promised the reader would find on the turn.
+  if (blocks.some((block) => block.type === "toolCall" && isPinnedTool(block.toolName))) return { family: null, callCount: calls.length, calls };
   const family = toolCallFamily(calls[0]!.toolName);
   if (family === "other") return { family: null, callCount: 0, calls };
   if (!calls.every((call) => toolCallFamily(call.toolName) === family)) return { family: null, callCount: 0, calls };
@@ -1230,10 +1230,12 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [scrollContainerRef, transcriptShown]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const webCardSessionId = session?.id;
-  const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
-  // A tool whose card reports an outcome: its call is what the turn produced, so it is kept
-  // out of the folded workings and out of a merged run (docs/agents/sessions.md).
-  const isOutcomeTool = useCallback((toolName: string) => webCards.get(toolName)?.outcome === true, [webCards]);
+  const { cards: webCards, pins: webCardPins } = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
+  // A tool whose card is pinned: its call is kept out of the folded workings and out of a
+  // merged run (docs/agents/sessions.md). A pinned customType gets the same top-level row
+  // without a card: the extension said so, the page does not guess.
+  const isPinnedTool = useCallback((toolName: string) => webCards.get(toolName)?.pin === true, [webCards]);
+  const isPinnedCustomType = useCallback((customType: string) => webCardPins.has(customType), [webCardPins]);
   const webCardContext = useMemo<WebCardContextValue | null>(() => (
     webCardSessionId && messageCwd && webCards.size > 0
       ? { sessionId: webCardSessionId, cwd: messageCwd, cards: webCards, waits: webCardWaits, answer: answerWebCard, fallBack: fallBackWebCard }
@@ -1486,7 +1488,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         // group, and only the step in progress stays open. A turn with no text keeps
         // everything open until it ends, then folds as a whole. The token counts, Copy
         // and the failure wait for the footer at the turn's end.
-        const liveSegments = splitTurnSegments(messages, userIdx + 1, endIdx, isOutcomeTool);
+        const liveSegments = splitTurnSegments(messages, userIdx + 1, endIdx, isPinnedTool, isPinnedCustomType);
         const lastLiveSegmentIdx = liveSegments.length - 1;
         for (const item of planTurnRender(liveSegments, groupStartIdx, endIdx)) {
           if (item.kind === "raw") {
@@ -1524,7 +1526,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 ...(liveProcessFolded ? { withLabels: false } : {}),
               }),
               messageIdx: part.index,
-              ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
+              ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isPinnedTool),
               callsNotRun: messageCallsNotRun(stored),
             });
           }
@@ -1575,7 +1577,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       // calls between them folds into a group of its own, so a long turn
       // reads as several groups with the sentences in between rather than
       // one fold holding everything up to its last tool call.
-      const segments = splitTurnSegments(messages, userIdx + 1, endIdx, isOutcomeTool);
+      const segments = splitTurnSegments(messages, userIdx + 1, endIdx, isPinnedTool, isPinnedCustomType);
       // Whether anything the model wrote is on the screen. A turn that wrote
       // none of it still folds its workings: only a truncation with no answer
       // anywhere asks to be handled here (the Compact button below).
@@ -1641,7 +1643,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               ...(historyProcessFolded ? { withLabels: false } : {}),
             }),
             messageIdx: part.index,
-            ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isOutcomeTool),
+            ...partToolFamily(thinkingVisible ? partBlocks : partBlocks.filter((block) => block.type !== "thinking"), isPinnedTool),
             callsNotRun: messageCallsNotRun(stored),
           });
         }
@@ -1786,7 +1788,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     forkingEntryId, editEntryId, sessionBusy, isStreaming, bashRunning, isNew, turnAnchors,
     isCompacting, compactError, forkFromMessage, handleEditContent, cancelEdit, handleCompact,
     onOpenFile, onOpenTurnChanges, onOpenSubagent, onOpenReadSnapshot, t, locale, messageRefs, lastUserMsgRef,
-    liveUserEntryIds, thinkingVisible, isOutcomeTool,
+    liveUserEntryIds, thinkingVisible, isPinnedTool, isPinnedCustomType,
   ]);
 
   const availableThinkingLevels = displayModelValue

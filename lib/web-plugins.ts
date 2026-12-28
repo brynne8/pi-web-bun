@@ -34,12 +34,22 @@ export type WebPluginEventBus = {
 };
 
 /**
- * `pi-web/v1/tool-card`. `outcome` says what the tool's result is for: a report the reader
- * has to see (a run asking to be accepted, a job that finished) rather than one step among
- * many. pi-web keeps such a card out of the folded workings and unfolded; nothing else about
- * a card changes, and a registration without it is an ordinary card.
+ * `pi-web/v1/tool-card`, tool form. `pin` is the layout promise pi-web makes for the card:
+ * keep it at the transcript's top level — out of the folded workings, unfolded until the
+ * reader closes it, never merged into a run of similar calls. Nothing else about a card
+ * changes, and a registration without it is an ordinary card. `outcome: true` is a deprecated
+ * alias for `pin: true`; it named one reason to pin as if it were the only one.
  */
-export type WebCardRegistration = { tool: string; entry: string; outcome: boolean };
+export type WebCardRegistration = { tool: string; entry: string; pin: boolean };
+
+/**
+ * `pi-web/v1/tool-card`, custom-message form: a fold policy for the extension's displayed
+ * custom messages of a `customType`, with no module to draw. A pinned custom message gets a
+ * top-level row of its own instead of joining the collapsed workings — what an extension
+ * declares the reader starts the turn with, like a goal instruction, earns the same place an
+ * outcome card has, without the page guessing it from the message's position.
+ */
+export type WebCustomPinRegistration = { customType: string; pin: boolean };
 
 /** A card's module: read only inside its extension's own folder. */
 export type WebCardModuleRef = {
@@ -49,7 +59,7 @@ export type WebCardModuleRef = {
   entry: string;
 };
 
-export type WebCard = WebCardModuleRef & { tool: string; outcome: boolean };
+export type WebCard = WebCardModuleRef & { tool: string; pin: boolean };
 
 /** Where a command's card shows: in the extension panel's place, or in a right-panel tab. */
 export type WebCardPlacement = "float" | "panel";
@@ -77,11 +87,19 @@ function isEntry(entry: unknown): entry is string {
   return typeof entry === "string" && entry.length > 0 && entry.length <= 1024 && !entry.includes("\0");
 }
 
-export function parseToolCardMessage(data: unknown): WebCardRegistration | null {
+export function parseToolCardMessage(data: unknown): WebCardRegistration | WebCustomPinRegistration | null {
   if (!data || typeof data !== "object") return null;
-  const { tool, entry, outcome } = data as { tool?: unknown; entry?: unknown; outcome?: unknown };
+  const { tool, entry, pin, outcome, customType } = data as {
+    tool?: unknown; entry?: unknown; pin?: unknown; outcome?: unknown; customType?: unknown;
+  };
+  // `outcome` is the old spelling of `pin`; both say keep it up.
+  const pinned = pin === true || outcome === true;
+  if (customType !== undefined) {
+    if (tool !== undefined || entry !== undefined) return null;
+    return isWebCardToolName(customType) ? { customType, pin: pinned } : null;
+  }
   if (!isWebCardToolName(tool) || !isEntry(entry)) return null;
-  return { tool, entry, outcome: outcome === true };
+  return { tool, entry, pin: pinned };
 }
 
 export function parseClaimMessage(data: unknown): WebCardClaim | null {
@@ -116,12 +134,15 @@ export function parseClaimMessage(data: unknown): WebCardClaim | null {
  */
 export class WebPluginHost {
   private readonly registrations = new Map<string, WebCardRegistration>();
+  private readonly customPins = new Map<string, boolean>();
   private claimHandler: ((claim: WebCardClaim) => void) | null = null;
 
   constructor(bus: WebPluginEventBus) {
     bus.on(WEB_CARD_CHANNEL, (data) => {
-      const registration = parseToolCardMessage(data);
-      if (registration) this.registrations.set(registration.tool, registration);
+      const message = parseToolCardMessage(data);
+      if (!message) return;
+      if ("tool" in message) this.registrations.set(message.tool, message);
+      else this.customPins.set(message.customType, message.pin);
     });
     bus.on(WEB_CLAIM_CHANNEL, (data) => {
       const claim = parseClaimMessage(data);
@@ -135,6 +156,15 @@ export class WebPluginHost {
 
   getRegistrations(): ReadonlyMap<string, WebCardRegistration> {
     return this.registrations;
+  }
+
+  /** The customTypes an extension said to keep at the top level; a later `pin: false` unpins. */
+  getCustomTypePins(): ReadonlySet<string> {
+    const pinned = new Set<string>();
+    for (const [customType, pin] of this.customPins) {
+      if (pin) pinned.add(customType);
+    }
+    return pinned;
   }
 }
 
@@ -190,7 +220,7 @@ export function resolveWebCards(
     const info = byName.get(registration.tool);
     if (!info) continue;
     const card = resolveWebCardModule(info.sourceInfo, registration.entry);
-    if (card) cards.set(registration.tool, { tool: registration.tool, outcome: registration.outcome, ...card });
+    if (card) cards.set(registration.tool, { tool: registration.tool, pin: registration.pin, ...card });
   }
   return cards;
 }
@@ -208,25 +238,29 @@ export function resolveWebCardModule(sourceInfo: unknown, entry: string): WebCar
 }
 
 declare global {
-  var __piWebCardsByCwd: Map<string, Map<string, WebCard>> | undefined;
+  var __piWebCardsByCwd: Map<string, { cards: Map<string, WebCard>; pins: Set<string> }> | undefined;
 }
 
-function cardsByCwd(): Map<string, Map<string, WebCard>> {
+function cardsByCwd(): Map<string, { cards: Map<string, WebCard>; pins: Set<string> }> {
   globalThis.__piWebCardsByCwd ??= new Map();
   return globalThis.__piWebCardsByCwd;
 }
 
 /**
- * A normal session's cards, kept for its folder in this process: a session read without a
- * live runtime draws its past calls with the cards its folder last loaded.
+ * A normal session's cards and custom-type pins, kept for its folder in this process: a
+ * session read without a live runtime draws its past calls with what its folder last loaded.
  */
-export function rememberWebCards(cwd: string, cards: ReadonlyMap<string, WebCard>): void {
-  if (cards.size === 0) cardsByCwd().delete(cwd);
-  else cardsByCwd().set(cwd, new Map(cards));
+export function rememberWebCards(cwd: string, cards: ReadonlyMap<string, WebCard>, pins: ReadonlySet<string> = new Set()): void {
+  if (cards.size === 0 && pins.size === 0) cardsByCwd().delete(cwd);
+  else cardsByCwd().set(cwd, { cards: new Map(cards), pins: new Set(pins) });
 }
 
 export function recalledWebCards(cwd: string): Map<string, WebCard> {
-  return new Map(cardsByCwd().get(cwd) ?? []);
+  return new Map(cardsByCwd().get(cwd)?.cards ?? []);
+}
+
+export function recalledWebCardPins(cwd: string): Set<string> {
+  return new Set(cardsByCwd().get(cwd)?.pins ?? []);
 }
 
 export type WebCardModule =

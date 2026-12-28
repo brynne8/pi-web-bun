@@ -82,11 +82,20 @@ export default function (pi) {
 }
 ```
 
-A tool whose result is what the reader came for — a run reporting itself done and
-waiting to be accepted, a job that finished — adds `outcome: true` to that
-message. Pi Web keeps that card out of the folded workings and unfolded until you
-close it, and never merges it into a run of similar calls; the card itself is
-unchanged, and the pi CLI ignores the message like the other one.
+A card that must not be folded away — the run reporting itself done and
+waiting to be accepted, a job that finished, anything you want the reader to
+find without opening a group — adds `pin: true` to that message. Pi Web keeps
+a pinned card out of the folded workings and unfolded until you close it, and
+never merges it into a run of similar calls; the card itself is unchanged, and
+the pi CLI ignores the message like the other one. (`outcome: true` is the old
+spelling of `pin: true` and still works; it named one reason as if it were the
+only one.)
+
+The same channel carries a fold policy for the extension's displayed custom
+messages, with no module: `{ customType: "my-extension:start", pin: true }`
+gives each of those messages its own row outside the folded workings, where a
+message that opens a turn — a goal instruction, a report the reader starts
+from — otherwise joins the steps that follow it.
 
 [`examples/pi-ask-user`](../examples/pi-ask-user) is a complete one: a TUI
 questionnaire for the CLI, the host's own dialogs in RPC mode, and its card.

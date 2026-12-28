@@ -3399,10 +3399,15 @@ export class AgentSessionWrapper {
     return resolveWebCards(this.webPlugins.getRegistrations(), this.inner.getAllTools());
   }
 
+  /** The customTypes an extension pinned to the transcript's top level (ADR 0008, point 2). */
+  getWebCardPins(): ReadonlySet<string> {
+    return this.webPlugins?.getCustomTypePins() ?? new Set();
+  }
+
   private rememberCwdWebCards(): void {
     if (!this.rememberWebCardsForCwd || !this._alive) return;
     try {
-      rememberWebCards(this.cwd, this.getWebCards());
+      rememberWebCards(this.cwd, this.getWebCards(), this.getWebCardPins());
     } catch (error) {
       console.warn(`[pi-web] session ${this.sessionId}: could not list web cards:`, error instanceof Error ? error.message : error);
     }
