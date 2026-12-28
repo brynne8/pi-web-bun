@@ -104,7 +104,7 @@ function startServer({ port, hostname, openBrowser, phoneAccess }) {
   const easytierCore = phoneAccess ? resolveEasytierCore({ pkgDir }) : null;
   if (phoneAccess && !easytierCore) {
     console.error(
-      "Phone access needs easytier-core: install EasyTier, name the program with PI_WEB_PHONE_CORE, or fetch it with packaging/easytier/fetch.sh (see docs/agents/phone-access.md).",
+      "Phone access needs easytier-core: install EasyTier, name the program with PI_WEB_PHONE_CORE, or fetch it into packaging/easytier with packaging/easytier/fetch.sh.",
     );
     process.exit(1);
   }
@@ -219,6 +219,9 @@ function startPhoneAccess({ pkgDir, port, core, serverChild }) {
   // What ends the helper the launcher did not ask for is worth the terminal:
   // the key file, easytier-core and the password all fail loudly through it.
   helper.stderr.on("data", (chunk) => process.stderr.write(chunk));
+  helper.on("error", (error) => {
+    process.stderr.write(`[pi-web] phone access could not start: ${error.message}\n`);
+  });
   let askedToStop = false;
   const stopHelper = () => {
     askedToStop = true;

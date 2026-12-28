@@ -3,7 +3,7 @@
 "phone.status.waiting" = "已就緒，還沒有手機直接連上。";
 "phone.status.connected" = "已直接連線的手機：%@";
 "phone.status.failed" = "EasyTier 無法啟動，Pi Web 會繼續重試。原因請見伺服器記錄旁的 phone-access.log。";
-"phone.status.stopped" = "手機遠端存取已關閉，或 Pi Web 已重新啟動。請從 Pi Web 的選單重新開啟此頁面。";
+"phone.status.stopped" = "手機遠端存取已關閉，或 Pi Web 已重新啟動。請用 --phone-access 重新啟動 Pi Web，並開啟它列印的設定頁面。";
 "phone.page.title" = "連接手機";
 "phone.page.choose" = "以下方法任選一種：";
 "phone.page.app" = "方法一：Pi Web Android 應用程式（推薦）";

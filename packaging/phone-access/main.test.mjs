@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, test } from "bun:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { newKey, parseNodes, phoneConfig } from "./network.mjs";
@@ -13,7 +13,7 @@ import { qrSvg } from "./page.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-access-"));
 const running = [];
-afterAll(() => {
+after(() => {
   for (const child of running) child.kill("SIGKILL");
   rmSync(dir, { recursive: true, force: true });
 });

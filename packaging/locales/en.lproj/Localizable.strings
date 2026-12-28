@@ -3,7 +3,7 @@
 "phone.status.waiting" = "Ready. No phone is connected directly.";
 "phone.status.connected" = "Directly connected phones: %@";
 "phone.status.failed" = "EasyTier could not start. Pi Web keeps trying; phone-access.log, next to the server log, says why.";
-"phone.status.stopped" = "Phone access is off, or Pi Web has restarted. Open this page again from Pi Web's menu.";
+"phone.status.stopped" = "Phone access is off, or Pi Web has restarted. Start Pi Web with --phone-access again and open the setup page it prints.";
 "phone.page.title" = "Connect a Phone";
 "phone.page.choose" = "Choose one of these ways:";
 "phone.page.app" = "Option 1: Pi Web app for Android (recommended)";

@@ -49,9 +49,12 @@ function resolveEasytierCore({
 
 /** The setup page's language: zh-Hans and zh-Hant where the system speaks them, else English. */
 function pickStringsLanguage(env = process.env) {
-  const explicit = String(env.PI_WEB_PHONE_LANG ?? "").toLowerCase();
-  if (explicit.includes("hans") || explicit.includes("cn")) return "zh-Hans";
-  if (explicit.includes("hant") || explicit.includes("tw") || explicit.includes("hk")) return "zh-Hant";
+  const explicit = String(env.PI_WEB_PHONE_LANG ?? "").trim().toLowerCase();
+  if (explicit) {
+    if (explicit.includes("hant") || explicit.includes("tw") || explicit.includes("hk") || explicit.includes("mo")) return "zh-Hant";
+    if (explicit.includes("hans") || explicit.includes("cn") || explicit.includes("sg") || explicit.startsWith("zh")) return "zh-Hans";
+    return "en";
+  }
   const text = [env.LC_ALL, env.LC_MESSAGES, env.LANG, env.LANGUAGE].filter(Boolean).join(" ");
   if (/zh[-_ ]?(hans|cn|sg)/i.test(text)) return "zh-Hans";
   if (/zh[-_ ]?(hant|tw|hk|mo)/i.test(text)) return "zh-Hant";

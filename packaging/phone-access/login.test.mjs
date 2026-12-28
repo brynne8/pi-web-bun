@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { request } from "node:https";
 import { createServer as createTcpServer } from "node:net";
-import { afterEach, test } from "bun:test";
+import { after, test } from "node:test";
 import { connect } from "node:tls";
 import { X509Certificate } from "node:crypto";
 
@@ -45,7 +45,7 @@ async function gate(answer) {
   const key = newGateKey();
   const webPort = web.address().port;
   const port = await startGate({ key, webPort, login: loginServer({ code, webPort, password: "the password", log: (line) => lines.push(line) }) });
-  afterEach(() => {
+  after(() => {
     web.close();
     web.closeAllConnections();
   });

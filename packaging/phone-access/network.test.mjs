@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, test } from "bun:test";
+import { after, test } from "node:test";
 
 import { gatePin, newGateKey } from "./gate.mjs";
 import { Connections, DEFAULT_NODES, computerConfig, loadNetwork, newKey, parseNode, parseNodes, phoneCode, phoneConfig } from "./network.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-network-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null, gatePort: 20123, gateKey: newGateKey() };
 

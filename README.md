@@ -33,7 +33,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 - **Shell variables that stay out of the math**: `$HOME` and `$PATH` in a sentence, and a Chinese sentence between two dollar signs, read as typed instead of turning into a formula.
 - **Git worktrees**: switch checkouts from the sidebar while keeping sessions from the same repository grouped together.
 - **Web-based configuration**: manage provider login and API keys, models, model tests, plugin packages, and skills without leaving Pi Web.
-- **Phone access from any network**: `pi-web --phone-access` runs an EasyTier tunnel beside a password-protected server and prints a code to scan, and the phone reaches this computer at its own `127.0.0.1` — no HTTPS and no router settings.
+- **Phone access from any network**: `pi-web --phone-access` runs an EasyTier tunnel beside a password-protected server and prints a setup page whose code a phone scans, and the phone reaches this computer at its own `127.0.0.1` — no HTTPS and no router settings.
 - **Code mode on, and a Tools page**: Code mode's choice, mode, tool-list budget and sandbox live under Settings › Tools, beside the names of the tools the open session offers.
 - **English, Simplified Chinese, and Traditional Chinese UI**: Pi Web follows the browser language initially and provides a language switcher under **Settings › General → Language**.
 

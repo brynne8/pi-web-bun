@@ -47,6 +47,10 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# fetched by packaging/easytier/fetch.sh
+/packaging/easytier/easytier-core
+/packaging/easytier/easytier-core.exe
 next-env.d.ts
 .factory
 e2e_*.mjs

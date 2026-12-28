@@ -3,7 +3,7 @@
 "phone.status.waiting" = "已就绪，还没有手机直接连上。";
 "phone.status.connected" = "已直接连接的手机：%@";
 "phone.status.failed" = "EasyTier 无法启动，Pi Web 会继续重试。原因见服务器日志旁边的 phone-access.log。";
-"phone.status.stopped" = "手机远程访问已关闭，或 Pi Web 已重启。请从 Pi Web 的菜单重新打开此页面。";
+"phone.status.stopped" = "手机远程访问已关闭，或 Pi Web 已重启。请用 --phone-access 重新启动 Pi Web，并打开它打印的设置页面。";
 "phone.page.title" = "连接手机";
 "phone.page.choose" = "以下方法任选一种：";
 "phone.page.app" = "方法一：Pi Web 安卓应用（推荐）";
