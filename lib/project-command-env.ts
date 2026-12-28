@@ -416,7 +416,16 @@ export function createProjectCommandBashExtension(options: {
         async execute(toolCallId, params, signal, onUpdate, context) {
           const input = params as { command: string; timeout?: number; run_in_background?: boolean };
           if (bg && input.run_in_background === true) {
-            return startBackgroundCommand(options, input, context);
+            return startBackgroundCommand(
+              {
+                cwd: options.cwd,
+                bgTasks: bg,
+                commandPrefix: composeShellCommandPrefix(options.settings.getShellCommandPrefix()),
+                createOperations: () => createProjectCommandBashOperations({ shellPath: options.settings.getShellPath() }),
+              },
+              input,
+              context,
+            );
           }
           const shellPath = options.settings.getShellPath();
           const sessionId = bg && context?.sessionManager ? context.sessionManager.getSessionId() : undefined;
@@ -441,10 +450,7 @@ export function createProjectCommandBashExtension(options: {
             return await executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
           } catch (error) {
             if (error instanceof Error && error.message.startsWith("bg-task-backgrounded:")) {
-              return {
-                content: [{ type: "text" as const, text: `Command auto-backgrounded after ${FOREGROUND_AUTO_BACKGROUND_MS / 1000}s.\nThe result arrives on its own when the command finishes — do not poll, sleep, check the log, or run any other command for it. Do other work that does not need it if you have any; if you have none, stop — no output, no commands — until it arrives. Stopping does not cancel the task.` }],
-                details: undefined,
-              };
+              return autoBackgroundedResult();
             }
             throw error;
           }
@@ -463,8 +469,18 @@ export function createProjectCommandBashExtension(options: {
   };
 }
 
+/** What a tool's own shell contributes to a command started straight into the background. */
+type BackgroundCommandStartOptions = {
+  cwd: string;
+  bgTasks?: BgTaskOptions;
+  /** The project's shell prefix, which bash joins onto the command. PowerShell has none. */
+  commandPrefix?: string;
+  /** A fresh operations object for the detached process, built by the tool's own shell. */
+  createOperations: () => BashOperations;
+};
+
 function startBackgroundCommand(
-  options: { cwd: string; settings: ProjectShellSettings; bgTasks?: { notify(sessionId: string, text: string, outcome: BgTaskOutcome): Promise<void> } },
+  options: BackgroundCommandStartOptions,
   params: { command: string; timeout?: number },
   context?: { cwd?: string; sessionManager?: { getSessionId(): string } },
 ) {
@@ -483,9 +499,9 @@ function startBackgroundCommand(
       trigger: "background",
     });
   }
-  const prefix = composeShellCommandPrefix(options.settings.getShellCommandPrefix());
+  const prefix = options.commandPrefix;
   const commandText = prefix ? `${prefix}\n${params.command}` : params.command;
-  const ops = createProjectCommandBashOperations({ shellPath: options.settings.getShellPath() });
+  const ops = options.createOperations();
   const execution = ops.exec(commandText, cwd, {
     onData: (data) => {
       stream.write(data);
@@ -525,25 +541,87 @@ function startBackgroundCommand(
   });
 }
 
+/** The result a foreground command reports to the model once the handoff releases its turn. */
+function autoBackgroundedResult() {
+  return {
+    content: [{ type: "text" as const, text: `Command auto-backgrounded after ${FOREGROUND_AUTO_BACKGROUND_MS / 1000}s.\nThe result arrives on its own when the command finishes — do not poll, sleep, check the log, or run any other command for it. Do other work that does not need it if you have any; if you have none, stop — no output, no commands — until it arrives. Stopping does not cancel the task.` }],
+    details: undefined,
+  };
+}
+
 /**
  * pi's built-in `powershell` runs commands with the server's whole environment, as its
- * `bash` does; this stands in for it with the same sanitized operations (ADR 0001). pi
- * registers `powershell` on every platform and resolves the PowerShell executable only
- * when a command runs, so this needs no platform check either.
+ * `bash` does; this stands in for it with the same sanitized operations (ADR 0001) and,
+ * with the background switch on, the same handoff — the machinery lives in
+ * `createProjectCommandBashOperations`, which is shell-agnostic. pi registers
+ * `powershell` on every platform and resolves the executable only when a command runs.
  */
-export function createProjectCommandPowerShellExtension(options: { cwd: string }): InlineExtension {
+export function createProjectCommandPowerShellExtension(options: {
+  cwd: string;
+  bgTasks?: BgTaskOptions;
+  /** Test seam: the shell to run through. Production resolves the local PowerShell. */
+  localOperations?: BashOperations;
+}): InlineExtension {
   return {
     name: POWERSHELL_HOST_EXTENSION_NAME,
     hidden: true,
     factory: (pi) => {
-      const operations = createProjectCommandBashOperations({ localOperations: createLocalPowerShellOperations() });
+      const bg = options.bgTasks;
+      const shellOperations = () => options.localOperations ?? createLocalPowerShellOperations();
+      // Kept across commands: pi remembers the shell it found per operations object, and a
+      // handoff armed per session must not be rebuilt into an unarmed one between commands.
+      let cached: { sessionId: string | undefined; operations: BashOperations } | undefined;
+      const operationsFor = (sessionId: string | undefined) => {
+        if (!cached || cached.sessionId !== sessionId) {
+          cached = {
+            sessionId,
+            operations: createProjectCommandBashOperations({
+              localOperations: shellOperations(),
+              autoBackgroundMs: bg ? FOREGROUND_AUTO_BACKGROUND_MS : undefined,
+              bgTask: bg && sessionId ? { sessionId, notify: bg.notify } : undefined,
+            }),
+          };
+        }
+        return cached.operations;
+      };
       pi.registerTool({
         ...createPowerShellToolDefinition(options.cwd),
+        // The same parameters the armed bash tool carries; the `<bash_tool>` block reaches
+        // this session either way, so the tool must answer to `run_in_background` it names.
+        ...(bg
+          ? {
+              parameters: Type.Object({
+                command: Type.String({ description: "Shell command to execute. Never pipe it through `| tail`; never redirect with `>` or `>>`." }),
+                timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })),
+                run_in_background: Type.Optional(Type.Boolean({ description: "Run this command in the background immediately; you will be notified when it completes." })),
+              }),
+            }
+          : {}),
         // Active only when named (`defaultTools`, the PowerShell switch, a preset), as pi's own is (#1235).
         defaultActive: false,
-        execute(toolCallId, params, signal, onUpdate, context) {
-          const executionDefinition = createPowerShellToolDefinition(options.cwd, { operations });
-          return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
+        async execute(toolCallId, params, signal, onUpdate, context) {
+          const input = params as { command: string; timeout?: number; run_in_background?: boolean };
+          if (bg && input.run_in_background === true) {
+            return startBackgroundCommand(
+              {
+                cwd: options.cwd,
+                bgTasks: bg,
+                createOperations: () => createProjectCommandBashOperations({ localOperations: shellOperations() }),
+              },
+              input,
+              context,
+            );
+          }
+          const sessionId = bg && context?.sessionManager ? context.sessionManager.getSessionId() : undefined;
+          const executionDefinition = createPowerShellToolDefinition(options.cwd, { operations: operationsFor(sessionId) });
+          try {
+            return await executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
+          } catch (error) {
+            if (error instanceof Error && error.message.startsWith("bg-task-backgrounded:")) {
+              return autoBackgroundedResult();
+            }
+            throw error;
+          }
         },
       });
     },

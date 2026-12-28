@@ -1030,7 +1030,10 @@ export async function startRpcSession(
                 hasLiveBackgroundWork: (sessionId) =>
                   hasLiveBgTasks(sessionId) || hasUnsettledSubagentRun(sessionId),
               }),
-              createProjectCommandPowerShellExtension({ cwd: sessionCwd }),
+              createProjectCommandPowerShellExtension({
+                cwd: sessionCwd,
+                ...(isBgTasksEnabled() ? { bgTasks: { notify: BG_TASK_NOTIFIER.notify } } : {}),
+              }),
               createSubagentExtension(
                 SUBAGENT_CONTROLLER.extensionRuntime,
                 () => listSubagentProfiles(sessionCwd),
