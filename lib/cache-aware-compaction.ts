@@ -1,10 +1,5 @@
-import { createHash } from "node:crypto";
-import { buildSessionProjection, compact, convertToLlm, getLatestCompactionEntry,
+import { buildSessionProjection, convertToLlm, getLatestCompactionEntry,
   type AgentSession, type InlineExtension, type SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
-import type { Message } from "@earendil-works/pi-ai";
-import { OMIT_EMPTY_TOOLS_EXTENSION_NAME } from "./omit-empty-tools.ts";
-
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Pi can render runtime system-prompt changes (for example from before_agent_start)
 // differently from the system message stored in the session transcript. Keep only the
@@ -23,31 +18,10 @@ function leadingSystemItems(input: unknown): unknown[] | null {
   return end > 0 ? input.slice(0, end) : null;
 }
 
-function fingerprint(payload: Record<string, unknown>) {
-  const { input, ...options } = payload;
-  delete options.max_output_tokens;
-  return { options: digest(options), items: (input as unknown[]).map(digest) };
-}
-
-function completeCalls(messages: Message[]) {
-  const pending = new Set<string>();
-  for (const message of messages) {
-    if (message.role === "toolResult") {
-      if (!pending.delete(message.toolCallId)) return false;
-    } else {
-      if (pending.size) return false;
-      if (message.role === "assistant") {
-        for (const part of message.content) if (part.type === "toolCall") pending.add(part.id);
-      }
-    }
-  }
-  return !pending.size;
-}
-
 function fileLists({ branchEntries, preparation }: SessionBeforeCompactEvent) {
   const { read, written, edited } = preparation.fileOps;
   // Native compaction skips fromHook details. Merge into the shared preparation so
-  // the native path also sees our file lists when we decline or the request fails.
+  // the native path also sees our file lists when the request fails.
   const last = getLatestCompactionEntry(branchEntries);
   const prior = last?.details as { readFiles?: string[]; modifiedFiles?: string[] } | undefined;
   if (last?.fromHook && Array.isArray(prior?.readFiles) && Array.isArray(prior.modifiedFiles)) {
@@ -83,63 +57,36 @@ function hasHandoff(summary: string) {
 
 const CACHE_COMPACTION_NAME = "pi-web-cache-aware-compaction";
 
-function compactionMode(session: AgentSession) {
-  const extensions = session.resourceLoader.getExtensions().extensions;
-  const otherHandler = (name: string) => extensions.some(({ path, handlers }) =>
-    path !== `<inline:${CACHE_COMPACTION_NAME}>` && path !== `<inline:${OMIT_EMPTY_TOOLS_EXTENSION_NAME}>` &&
-    handlers.get(name)?.length);
-  if (otherHandler("session_before_compact")) return "custom";
-  if (otherHandler("before_provider_request")) return "transform";
-  if (session.settingsManager.getBlockImages() || otherHandler("context") || otherHandler("context_with_system") ||
-      otherHandler("before_provider_headers")) return "native";
-  return "replay";
-}
-
 export function createCacheAwareCompactionExtension(getSession: () => AgentSession): InlineExtension {
   return {
     name: CACHE_COMPACTION_NAME,
     hidden: true,
     factory: (pi) => {
-      let request: { route: string; system: unknown[]; signature: ReturnType<typeof fingerprint> } | undefined;
-      pi.on("before_provider_request", ({ payload }, ctx) => {
-        request = undefined;
-        const model = ctx.model;
-        const record = payload as Record<string, unknown>;
-        if (model?.api !== "openai-responses" || compactionMode(getSession()) !== "replay" || !record || !Array.isArray(record.input) ||
-            record.prompt_cache_key !== ctx.sessionManager.getSessionId() || record.store !== false ||
-            record.previous_response_id || record.conversation || record.tool_choice) return;
-        const system = leadingSystemItems(record.input);
-        if (system) request = { route: digest([model.provider, model.id, model.baseUrl]),
-          system, signature: fingerprint(record) };
+      let system: unknown[] | null = null;
+      pi.on("before_provider_request", ({ payload }) => {
+        system = leadingSystemItems((payload as Record<string, unknown>).input);
       });
       pi.on("session_before_compact", async (event, ctx) => {
-        const prior = request;
-        request = undefined;
         const { signal } = event;
-        const { model } = ctx;
-        if (signal.aborted || !model) return;
-        const session = getSession();
-        const mode = compactionMode(session);
-        if (mode === "custom") return;
         try {
+          signal.throwIfAborted();
+          const model = ctx.model;
+          if (!model) throw new Error("Compaction requires a model");
+          const session = getSession();
+          const priorSystem = system;
           const files = fileLists(event);
-          // Pi's standalone text summaries don't inherit the agent loop's payload hook.
-          if (mode === "transform") {
-            const { agent, settingsManager } = session;
-            const compaction = await compact(event.preparation, model, undefined, undefined,
-              event.customInstructions, signal, ctx.thinkingLevel,
-              (target, context, options) => agent.streamFunction(target, context, { ...options, onPayload: agent.onPayload }),
-              undefined, settingsManager.getRetrySettings());
-            return { compaction };
-          }
-          if (model.api !== "openai-responses" || event.reason === "overflow" || mode !== "replay" ||
-              !prior || prior.route !== digest([model.provider, model.id, model.baseUrl])) return;
           const { firstKeptEntryId, tokensBefore, isSplitTurn } = event.preparation;
           const { entries } = buildSessionProjection(event.branchEntries);
           const cut = entries.findIndex(entry => entry.sourceEntry.id === firstKeptEntryId);
-          if (cut < 1) return;
-          const messages = convertToLlm(entries.slice(0, cut).flatMap(entry => entry.messages));
-          if (!completeCalls(messages)) return;
+          const messages = convertToLlm(entries.slice(0, cut < 0 ? entries.length : cut).flatMap(entry => entry.messages));
+          if (session.settingsManager.getBlockImages()) {
+            for (const message of messages) {
+              if (Array.isArray(message.content)) {
+                message.content = message.content.map(part => part.type === "image"
+                  ? { type: "text" as const, text: "Image reading is disabled" } : part) as typeof message.content;
+              }
+            }
+          }
           // pi-ai clamps this ceiling to the context actually being summarized.
           const maxTokens = Math.min(16384, model.maxTokens);
           const sections = isSplitTurn ? [...headings, ...splitHeadings] : headings;
@@ -147,22 +94,19 @@ export function createCacheAwareCompactionExtension(getSession: () => AgentSessi
           messages.push({ role: "user", content: instruction(sections, event.customInstructions), timestamp: Date.now() });
           // A standalone completion has no Agent loop, so no tool can execute.
           let verified = false;
-          const answer = await ctx.modelRegistry.streamSimple(model, { messages }, {
+          const answer = await ctx.modelRegistry.streamSimple(model, { systemPrompt: session.agent.state.systemPrompt, messages, tools: session.agent.state.tools }, {
             signal, sessionId, maxTokens, maxRetries: 0,
             reasoning: ctx.thinkingLevel === "off" ? undefined : ctx.thinkingLevel,
-            onPayload(payload) {
-              const record = payload as Record<string, unknown>;
+            async onPayload(payload) {
+              let record = payload as Record<string, unknown>;
+              record = (await session.agent.onPayload?.(record, model) ?? record) as Record<string, unknown>;
               const built = leadingSystemItems(record.input);
-              if (!built) throw new Error("Missing Responses system prefix");
-              const input = [...prior.system, ...(record.input as unknown[]).slice(built.length)];
-              const candidate = { ...record, input };
-              const next = fingerprint(candidate);
-              if (next.options !== prior.signature.options || input.length <= prior.system.length + 1 ||
-                  !next.items.slice(0, -1).every((item, i) => item === prior.signature.items[i])) {
-                throw new Error("Compaction prefix changed");
+              if (priorSystem && built) {
+                record = { ...record, input: [...priorSystem, ...(record.input as unknown[]).slice(built.length)] };
               }
+              if (model.api === "openai-responses") record = { ...record, tool_choice: "none" };
               verified = true;
-              return { ...candidate, tool_choice: "none" };
+              return record;
             },
           }).result();
           const summary = answer.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n").trim().replaceAll("\r\n", "\n");
@@ -171,7 +115,7 @@ export function createCacheAwareCompactionExtension(getSession: () => AgentSessi
           if (signal.aborted || !verified || answer.stopReason !== "stop" || calledTool || !usable) {
             if (answer.usage.totalTokens) pi.appendUsage({ kind: "compaction-attempt", model: model.id,
               provider: model.provider, usage: answer.usage });
-            if (signal.aborted) return;
+            signal.throwIfAborted();
             throw new Error(`Compaction request failed: stopReason=${answer.stopReason}`
               + (answer.errorMessage ? `, error=${answer.errorMessage}` : "")
               + (calledTool ? ", response contained a tool call" : "")
@@ -181,8 +125,6 @@ export function createCacheAwareCompactionExtension(getSession: () => AgentSessi
             usage: answer.usage, details: files.details } };
         } catch (error) {
           console.error("[pi-web] cache-aware compaction failed:", error);
-          // Never retry a transformed request without its payload hook.
-          if (mode === "transform") return { cancel: true };
           return;
         }
       });

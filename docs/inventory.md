@@ -189,7 +189,7 @@ lib/bg-task-filter.ts                   the activity view's tasks: the current s
 lib/bg-task-types.ts                    client-safe background-task row and output response shapes
 lib/bg-tasks-settings.ts                the bgTasksEnabled switch in global settings.json (only /api/tools/settings writes it)
 lib/normalize.ts                        normalizeToolCalls(): file-format vs our toolCall field names
-lib/cache-aware-compaction.ts           verifies Responses prefixes for manual and automatic handoffs and preserves fallback file lists
+lib/cache-aware-compaction.ts           attempts every compaction handoff, reuses Responses system prefixes and falls back only on caught errors
 lib/request-compaction.ts               compacts prepared provider requests at the safe threshold and refuses them if they remain oversized
 lib/omit-empty-tools.ts                 a request that declares no tools omits the tools field: a chat-completions upstream refuses an empty array
 lib/ansi-text.ts                        a powershell result's output as styled runs: SGR codes become styles, every other escape is dropped
