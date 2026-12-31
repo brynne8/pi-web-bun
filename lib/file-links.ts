@@ -36,6 +36,22 @@ function isWindowsPath(filePath: string | undefined): boolean {
   return !!filePath && (/^[a-zA-Z]:[\\/]/.test(filePath) || filePath.startsWith("\\\\"));
 }
 
+/** The home folder a path lies in. */
+export const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/][Uu]sers[\\/][^\\/]+)/;
+
+/**
+ * pi's tools and replies write `~/x` (and `~\x` on Windows) from the home folder,
+ * which the page knows from a base path that lies in it; null when it is a `~`
+ * path and neither base names a home folder.
+ */
+function expandHomePath(filePath: string, baseDir: string | undefined, fallbackDir?: string): string | null {
+  const windowsStyle = isWindowsPath(baseDir) || isWindowsPath(fallbackDir);
+  const isTilde = filePath === "~" || filePath.startsWith("~/") || (windowsStyle && filePath.startsWith("~\\"));
+  if (!isTilde) return filePath;
+  const home = baseDir?.match(HOME_FOLDER)?.[0] ?? fallbackDir?.match(HOME_FOLDER)?.[0];
+  return home ? home + filePath.slice(1) : null;
+}
+
 // Git Bash, MSYS2 and Cygwin spell a Windows drive as `/<letter>/…`, and WSL as
 // `/mnt/<letter>/…`; Cygwin's own prefix is `/cygdrive/<letter>/…`. A Windows
 // session's bash tool prints those forms verbatim, so a path quoted from a tool
@@ -91,8 +107,8 @@ export interface FileLinkTarget {
 
 // `:42`, `:42:7` (line and column) or `:10-20` (a range), at the end of a path.
 const LINE_SUFFIX = /:(\d+)(?:([:-])(\d+))?$/;
-// `#L42`, `#L10-L20` or `#L10-20`.
-const LINE_FRAGMENT = /^L(\d+)(?:-L?(\d+))?$/i;
+// `#L42`, `#L10-L20` or `#L10-20`, and GitHub's with columns: `#L10C5`, `#L10C5-L12C8`.
+const LINE_FRAGMENT = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i;
 
 function parseFileLineRange(startText: string, endText = startText): FileLineRange | undefined {
   const start = Number(startText);
@@ -205,8 +221,10 @@ export function resolveLocalFileLink(
   let candidate: string | null = null;
   let candidateKind: "absolute" | "relative" | null = null;
   const decodedHref = safeDecode(cleanHref);
-  const isBackslashUncPath = decodedHref.startsWith("\\\\");
-  const normalizedHref = normalizeFilePathSlashes(decodedHref);
+  const expandedHref = expandHomePath(decodedHref, baseDir, relativeRoot);
+  if (!expandedHref) return null;
+  const isBackslashUncPath = expandedHref.startsWith("\\\\");
+  const normalizedHref = normalizeFilePathSlashes(expandedHref);
   const lowerHref = normalizedHref.toLowerCase();
 
   if (lowerHref.startsWith("/api/") || lowerHref.startsWith("/_next/")) return null;
@@ -255,10 +273,12 @@ export function parsePdfPageFragment(href: string | undefined): number | null {
 /** Resolve a filesystem path without applying URL or source-location syntax. */
 export function resolveLocalFilePath(filePath: string | undefined, baseDir?: string): string | null {
   if (!filePath) return null;
+  const expandedPath = expandHomePath(filePath, baseDir);
+  if (!expandedPath) return null;
 
-  const windowsStyle = isWindowsPath(filePath) || isWindowsPath(baseDir);
+  const windowsStyle = isWindowsPath(expandedPath) || isWindowsPath(baseDir);
   const normalizeSlashes = (value: string) => windowsStyle ? value.replace(/\\/g, "/") : value;
-  const normalizedPath = normalizeSlashes(filePath);
+  const normalizedPath = normalizeSlashes(expandedPath);
   const normalizedBase = baseDir ? normalizeSlashes(baseDir).replace(/\/+$/, "") : undefined;
 
   const isDriveAbsolute = /^[a-zA-Z]:\//.test(normalizedPath);

@@ -68,6 +68,9 @@ export interface ComposerKeyDownDeps<SlashCommand = unknown, AtMatch = unknown, 
   textareaRef?: { current: { scrollHeight?: number; clientHeight?: number; scrollTop?: number } | null };
   onSteer?: (...args: never[]) => void;
   onFollowUp?: (...args: never[]) => void;
+  suggestionShown?: boolean;
+  acceptSuggestion?: () => void;
+  dismissSuggestion?: () => void;
   sendQueued: (mode: "steer" | "followup") => void;
   handleSend: (...args: never[]) => void;
 }
@@ -292,6 +295,19 @@ export function handleComposerKeyDown<SlashCommand, AtMatch, HashMatch>(
     deps.setHistoryActiveIndex(deps.inputHistory.length - 1);
     deps.setHistoryMenuOpen(true);
     return;
+  }
+
+  if (deps.suggestionShown && !isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.key === "Tab" || e.key === "ArrowRight") {
+      e.preventDefault();
+      deps.acceptSuggestion?.();
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      deps.dismissSuggestion?.();
+      return;
+    }
   }
 
   // Esc — or pi's app.interrupt binding — stops the agent when no menu or composition is active.

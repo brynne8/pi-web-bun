@@ -30,6 +30,7 @@ export interface ModelLike {
   provider: string;
   /** Dollars per million tokens. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  contextWindow?: number;
 }
 
 export interface ToolInfo {
@@ -93,9 +94,11 @@ interface SkillLike {
 interface ResourceLoaderLike {
   getSkills(): { skills: SkillLike[] };
   getExtensions?(): {
+    extensions?: readonly { path: string }[];
     errors?: readonly { path: string; error: string }[];
     warnings?: readonly { path: string; warning: string }[];
   };
+  getPrompts?(): { diagnostics?: readonly { type: string; message: string; path?: string }[] };
   getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
 }
 
@@ -160,8 +163,8 @@ export interface ExtensionUiContextLike {
   setEditorText(text: string): void;
   getEditorText(): string;
   addAutocompleteProvider(): void;
-  setEditorComponent(): void;
-  getEditorComponent(): undefined;
+  setEditorComponent(factory: unknown): void;
+  getEditorComponent(): unknown;
   readonly theme: Theme;
   getAllThemes(): unknown[];
   getTheme(name: string): undefined;
@@ -178,6 +181,8 @@ export interface AgentSessionLike {
   readonly autoCompactionEnabled: boolean;
   readonly autoRetryEnabled: boolean;
   readonly model: ModelLike | undefined;
+  /** Under a virtual selection, the physical model of the latest response: its limits apply. */
+  readonly routedModel?: { model: ModelLike };
   readonly modelRuntime: {
     getModel: (provider: string, modelId: string) => ModelLike | undefined;
     refresh: (options?: { allowNetwork?: boolean; providers?: string[]; signal?: AbortSignal }) => Promise<unknown>;

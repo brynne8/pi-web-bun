@@ -1,5 +1,7 @@
 # Background bash tasks
 
+Files: `lib/bash-bg-tasks.ts`, `lib/bg-tasks-settings.ts`, `lib/bg-task-registry.ts`, `hooks/useBgTasks.ts`, `components/ActivityPanel.tsx`.
+
 Opt-in: `bgTasksEnabled: true` in the global settings.json, written only by `PUT /api/tools/settings` (`lib/bg-tasks-settings.ts`; absent reads as disabled). `isBgTasksEnabled()` is read synchronously where the session's `extensionFactories` are built (`lib/rpc-manager.ts`), so the switch takes effect for sessions started afterwards, not for a running one. With it off, `createProjectCommandBashExtension()` registers pi's plain bash tool and none of this exists.
 
 ## Where the tool's rules live

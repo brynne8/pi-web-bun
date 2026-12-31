@@ -29,6 +29,22 @@ test("prompt entities unfold once, never twice", () => {
   assert.equal(decode(""), "");
 });
 
+test("a context file in the prompt carries a key that opens it", () => {
+  const opened = [];
+  const html = renderToStaticMarkup(React.createElement(SystemPromptPanel, {
+    cwd: "/repo",
+    loading: false,
+    onOpenFile: (filePath) => opened.push(filePath),
+    translate: (key, params) => params ? `${key} ${params.name}` : key,
+    prompt: '<project_context>\nInstructions:\n\n<project_instructions path="/repo/AGENTS.md">\nMine\n</project_instructions>\n</project_context>',
+  }));
+  assert.match(html, /class="open-file-key" aria-label="chat.openWrittenFile \.\/AGENTS\.md"/);
+  assert.match(html, /title="\.\/AGENTS\.md"/);
+  assert.match(html, /<details><summary>project_instructions/);
+  assert.match(html, /<details><summary>project_instructions/);
+  assert.deepEqual(opened, []);
+});
+
 test("prompt navigation wraps in either direction and handles no matches", () => {
   assert.equal(nextPromptMatch(0, -1, 3), 2);
   assert.equal(nextPromptMatch(2, 1, 3), 0);

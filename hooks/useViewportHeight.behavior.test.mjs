@@ -69,6 +69,15 @@ test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
     assert.equal(root.dataset.keyboardOpen, "true");
     assert.equal(root.dataset.zoomed, undefined, "an open keyboard is not a zoom");
     assert.deepEqual(scrolls, [[0, 0]], "sizing the shell does not move the page");
+    for (const tagName of ["IFRAME", "BUTTON"]) {
+      document.activeElement = new Element(tagName);
+      viewport.emit("resize");
+      flush(frames);
+      assert.equal(root.dataset.keyboardOpen === "true", tagName === "IFRAME", `a focused ${tagName}`);
+    }
+    document.activeElement = new Element("TEXTAREA");
+    viewport.emit("resize");
+    flush(frames);
 
     assert.equal(properties.get("--app-viewport-top"), "0px");
     viewport.offsetTop = 70;

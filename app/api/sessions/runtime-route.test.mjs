@@ -342,9 +342,10 @@ test("live detail and state routes work without a persisted JSONL file", async (
   const sessionManager = {
     getHeader: () => ({ type: "session", id, cwd: "/tmp", timestamp }),
     getEntries: () => [entry],
-    getEntry: (id) => (id === entry.id ? entry : undefined),
     getEntryCount: () => 1,
+    getEntry: (entryId) => (entryId === entry.id ? entry : undefined),
     getLeafId: () => entry.id,
+    getLeafEntry: () => entry,
     getTree: () => [],
     getSessionName: () => undefined,
     getSessionFile: () => `/tmp/pi-web-live-route-not-persisted-${process.pid}.jsonl`,
@@ -402,9 +403,10 @@ test("context route pages down through a search hit on the branch, and answers n
   const sessionManager = {
     getHeader: () => ({ type: "session", id, cwd: "/tmp", timestamp }),
     getEntries: () => entries,
-    getEntry: (entryId) => entries.find((entry) => entry.id === entryId),
     getEntryCount: () => entries.length,
+    getEntry: (entryId) => entries.find((entry) => entry.id === entryId),
     getLeafId: () => "e1199",
+    getLeafEntry: () => entries[1199],
     getSessionFile: () => `/tmp/pi-web-live-route-not-persisted-${process.pid}.jsonl`,
   };
   globalThis.__piSessions = new Map([[id, {
@@ -472,9 +474,10 @@ test("session detail returns a gzip-compressed response when the client accepts 
   const sessionManager = {
     getHeader: () => ({ type: "session", id, cwd: "/tmp", timestamp }),
     getEntries: () => [entry],
-    getEntry: (id) => (id === entry.id ? entry : undefined),
     getEntryCount: () => 1,
+    getEntry: (entryId) => (entryId === entry.id ? entry : undefined),
     getLeafId: () => entry.id,
+    getLeafEntry: () => entry,
     getTree: () => [],
     getSessionName: () => undefined,
     getSessionFile: () => `/tmp/pi-web-live-route-gzip-${process.pid}.jsonl`,

@@ -36,9 +36,10 @@ import {
 } from "@/lib/html-preview-pick-client";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
 import { pageId, trackEventSource } from "@/lib/page-debug";
+import { openEventStream, type EventStream } from "@/lib/shared-event-source";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLineRange, type FileLinkTarget } from "@/lib/file-links";
 import { splitMarkdownMetadata } from "@/lib/frontmatter";
-import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
+import { jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
 import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { isPlantUmlLang } from "@/lib/plantuml";
@@ -83,7 +84,7 @@ import {
   type FileViewerState,
 } from "@/lib/file-viewer-state";
 
-import { sourceLineClassName } from "@/lib/file-viewer-source";
+import { SOURCE_HIGHLIGHT_MAX_CHARS, sourceLineClassName } from "@/lib/file-viewer-source";
 
 export type { FileViewerState } from "@/lib/file-viewer-state";
 
@@ -346,11 +347,15 @@ export function SourceCodeRenderer({ rows, stylesheet, useInlineStyles, wrapLine
     const lineNumberNode = hasLineNumber ? children[0] : null;
     const contentNodes = hasLineNumber ? children.slice(1) : children;
 
+    // A row whose tokens change in number (the language arriving after plain text, a changed
+    // file read again) mounts anew: React builds its tokens off the page and inserts the row
+    // once. Updated in place, each new token looked past every other new one for its place,
+    // which on one 256 KB line held the page for 16-24 s.
     return (
       <span
         className={sourceLineClassName(firstLine + lineIndex, targetLines)}
         data-line-number={firstLine + lineIndex}
-        key={`source-line-${lineIndex}`}
+        key={`source-line-${lineIndex}-${contentNodes.length}`}
         style={{ display: "flex", minWidth: "100%" }}
       >
         {lineNumberNode && renderSyntaxNode({
@@ -496,10 +501,10 @@ function usePreviewUrl(filePath: string, type: "read" | "preview", sourceSession
  * Either way the viewer opens a new watch; its `connected` reads the file again
  * if it changed meanwhile.
  */
-function useWatchRecovery(): [number, (es: EventSource) => () => void] {
+function useWatchRecovery(): [number, (es: EventStream) => () => void] {
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
-  const supervise = useCallback((es: EventSource) => {
+  const supervise = useCallback((es: EventStream) => {
     let stale: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const reopen = () => {
@@ -737,6 +742,15 @@ type DiffSegment<T> = { hidden: true; count: number | null } | { hidden: false; 
 // is unknown when a gap's is.
 const DIFF_CONTEXT = 3;
 
+/** The characters of a diff's shown lines: Prism's cost follows them (SOURCE_HIGHLIGHT_MAX_CHARS). */
+function shownChars<T>(segments: DiffSegment<T>[], length: (item: T) => number): number {
+  let chars = 0;
+  for (const seg of segments) {
+    if (!seg.hidden) for (const item of seg.items) chars += length(item);
+  }
+  return chars;
+}
+
 function collapseDiff<T extends { type: string }>(
   diff: Array<T | DiffGap>,
   isChange: (item: T) => boolean,
@@ -817,6 +831,9 @@ function DiffGapMarker({ count }: { count: number | null }) {
   );
 }
 
+// Parsing a document takes a few hundred ms, and the viewer renders with every update of the shell.
+const MemoizedMarkdown = memo(ReactMarkdown);
+
 export function DiffView({
   patch,
   wrapLines,
@@ -855,7 +872,8 @@ export function DiffView({
   // Highlight code tokens on every visible line once Prism languages are loaded,
   // but fall back to plain text for oversized diffs (same ceiling as the source
   // view, where react-syntax-highlighter is replaced by a row renderer).
-  const highlight = language !== "text" && prismReady && shown <= SOURCE_HIGHLIGHT_MAX_LINES;
+  const highlight = language !== "text" && prismReady && shown <= SOURCE_HIGHLIGHT_MAX_LINES
+    && shownChars(segments, (line) => line.text.length) <= SOURCE_HIGHLIGHT_MAX_CHARS;
 
   return (
     <div
@@ -967,7 +985,8 @@ export function SplitDiffView({
 
   const { segments, shown } = collapseDiff(rows, isChange);
   // Each row is two highlighted lines: the same budget of lines as one column.
-  const highlight = language !== "text" && prismReady && shown * 2 <= SOURCE_HIGHLIGHT_MAX_LINES;
+  const highlight = language !== "text" && prismReady && shown * 2 <= SOURCE_HIGHLIGHT_MAX_LINES
+    && shownChars(segments, (row) => row.left.text.length + row.right.text.length) <= SOURCE_HIGHLIGHT_MAX_CHARS;
   const cell = (cell: SplitDiffCell, side: "left" | "right", key: string) => (
     <div
       key={key}
@@ -1044,7 +1063,7 @@ function ImageViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
   const [size, setSize] = useState<number | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const syncRequestRef = useRef(0);
   // The version on screen; a reconnect that finds it unchanged loads nothing.
   const shownVersionRef = useRef<string | null>(null);
@@ -1094,7 +1113,7 @@ function ImageViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
         });
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 
@@ -1178,12 +1197,14 @@ function ImageViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
   );
 }
 
-function formatDuration(seconds: number): string {
+/** A recording's length as the browser's own player writes it: 4:07, then 1:04:07. */
+export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds)) return "";
   const totalSeconds = Math.round(seconds);
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = String(totalSeconds % 60).padStart(2, "0");
+  return hours > 0 ? `${hours}:${String(mins).padStart(2, "0")}:${secs}` : `${mins}:${secs}`;
 }
 
 function AudioViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, watchEnabled = true }: Props) {
@@ -1194,7 +1215,7 @@ function AudioViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
   const [size, setSize] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const syncRequestRef = useRef(0);
   // The version on screen; a reconnect that finds it unchanged loads nothing.
   const shownVersionRef = useRef<string | null>(null);
@@ -1244,7 +1265,7 @@ function AudioViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
         });
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 
@@ -1325,7 +1346,7 @@ function VideoViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
   const [size, setSize] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const syncRequestRef = useRef(0);
   // The version on screen; a reconnect that finds it unchanged loads nothing.
   const shownVersionRef = useRef<string | null>(null);
@@ -1375,7 +1396,7 @@ function VideoViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId, wa
         });
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 
@@ -1457,7 +1478,7 @@ function DocumentViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId,
   const [bust, setBust] = useState(0);
   const [size, setSize] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const syncRequestRef = useRef(0);
   // The version on screen; a reconnect that finds it unchanged loads nothing.
   const shownVersionRef = useRef<string | null>(null);
@@ -1536,7 +1557,7 @@ function DocumentViewer({ filePath, cwd, onLocate, onAtMention, sourceSessionId,
         });
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 
@@ -1654,6 +1675,11 @@ export function FileViewer({
   );
 }
 
+/** A file's lines in the header: at least the loaded ones, until its last chunk is in. */
+export function lineCountLabel(loadedLines: number, truncated: boolean): string {
+  return `${loadedLines}${truncated ? "+" : ""} lines`;
+}
+
 function TextFileViewer({
   filePath,
   cwd,
@@ -1688,7 +1714,7 @@ function TextFileViewer({
   const [wrapLines, setWrapLines] = useState(initialWrapLines);
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const contentRequestRef = useRef(0);
   // The version of the content on screen; a reconnect that finds it unchanged
   // keeps what is loaded (Load more chunks, scroll, highlighting).
@@ -1993,7 +2019,7 @@ function TextFileViewer({
       void fetchGitDiff(filePath);
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 
@@ -2164,7 +2190,7 @@ function TextFileViewer({
   }, [needsHtmlFull, data, filePath, sourceSessionId]);
 
 
-  const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text");
+  const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text" && (data?.content.length ?? 0) <= SOURCE_HIGHLIGHT_MAX_CHARS);
   const diffCopyText = useMemo(() => (
     effectiveDisplayMode === "diff" && hasGitDiff && gitDiff?.patch
       ? diffClipboardText(parseUnifiedPatch(gitDiff.patch) ?? [])
@@ -2618,10 +2644,10 @@ function TextFileViewer({
           ? resolveLocalFileLink(href, markdownDirectory, cwd ?? markdownDirectory)
           : null;
         if (!linkedFile || !hasOpenFile) {
-          // Like chat links: a web or app link must not replace Pi Web.
-          return isExternalMarkdownHref(href)
-            ? <a href={href} {...props} target="_blank" rel="noopener noreferrer">{children}</a>
-            : <a href={href} {...props} onClick={jumpToMarkdownFragment}>{children}</a>;
+          // Like chat links: only an in-page link stays in this tab, or it would replace Pi Web.
+          return href?.startsWith("#")
+            ? <a href={href} {...props} onClick={jumpToMarkdownFragment}>{children}</a>
+            : <a href={href} {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
         }
 
         const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -2675,7 +2701,7 @@ function TextFileViewer({
       ? language
       : isBinary
         ? `${t("files.binary")} · ${formatSize(data.size)}`
-        : `${languageLabel} · ${t(lines.length === 1 ? "chat.extensionWidgetLine" : "chat.extensionWidgetLines", { count: lines.length })} · ${formatSize(data.size)}`;
+        : `${languageLabel} · ${lineCountLabel(lines.length, data.truncated)} · ${formatSize(data.size)}`;
   const draftDirty = isFileDraftDirty(draft);
 
   return (
@@ -3007,14 +3033,14 @@ function TextFileViewer({
             style={{ padding: "24px 32px" }}
           >
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
-            <ReactMarkdown
+            <MemoizedMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
               rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={markdownComponents}
             >
               {markdownPreview}
-            </ReactMarkdown>
+            </MemoizedMarkdown>
           </div>
           {quoteActions && (
             <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />

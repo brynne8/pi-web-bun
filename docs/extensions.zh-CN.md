@@ -28,6 +28,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 
 | 插件 | 显示什么 |
 | --- | --- |
+| `npm:@agegr/pi-remote-desktop` | `/desktop`：运行 Pi Web 的 Mac 或 Windows 电脑的画面和声音，可以在手机或另一台电脑上查看和控制 |
 | `npm:@agegr/pi-ask-user` | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
 | `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
 | `npm:@agegr/pi-buddy` | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
@@ -50,6 +51,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 | 交互面板（列表、表单、小游戏） | 输入框上方，可用键盘操作 |
 | 网页卡片 | 聊天里，或右侧标签页 |
 | 模型提供商 | 模型选择器 |
+| 建议的下一条消息（如 `npm:pi-next-prompt`） | 空输入框里的灰字。按 Tab 或 → 填入，按 Esc 关掉；手机上有一个按钮 |
 
 ## 和终端的区别
 
@@ -58,7 +60,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 | 插件的快捷键 | 无效 | 用插件的 `/` 命令 |
 | 启动参数（`pi --xxx`） | 无法传入 | 用插件提供的命令或环境变量 |
 | 接管终端、打开全屏程序 | 不能用，会报错 | 用 Pi Web 自带的终端 |
-| 界面宽度 | 页眉和小部件固定 92 个字符；页脚按页面宽度绘制；面板按屏幕宽度绘制，最多 92 个字符或所请求的宽度 | 窄屏上页眉和小部件显示不全 |
+| 界面宽度 | 页眉和小部件固定 92 个字符；页脚按页面宽度绘制；面板按屏幕宽度绘制，最多 92 个字符或所请求的宽度；请求整个终端的 overlay 占满聊天区域 | 窄屏上页眉和小部件显示不全 |
 | pi 主题 | 无效 | 在 Pi Web 设置里换主题 |
 | 插件自绘的工具、消息样式 | 用 Pi Web 的卡片样式 | 内容不变 |
 | 插件往输入框填内容 | 会替换已有文字 | 先把正在写的内容发出去 |
@@ -127,9 +129,11 @@ Pi Web 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 | `custom` | 输入框上方的面板，按键传给组件 |
 | `setEditorText` | 替换草稿 |
 | `pasteToEditor` | 在光标处插入 |
-| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
+| `setEditorComponent` | 编辑器不显示。它以空内容绘制，收不到按键；画在光标后面的文字以灰字显示在空输入框里，按 Tab 就把这段文字填进草稿 |
+| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
 
 其他限制：
 
 - 组件的 `tui` 没有真实终端。宽度 92 列，`custom()` 另有 40 行。页面上比这更窄的 `custom()` 面板（如手机）会按其能容纳的列数重新渲染，就像 pi 在终端调整大小时那样；`tui.terminal.columns` 也随之变化。页脚按页面页脚栏能容纳的列数绘制，可比 92 列更窄或更宽。
+- 请求整个终端的 overlay（在 pi 的 TUI 中占满屏幕）会改为占满聊天区域：`ctx.ui.custom(factory, { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%" } })`。其 `tui.terminal.columns` 和 `tui.terminal.rows` 就是该区域能容纳的列数和行数（最多 400 列、200 行），窗口大小改变时会重新渲染。其他宽度或高度仍使用常规面板。
 - `registerMessageRenderer`、`renderCall`、`renderResult` 不会运行。要自定义界面，做一张 [web 卡片](./integrations.md#web-cards-for-extension-tools-and-commands)。

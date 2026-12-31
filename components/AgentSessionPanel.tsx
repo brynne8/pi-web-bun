@@ -8,7 +8,7 @@ import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib
 import type { Locale } from "@/lib/i18n/types";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { DeleteConfirm } from "./SessionTree";
-import { TrashIcon } from "./SidebarIcons";
+import { SidePanelIcon, TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
 interface Props {
@@ -189,7 +189,7 @@ export function statusColor(status: SubagentSessionStatus): string {
 export function StatusIcon({ status }: { status: SubagentSessionStatus }) {
   if (status === "running" || status === "starting") {
     return (
-      <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <svg className="animate-spin motion-reduce:animate-none" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
@@ -378,10 +378,7 @@ function AgentRow({
           disabled={selected}
           onClick={onToggleTab}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" />
-            {tabShown && <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" fill="currentColor" />}
-          </svg>
+          <SidePanelIcon size={14} filled={tabShown} />
         </RowSideButton>
       )}
       {onDelete && (

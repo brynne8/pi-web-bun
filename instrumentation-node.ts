@@ -12,6 +12,8 @@ import { pruneBgLogs } from "@/lib/bash-bg-tasks";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { installRuntimeDiagnostics, recordRuntimeDiagnostic, runtimeDiagnosticsDirectory } from "@/lib/runtime-diagnostics";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
+import { closeAllStreamHubs } from "@/lib/stream-hub";
+import { closeAllPageStreams } from "@/lib/page-stream-registry";
 
 export function registerNodeInstrumentation(): void {
   try {
@@ -45,7 +47,11 @@ export function registerNodeInstrumentation(): void {
   subscribeShutdownOutcome(({ signal, phase, graceful, rejectedCleanups }) => {
     recordRuntimeDiagnostic("shutdown", { signal, phase, graceful, rejectedCleanups });
   });
-  onServerShutdown(closeAllAgentEventStreams);
+  onServerShutdown(() => {
+    closeAllAgentEventStreams();
+    closeAllStreamHubs();
+    closeAllPageStreams();
+  });
 
   // Background bash logs are swept from `bgLogPath()` too, but that only runs as a task
   // starts: with the `bgTasksEnabled` switch off, or on a machine that never runs one, a

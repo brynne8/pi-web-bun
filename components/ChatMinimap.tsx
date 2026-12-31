@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, useCallback, useMemo, type ReactNode, type RefObject } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState, useCallback, useMemo, type ReactNode, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import {
   markdownRemarkPlugins,
   normalizeDisplayMath,
   rehypeMath,
 } from "@/lib/markdown";
+import { outlineBlocks } from "@/lib/markdown-blocks";
 import { hasTurnRef, isHiddenCustomMessage } from "@/lib/message-display";
 import { isBackgroundReportMessage } from "@/lib/report-guards";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
@@ -47,19 +48,32 @@ const NAVIGATION_ACTIVE_LOCK_MS = 1600;
 const PREVIEW_WINDOW_RADIUS = 12;
 const STREAM_MEASURE_DELAY = 400;
 
+interface OutlineActions {
+  onHeadingClick?: (headingIndex: number) => void;
+  onAnswerClick?: () => void;
+}
+
+// A turn's DOM targets can change on remeasurement without changing its text.
+// Only the jump buttons need the latest handlers, not the Markdown parser.
+const OutlineActionsContext = createContext<OutlineActions>({});
+
+function PreviewParagraph({ children }: { children?: ReactNode }) {
+  const { onAnswerClick } = useContext(OutlineActionsContext);
+  return <button type="button" className={styles.paragraph} dir="auto" onClick={onAnswerClick}>{children}</button>;
+}
+
 function PreviewHeading({
   level,
   children,
   headingIndex,
-  onClick,
   className,
 }: {
   level: 1 | 2 | 3;
   children: ReactNode;
   headingIndex: number | null;
-  onClick?: (headingIndex: number) => void;
   className: string;
 }) {
+  const { onHeadingClick } = useContext(OutlineActionsContext);
   return (
     <button
       type="button"
@@ -67,10 +81,10 @@ function PreviewHeading({
       dir="auto"
       data-level={level}
       data-preview-heading-index={headingIndex ?? undefined}
-      disabled={headingIndex === null || !onClick}
+      disabled={headingIndex === null || !onHeadingClick}
       onClick={(event) => {
         event.stopPropagation();
-        if (headingIndex !== null) onClick?.(headingIndex);
+        if (headingIndex !== null) onHeadingClick?.(headingIndex);
       }}
     >
       {children}
@@ -157,7 +171,16 @@ export const AssistantOutline = memo(function AssistantOutline({
   onHeadingClick?: (headingIndex: number) => void;
   onAnswerClick?: () => void;
 }) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const actions = useMemo(() => ({ onHeadingClick, onAnswerClick }), [onHeadingClick, onAnswerClick]);
+  return (
+    <OutlineActionsContext.Provider value={actions}>
+      <OutlineMarkdown markdown={markdown} />
+    </OutlineActionsContext.Provider>
+  );
+});
+
+const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
+  const outlineMarkdown = useMemo(() => outlineBlocks(normalizeDisplayMath(markdown)), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
@@ -166,22 +189,13 @@ export const AssistantOutline = memo(function AssistantOutline({
         remarkPlugins={previewRemarkPlugins}
         rehypePlugins={rehypePlugins}
         components={{
-          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
           h4: () => null,
           h5: () => null,
           h6: () => null,
-          p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              dir="auto"
-              onClick={onAnswerClick}
-            >
-              {children}
-            </button>
-          ),
+          p: PreviewParagraph,
           blockquote: () => null,
           ul: () => null,
           ol: () => null,
@@ -192,7 +206,7 @@ export const AssistantOutline = memo(function AssistantOutline({
           code: ({ children }) => <>{children}</>,
         }}
       >
-        {normalizedMarkdown}
+        {outlineMarkdown}
       </ReactMarkdown>
     </div>
   );

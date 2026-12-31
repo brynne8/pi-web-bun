@@ -1,4 +1,4 @@
-import { holdStoredDraft as holdStoredDraftInStore } from "./draft-store.ts";
+import { holdStoredDraft as holdStoredDraftInStore } from "@/lib/draft-store";
 
 // The composer's `/command` run: what it does while it runs, and how the editor gets its
 // focus back once the fieldset is enabled again. Kept out of the component so a test can

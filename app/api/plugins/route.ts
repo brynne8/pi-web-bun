@@ -13,7 +13,7 @@ import {
 import { cwdAccessRefusal, getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";
-import { isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
+import { gitSourceRef, isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
 import { invalidateModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import type {
   PluginDiagnostic,
@@ -102,7 +102,7 @@ function setPackagesDisabled(
   const kept = new Set<string>();
   let changed = false;
   const next = current.map((entry): PackageSource => {
-    const source = getPackageSource(entry);
+    const source = getPackageSource(entry).trim();
     if (!sources.includes(source)) return entry;
     missing.delete(source);
     if (isDisabledPackage(entry) === disabled) return entry;
@@ -120,13 +120,13 @@ function setPackagesDisabled(
         themes: [],
       };
     }
-    if (typeof entry === "string") return source;
+    if (typeof entry === "string") return entry;
     const rest = { ...entry };
     delete rest.extensions;
     delete rest.skills;
     delete rest.prompts;
     delete rest.themes;
-    return Object.keys(rest).length > 1 ? rest : source;
+    return Object.keys(rest).length > 1 ? rest : entry.source;
   });
   if (changed) {
     if (scope === "project") settingsManager.setProjectPackages(next);
@@ -204,8 +204,12 @@ async function setStandaloneExtensionEnabled(
   // overrides (as the TUI's user-scope toggle does) would drop the extension
   // itself, leaving nothing to switch back on. Only overrides go, as in pi's
   // project-scope override (`setProjectTopLevelOverride()`).
+  // pi reads `/` and `\` alike on Windows: an entry left for its other spelling
+  // would still count, and a `-` wins over the `+` added here.
+  const toSlashes = (target: string) => target.split(sep).join("/");
   const next = (settings.extensions ?? []).filter((entry) => (
-    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || entry.slice(1) !== pattern
+    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-"))
+    || toSlashes(entry.slice(1)) !== toSlashes(pattern)
   ));
   next.push(`${enabled ? "+" : "-"}${pattern}`);
   if (scope === "project") settingsManager.setProjectExtensionPaths(next);
@@ -317,13 +321,7 @@ function getConfiguredVersion(source: string): string | undefined {
     return undefined;
   }
 
-  if (source.startsWith("git:") || /^[a-z]+:\/\//.test(source)) {
-    const lastAt = source.lastIndexOf("@");
-    const lastSlash = source.lastIndexOf("/");
-    const lastColon = source.lastIndexOf(":");
-    if (lastAt > Math.max(lastSlash, lastColon)) return source.slice(lastAt + 1) || undefined;
-  }
-  return undefined;
+  return source.startsWith("git:") || /^[a-z]+:\/\//.test(source) ? gitSourceRef(source) : undefined;
 }
 
 function readPackageMetadata(installedPath?: string): { packageName?: string; version?: string; description?: string } {
@@ -591,14 +589,15 @@ export async function POST(req: Request) {
       if (!found) {
         return NextResponse.json({ error: `No matching extension found for ${body.path}` }, { status: 404 });
       }
-    } else if (body.action === "disable") {
+    } else if (body.action === "disable" || body.action === "enable") {
       if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
-      setPackagesDisabled(settingsManager, [source], scope, true);
+      const { missing } = setPackagesDisabled(settingsManager, [source], scope, body.action === "disable");
       await settingsManager.flush();
-    } else if (body.action === "enable") {
-      if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
-      setPackagesDisabled(settingsManager, [source], scope, false);
-      await settingsManager.flush();
+      const [failed] = settingsManager.drainErrors();
+      if (failed) throw new Error(failed.path ? `${failed.path}: ${failed.error.message}` : failed.error.message);
+      if (missing.has(source)) {
+        return NextResponse.json({ error: `No matching package found for ${source}` }, { status: 404 });
+      }
     } else {
       return NextResponse.json({ error: `Unsupported action: ${body.action}` }, { status: 400 });
     }

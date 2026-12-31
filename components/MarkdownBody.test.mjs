@@ -304,7 +304,7 @@ test("keepMathAsText renders no formula, as a thinking card does", () => {
   assert.match(renderMarkdown("Compute $x + y$ first."), /class="katex"/);
   // A ```math fence is the one math form carrying no dollar: an ordinary fence here.
   const fence = renderMarkdown("```math\nx + y\n```", { keepMathAsText: true });
-  assert.match(fence, /markdown-code-lang markdown-code-fold[^>]*>[\s\S]*?math<\/button>/);
+  assert.match(fence, /<span class="markdown-code-lang">math<\/span>/);
   assert.doesNotMatch(fence, /class="katex|markdown-math-display/);
 });
 
@@ -427,6 +427,14 @@ test("opens markdown images in the shared image preview", () => {
   assert.match(localHtml, /<img[^>]+alt="chart"/);
   assert.match(remoteHtml, /<button[^>]+aria-label="Preview image: logo"[^>]*>/);
   assert.match(remoteHtml, /<img[^>]+src="https:\/\/example\.com\/logo\.png"/);
+});
+
+test("local media carries the session id so files outside the allowed roots authorize", () => {
+  const sessionId = "01a2c0cd-bc59-7230-88b7-dd75a3f59e93";
+  const html = renderMarkdown("![ide](/tmp/abm-78022-76006-ide/ide-01.png)\n\n![clip](/tmp/abm-78022-76006-ide/clip.mp4)", { sessionId });
+  const sources = [...html.matchAll(/<img[^>]+src="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(sources, [`/api/files/tmp/abm-78022-76006-ide/ide-01.png?type=read&amp;sessionId=${sessionId}`]);
+  assert.match(html, new RegExp(`<video (?=[^>]*controls="")(?=[^>]*src="/api/files/tmp/abm-78022-76006-ide/clip\\.mp4\\?type=read&amp;sessionId=${sessionId}")[^>]*>`));
 });
 
 test("shows an image at a Windows drive path through the file API (#2159)", () => {

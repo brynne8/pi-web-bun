@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api-types";
 import { useI18n } from "@/hooks/useI18n";
 import { shortenPath } from "@/lib/display-path";
+import { literalWord, splitShellWords } from "@/lib/shell-words";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
@@ -56,9 +57,29 @@ type PluginScope = PluginPackageInfo["scope"];
 type PluginAction = "install" | "remove" | "update" | "disable" | "enable";
 const PLUGIN_SOURCE_EXAMPLES = ["npm:@scope/pi-plugin", "git:https://github.com/user/repo", "/absolute/path/to/plugin"];
 
-function normalizePluginSourceInput(value: string): string {
-  const match = value.trim().match(/^\$?\s*pi\s+install\s+(\S+)\s*$/);
-  return match?.[1] ?? value;
+/**
+ * The source of a pasted `pi install` command, and whether its `-l` asks for the project scope.
+ * The command's words are read as a shell reads them, so a quoted path with spaces is one source;
+ * a path pasted alone loses the quotes Explorer's "Copy as path" puts around it.
+ */
+export function parsePluginSourceInput(value: string): { source: string; local: boolean } {
+  const typed = value.trim();
+  const command = typed.match(/^\$?\s*pi\s+install\s+(.+)$/)?.[1];
+  if (command === undefined) {
+    const quoted = typed.match(/^"(.+)"$/)?.[1];
+    return { source: quoted ?? value, local: false };
+  }
+  const split = splitShellWords(command);
+  const words = split.ok ? split.words.map(literalWord) : [];
+  const sources = words.filter((word) => word !== "-l" && word !== "--local");
+  return sources.length === 1 && sources[0] !== undefined
+    ? { source: sources[0], local: words.length > 1 }
+    : { source: value, local: false };
+}
+
+export function packageLabels({ source, packageName }: Pick<PluginPackageInfo, "source" | "packageName">) {
+  const title = packageName?.trim() || source;
+  return { title, showSource: source !== title && source !== `npm:${title}` };
 }
 
 function packageKey(pkg: Pick<PluginPackageInfo, "source" | "scope">): string {
@@ -299,7 +320,11 @@ function AddPluginPanel({
       placeholder="npm:@scope/package"
       value={source}
       canSubmit={!busy && Boolean(source.trim())}
-      normalizeValue={normalizePluginSourceInput}
+      normalizeValue={(value) => {
+        const parsed = parsePluginSourceInput(value);
+        if (parsed.local) onScopeChange("project");
+        return parsed.source;
+      }}
       onValueChange={onSourceChange}
       onSubmit={onInstall}
       examplesLabel={t("config.examples")}
@@ -353,6 +378,7 @@ function PackageDetail({
   const canCheckForUpdates = pkg.canCheckForUpdates;
   const updateAvailable = updateStatus?.state === "update-available";
   const description = pkg.description?.trim();
+  const { title, showSource } = packageLabels(pkg);
   const reloadReasonId = useId();
 
   return (
@@ -385,7 +411,7 @@ function PackageDetail({
                 whiteSpace: "nowrap",
               }}
             >
-              {pkg.source}
+              {title}
             </span>
           </ConfigDetailHeaderInfo>
 
@@ -487,10 +513,14 @@ function PackageDetail({
             <span style={{ fontSize: 12, color: "var(--danger)" }}>{updateError}</span>
           )}
         </ConfigDetailGridRow>
-        {/* The title is the source; npm:<name> already names the package. */}
-        {!(pkg.packageName && pkg.source.endsWith(pkg.packageName)) && (
+        {showSource && (
+          <ConfigDetailGridRow label={t("config.source")} mono>
+            {pkg.source}
+          </ConfigDetailGridRow>
+        )}
+        {!pkg.packageName?.trim() && (
           <ConfigDetailGridRow label={t("i18n.package")} mono>
-            {pkg.packageName ?? t("i18n.unknown")}
+            {t("i18n.unknown")}
           </ConfigDetailGridRow>
         )}
         {/* A disabled package loads nothing: the Status row says so, and no resource list follows. */}
@@ -898,10 +928,13 @@ export function PluginsConfig({
   }, [cwd, sessionId, t]);
 
   const installPlugin = useCallback(async () => {
-    const source = normalizePluginSourceInput(installSource).trim();
+    const parsed = parsePluginSourceInput(installSource);
+    const source = parsed.source.trim();
     if (!source) return;
+    const scope = parsed.local ? "project" : installScope;
     setInstallSource(source);
-    const key = `${installScope}\0${source}`;
+    setInstallScope(scope);
+    const key = `${scope}\0${source}`;
     setBusyKey(`install:${key}`);
     setActionError(null);
     setActionMessage(null);
@@ -910,11 +943,11 @@ export function PluginsConfig({
       const res = await fetch("/api/plugins", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "install", source, scope: installScope, cwd }),
+        body: JSON.stringify({ action: "install", source, scope, cwd }),
       });
       const next = await readJsonOrThrow<PluginsResponse>(res);
       setData(next);
-      const installed = findInstalledPackage(next.packages, source, installScope);
+      const installed = findInstalledPackage(next.packages, source, scope);
       setSelected(installed ? packageKey(installed) : key);
       setAddMode(false);
       setInstallSource("");
@@ -1028,7 +1061,7 @@ export function PluginsConfig({
                             <ConfigSidebarItem
                               key={key}
                               active={isSelected}
-                              title={pkg.description ?? pkg.source}
+                              title={pkg.description ? `${pkg.source}\n${pkg.description}` : pkg.source}
                               onClick={() => {
                                 setSelected(key);
                                 setAddMode(false);
@@ -1038,7 +1071,7 @@ export function PluginsConfig({
                             >
                               <ConfigStatusDot active={!pkg.disabled} color={statusColor(pkg.status)} />
                               <ConfigSidebarText className={`is-grow${pkg.disabled ? " is-muted" : ""}`}>
-                                {pkg.source}
+                                {packageLabels(pkg).title}
                               </ConfigSidebarText>
                               {updateStatuses[packageKey(pkg)]?.state === "update-available" && (
                                 <span title={t("i18n.updateAvailable")} className="skill-update-indicator">

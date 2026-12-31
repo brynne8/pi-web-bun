@@ -13,6 +13,58 @@ export function getThinkingPreview(thinking: string): string {
   return head.match(/^[^\r\n]{0,240}/u)?.[0].trimEnd() ?? "";
 }
 
+export const THINKING_PIECE_CHARS = 8_000;
+
+/** A piece of a thinking text; `lineBreak`: a "\n" follows it there, left out of the pieces. */
+export interface ThinkingPiece {
+  text: string;
+  lineBreak: boolean;
+}
+
+/**
+ * Cuts a long thinking text at the first line break past each
+ * THINKING_PIECE_CHARS characters, so the expanded block lays it out piece
+ * by piece (#1196). The line break at a cut is left out: the block boundary
+ * stands in for it. One that ends an empty line is never a cut. A piece with
+ * no line break by twice THINKING_PIECE_CHARS is cut there, losing nothing
+ * and never splitting a surrogate pair. A cut depends only on the text
+ * before it, so while thinking streams only the last piece changes. Text that
+ * fits one piece stays one.
+ */
+export function splitThinkingPieces(thinking: string): ThinkingPiece[] {
+  const pieces: ThinkingPiece[] = [];
+  let start = 0;
+  while (thinking.length - start > THINKING_PIECE_CHARS) {
+    const from = start + THINKING_PIECE_CHARS;
+    const hardCut = from + THINKING_PIECE_CHARS;
+    // Searched up to the hard cut only: an unbroken line is not scanned to
+    // its end again for every piece.
+    const window = thinking.slice(from, hardCut + 1);
+    let found = window.indexOf("\n");
+    // Never at a "\n" that ends an empty line: the piece would end in a line
+    // break, and a block draws no line for a trailing one, so that empty line
+    // would be lost.
+    while (found >= 0 && /\n\r?$/.test(thinking.slice(from + found - 2, from + found))) {
+      found = window.indexOf("\n", found + 1);
+    }
+    if (found >= 0) {
+      const lineBreak = from + found;
+      if (lineBreak === thinking.length - 1) break;
+      pieces.push({ text: thinking.slice(start, lineBreak), lineBreak: true });
+      start = lineBreak + 1;
+    } else if (thinking.length > hardCut) {
+      const last = thinking.charCodeAt(hardCut - 1);
+      const cut = last >= 0xd800 && last <= 0xdbff ? hardCut - 1 : hardCut;
+      pieces.push({ text: thinking.slice(start, cut), lineBreak: false });
+      start = cut;
+    } else {
+      break;
+    }
+  }
+  pieces.push({ text: thinking.slice(start), lineBreak: false });
+  return pieces;
+}
+
 /**
  * pi's TUI renders a custom message only when `display` is set; `display: false`
  * is how an extension keeps a message for the model alone. The chat skips it too.
@@ -166,9 +218,8 @@ function visitInferredTurnAnchors(
 }
 
 /**
- * Whether the chat gives the message a scroll ref, which the minimap reads in
- * the same order: assistant replies and the anchors that show. A hidden anchor
- * renders nothing.
+ * Whether the message has a row of its own, one the minimap can scroll to:
+ * assistant replies and the anchors that show. A hidden anchor renders nothing.
  */
 export function hasTurnRef(message: TurnAnchorMessage, isAnchor: boolean): boolean {
   return message.role === "assistant" || (isAnchor && !isHiddenMessage(message));
@@ -228,6 +279,20 @@ export function getDisplayableAssistantBlocks(
   options: DisplayOptions = {},
 ): AssistantContentBlock[] {
   return (message.content ?? []).filter((block) => !isEmptyThinkingBlock(block, options));
+}
+
+/**
+ * Whether the window still had room when the reply ended, so the output limit it hit
+ * was the model's own and compacting would not move it. pi lowers the limit only when
+ * the input, a margin (15% of it, at least 4,096 tokens) and the model's limit do not
+ * fit: such a reply ends past 85% of the window, or 4,096 tokens short of a small one.
+ * The thresholds leave some slack, as pi estimates the input. False while unknown.
+ */
+export function endedWithContextRoom(message: AssistantMessage, contextWindow: number | undefined): boolean {
+  const { usage } = message;
+  if (!usage || !contextWindow) return false;
+  const tokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+  return tokens > 0 && contextWindow - tokens > Math.max(8_192, contextWindow * 0.2);
 }
 
 function isFinalAnswerBlock(block: AssistantContentBlock): boolean {

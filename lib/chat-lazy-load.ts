@@ -1,4 +1,7 @@
-export const VISIBLE_PAGE_SIZE = 50;
+/** The user and assistant messages a read of the history's end holds (the session routes' own default). */
+export const HISTORY_PAGE_SIZE = 50;
+/** The transcript's visible window page, kept for the fork's paging helpers. */
+export const VISIBLE_PAGE_SIZE = HISTORY_PAGE_SIZE;
 export const CHAT_SCROLL_TAIL_TOLERANCE = 8;
 export const CHAT_SCROLL_REATTACH_TOLERANCE = 96;
 
@@ -53,6 +56,42 @@ export function restoreScrollTop(scrollHeight: number, savedDistance: number): n
   return Math.max(0, scrollHeight - savedDistance);
 }
 
+/** A stretch of steps inside a running turn, whose rows are one level down (`components/TranscriptRows.tsx`). */
+export const TRANSCRIPT_STEPS_CLASS = "transcript-steps";
+
+/**
+ * The transcript's rows in order, those inside a stretch of steps with the rest.
+ * With `viewportTop`, a stretch that ends above the view is left out: measuring
+ * a row inside one that is skipped off screen lays the whole stretch out.
+ */
+function* transcriptRowElements(rows: Element, viewportTop = -Infinity): Generator<HTMLElement> {
+  for (const row of Array.from(rows.children) as HTMLElement[]) {
+    if (!row.classList.contains(TRANSCRIPT_STEPS_CLASS)) yield row;
+    else if (viewportTop === -Infinity || row.getBoundingClientRect().bottom > viewportTop + 1) yield* Array.from(row.children) as HTMLElement[];
+  }
+}
+
+/** The row of an entry, if it is on the page and not folded into its turn. */
+export function transcriptEntryRow(rows: Element, entryId: string): HTMLElement | undefined {
+  for (const row of transcriptRowElements(rows)) {
+    if (row.dataset.entryId === entryId) return row;
+  }
+  return undefined;
+}
+
+/** The entry rows and where they are, down to the first below the view's top: what a scroll position is read from. */
+export function transcriptScrollCandidates(rows: Element, viewportTop: number): { entryId: string; top: number; bottom: number }[] {
+  const candidates = [];
+  for (const row of transcriptRowElements(rows, viewportTop)) {
+    const { entryId } = row.dataset;
+    if (!entryId) continue;
+    const { top, bottom } = row.getBoundingClientRect();
+    candidates.push({ entryId, top, bottom });
+    if (top > viewportTop) break;
+  }
+  return candidates;
+}
+
 /**
  * Where the reader is while rows are about to land above them: the entry row at
  * the top of the view, named by its entry id rather than its DOM node, and its
@@ -75,10 +114,10 @@ export function captureScrollAnchor(container: Element, rows: Element): ScrollAn
   const fromTheBottom = { entryId: null, offset: 0, distance };
   if (isScrollAtTail(scrollTop, clientHeight, scrollHeight)) return fromTheBottom;
   const viewportTop = container.getBoundingClientRect().top;
-  for (const row of Array.from(rows.children)) {
+  for (const row of transcriptRowElements(rows, viewportTop)) {
     const rect = row.getBoundingClientRect();
     if (rect.bottom <= viewportTop + 1) continue;
-    const entryId = (row as HTMLElement).dataset.entryId;
+    const { entryId } = row.dataset;
     if (entryId) return { entryId, offset: rect.top - viewportTop, distance };
   }
   return fromTheBottom;
@@ -86,9 +125,7 @@ export function captureScrollAnchor(container: Element, rows: Element): ScrollAn
 
 /** Puts the reader back where they were: their entry row, else by the distance from the bottom. */
 export function restoreScrollAnchor(container: Element, rows: Element, anchor: ScrollAnchor): void {
-  const row = anchor.entryId
-    ? Array.from(rows.children).find((child) => (child as HTMLElement).dataset.entryId === anchor.entryId)
-    : undefined;
+  const row = anchor.entryId ? transcriptEntryRow(rows, anchor.entryId) : undefined;
   if (row) {
     container.scrollTop = Math.max(
       0,
@@ -278,6 +315,15 @@ export function fromLoadedStart<W extends HistoryWindow>(read: W, loaded: Pick<W
   };
 }
 
+/** How many messages an older page put above the ones `shown`; 0 when anything else changed too. */
+export function messagesAddedAbove(
+  shown: Pick<HistoryWindow, "messages" | "entryIds">,
+  now: Pick<HistoryWindow, "messages" | "entryIds">,
+): number {
+  const added = now.entryIds.indexOf(shown.entryIds[0]);
+  return added > 0 && now.messages.length === added + shown.messages.length && now.messages.at(-1) === shown.messages.at(-1) ? added : 0;
+}
+
 // Older history, page by page. The cursor of the older page asked for last is
 // kept until the next cursor renders: the page lands, and loadingOlderRef
 // clears, a moment before that render, and an observer report in between still
@@ -312,21 +358,23 @@ export interface HistorySentinelState {
   historyCursor: string | null | undefined;
   /** Read when the sentinel shows. */
   sessionId: () => string | null | undefined;
-  setVisibleCount: (update: (current: number) => number) => void;
+  setVisibleCount?: (update: (current: number) => number) => void;
   loadOlderPage: (sessionId: string, before: string) => Promise<unknown>;
 }
 
-/** The sentinel's IntersectionObserver report: widen the window, or load the next page of older messages. */
+/** The sentinel's IntersectionObserver report: load the next page of older messages. */
 export function onHistorySentinel(entries: readonly { isIntersecting: boolean }[], state: HistorySentinelState): void {
   const { loadingOlderRef } = state;
-  if (!entries[0]?.isIntersecting) return;
+  // One callback can carry several reports, oldest first: a landed page pushed the
+  // sentinel out of view and the reader was back at the top before it ran. The
+  // last is where the sentinel is now, and no other report comes while it stays.
+  if (!entries[entries.length - 1]?.isIntersecting) return;
   // Skip while a page is already loading.
   if (loadingOlderRef.current) return;
   if (!state.hasEarlierMessages) {
-    // Everything is loaded, yet the sentinel shows: the messages render as
-    // more rows than the window holds (an answer and its thinking are
-    // two), so widen the window. The observer is renewed with it, in case
-    // the sentinel stays in view.
+    // Everything is loaded, yet the sentinel shows: the window grows over rows
+    // still hidden instead of fetching again.
+    if (!state.setVisibleCount) return;
     state.captureScrollAnchor();
     state.setVisibleCount((current) => getNextVisibleCount(current));
     return;

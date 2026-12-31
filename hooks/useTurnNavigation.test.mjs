@@ -7,7 +7,7 @@ import { createJiti } from "jiti";
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, tryNative: false, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
-const { useTurnNavigation } = await jiti.import("./useTurnNavigation.ts");
+const { getUserPreview, useTurnNavigation } = await jiti.import("./useTurnNavigation.ts");
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };
 
@@ -25,6 +25,8 @@ const scrollContainer = {
   },
 };
 
+// Each message's row on the page, as ChatWindow's messageRefs holds them.
+const rowsOf = (messages) => ({ messageRefs: { current: messages.map((_, index) => box(index * 100)) }, onRevealHistory() {} });
 const user = (text) => ({ role: "user", content: text });
 const call = (id) => ({ role: "assistant", content: [{ type: "toolCall", toolCallId: id, toolName: "bash", input: {} }] });
 const result = (id) => ({ role: "toolResult", toolCallId: id, toolName: "bash", content: [], isError: false });
@@ -38,10 +40,9 @@ test("a turn gathers the entry labels of all its messages, its tool results' too
     messages,
     turnAnchors,
     messageLabels,
-    messageRefs: { current: messages.map((_, index) => box(index * 100)) },
+    ...rowsOf(messages),
     scrollContainer,
     getStreamingMessage: () => null,
-    onRevealHistory() {},
   });
   assert.deepEqual(hook.result.allNodes.map((node) => node.targetTurn.labels), [["prompt", "tool result", "answer"], []]);
   hook.unmount();
@@ -52,11 +53,18 @@ test("without labels every turn has none", () => {
   const hook = renderHook((props) => useTurnNavigation(props), {
     messages,
     turnAnchors: [true, false],
-    messageRefs: { current: messages.map((_, index) => box(index * 100)) },
+    ...rowsOf(messages),
     scrollContainer,
     getStreamingMessage: () => null,
-    onRevealHistory() {},
   });
   assert.deepEqual(hook.result.allNodes.map((node) => node.targetTurn.labels), [[]]);
   hook.unmount();
+});
+
+test("a turn's preview names a skill and a quoted session as the sidebar does", () => {
+  const skill = '<skill name="docx" location="/skills/docx/SKILL.md">\nReferences are relative to /skills/docx.\n\nSkill body\n</skill>\n\nwrite a letter';
+  const quoted = 'compare with\n\n<session-reference title="Fix login" id="1" path="/s.jsonl" messages="2" omitted="0">\nUser: hi\n</session-reference>';
+  assert.equal(getUserPreview({ role: "user", content: skill }), "/skill:docx write a letter");
+  assert.equal(getUserPreview({ role: "user", content: [{ type: "text", text: quoted }] }), "compare with\n\n#Fix login");
+  assert.equal(getUserPreview({ role: "user", content: "a <skill> in words" }), "a <skill> in words");
 });

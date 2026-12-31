@@ -75,12 +75,23 @@ something goes. `lib/doc-inventory.test.mjs` holds it to the tree — a line nam
 file on disk has its line, and a route's methods are read back from what its file exports — so a rename that
 forgets the listing is a failing test rather than a stale map. Anything the listing does not name is found by
 name: `ls lib components hooks` and a grep for the symbol.
+- **Performance**: cost follows what changed, not how much there is. Sessions reach thousands of steps, with dozens of projects and runs at once. Before adding work to an event, a poll or a render, ask:
+  - Does one more message or row recompute or re-render the old ones?
+  - Does one change send the whole list or text again?
+  - Does it run while the page is hidden, the panel is closed or nobody listens, without needing to?
+  - Is the same file or response read twice?
+  - What stops it at 100 times the size: a cap, a page, an expiry?
+
+  Measure before and after, on a production build with long sessions. Where data is small or the action rare, just recompute: a cache or a delta can disagree with its source.
+
+Held by checks rather than prose: old Safari (`app/build-targets.test.mjs`, the lookbehind rule in `eslint.config.mjs`), pinned pi packages (`lib/pi-packages.test.mjs`), status colors (`app/status-color-contrast.test.mjs`), the site's download links (`site/site.test.mjs`), and the source paths these notes name (`lib/agent-docs.test.mjs`).
+
 
 ---
 
 ## Topic Notes
 
-Design decisions and traps live in `docs/agents/`, one note per area. Read every note whose files a change touches before making it. Add new notes to the area's file, not here.
+Design decisions and traps live in `docs/agents/`, one note per area; the reasons behind the larger ones in `docs/adr/`. Before changing a file, search the notes for its name without folder or extension (for a route, its area, such as `api/files`) and read the sections that name it:
 
 - [sessions.md](docs/agents/sessions.md): AgentSession lifecycle, `!` commands, fork and branching, session file reads and rewrites, SSE reconnect and running state, history caches, the Debug panel. Files: `lib/rpc-manager.ts`, `lib/agent-session-wrapper.ts`, `lib/extension-ui-host.ts`, `lib/extension-frame.ts`, `lib/rpc-session-lifecycle.ts`, `lib/startup-issues.ts`, `lib/session-reader.ts`, `lib/session-fork*.ts`, `lib/session-file-write.ts`, `lib/session-delete.ts`, `lib/normalize.ts`, `lib/types.ts`, `lib/image-content.ts`, `lib/history-image-response.ts`, `lib/idle-message-read.ts`, `lib/session-view-cache.ts`, `lib/session-view-prefetch.ts`, `lib/highlight-queue.ts`, `hooks/useAgentSession.ts`, `hooks/useExtensionUi.ts`, `lib/agent-event-connection.ts`, `app/api/agent/**`, `app/api/sessions/**`, `components/BranchNavigator.tsx`, `lib/entry-labels.ts`, `components/EntryLabel.tsx`, `lib/debug-*.ts`, `lib/chat-toolbar-feed.ts`, `lib/agent-events.ts`, `app/debug-panel.css`, `app/session-info.css`, `lib/stream-client.ts`, `lib/page-stream-registry.ts`, `lib/page-debug.ts`, `lib/file-watch-registry.ts`, `components/ActivityDiagnostics.tsx`, `components/debug-panel-state.ts`.
 - [chat-transcript.md](docs/agents/chat-transcript.md): the chat transcript's rendering (messages, tool cards and their SSE events, Markdown, code, math, diagrams, notices, streaming, turn grouping, row performance) and the composer's focus and auto-grow. Files: `components/MessageView.tsx`, `lib/message-display.ts`, `lib/message-keys.ts`, `lib/patch.ts`, `components/FileViewer.tsx` (diffs), `lib/file-viewer-source.ts`, `components/MarkdownBody.tsx`, `lib/markdown.ts`, `lib/markdown-blocks.ts`, `lib/streaming-message.ts`, `hooks/useStreamingSelector.ts`, `hooks/useSkipOffscreenRows.ts`, `hooks/useOffscreenCollapse.ts`, `hooks/useFoldInPlace.ts`, `lib/scroll-parent.ts`, `lib/turn-duration.ts`, `lib/tool-clock.ts`, `lib/step-start.ts`, `lib/tool-fields.ts`, `lib/tool-result-display.ts`, `components/MermaidBlock.tsx`, `components/HighlightedText.tsx`, `components/SvgBlock.tsx`, `lib/prism-languages.ts`, `lib/prism-language-table.ts`, `hooks/usePrismLanguages.ts`, `components/CodemodeToolView.tsx`, `components/ExpandableBlock.tsx`, `components/ExtensionStatusBar.tsx`, `components/ExtensionWidgets.tsx`, `components/CustomUiKeyInput.tsx`, `hooks/useTerminalColumns.ts`, `lib/extension-ui-theme.ts`, `components/AnsiText.tsx`, `lib/transcript-notices*.ts`, `lib/notice-queue.ts`, `hooks/useNoticeQueue.ts`, `components/TranscriptNotices.tsx`, `app/api/notices/**`, `lib/draft-store.ts`, `components/ChatWindow.tsx`, `lib/chat-lazy-load.ts`, `lib/chat-drop.ts`, `hooks/useTranscriptScroll.ts`, `components/ChatInput.tsx`, `lib/composer-*.ts`, `hooks/useTokenMenu.ts`, `lib/file-fuzzy.ts`, `lib/at-path.ts`, `hooks/useDebouncedQuery.ts`.
@@ -99,19 +110,17 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
 - [phone-access.md](docs/agents/phone-access.md): `pi-web --phone-access` — the EasyTier tunnel, the setup page and its QR, the TLS gate and login code, and how the launcher finds easytier-core (ADR 0010). Files: `bin/phone-access-launch.cjs`, the phone access wiring in `bin/pi-web.cjs` and `bin/pi-web-options.cjs`, `packaging/phone-access/**`, `packaging/locales/**`, `packaging/easytier/**`.
 - [client-platform.md](docs/agents/client-platform.md): global shortcuts, how the top bar's panels close, hover and opening motion, the mobile keyboard and viewport, page panning after pinch zoom, the swipe that opens Sessions on a phone, the sidebar's open state in the address and what a closed one stops doing, the top bar's session title while the sidebar is hidden, the terminal (shell, keys, paste, theme, font size), the completion sound and the notification switches, the parts loaded when first opened, the launcher. Files: `hooks/useKeyboardShortcuts.ts`, `lib/interrupt-key.ts`, `lib/pi-keybindings.ts`, `app/api/keybindings/**`, `lib/top-panel-dismiss.ts`, `hooks/useBackToClose.ts`, `lib/back-entries.ts`, `hooks/useSessionSwipe.ts`, `instrumentation-client.ts`, `hooks/useViewportHeight.ts`, `lib/composer-paste.ts`, `hooks/useAudio.ts`, `lib/done-chime.ts`, `lib/notification-preferences.ts`, `hooks/useNotificationPreferences.ts`, `lib/push-client.ts`, `lib/web-push.ts`, `app/api/push/**`, `lib/page-part.ts`, the Motion block of `app/globals.css`, `applyDomTheme()` in `hooks/useTheme.ts`, `terminalShell()` in `lib/terminal-manager.ts`, `lib/terminal-stream.ts`, `app/api/terminal/events/route.ts`, `components/TerminalExtraKeys.tsx`, `lib/terminal-extra-keys.ts`, `lib/terminal-touch-paste.ts`, `lib/terminal-theme.ts`, `hooks/useTerminalTheme.ts`, `terminalFontSize()` in `hooks/useChatAppearance.ts`, the keyboard-open CSS, `bin/browser-opener.cjs`, the browser opening in `bin/pi-web.cjs`, `bin/process-lifecycle.cjs`, `lib/server-process.ts`.
 
+- [background-bash.md](docs/agents/background-bash.md): background bash tasks: the opt-in handoff, tool rules, logs and reports.
+- [bg-runs.md](docs/agents/bg-runs.md): `list_bg_runs`: the unified background command and subagent run listing.
+- [design.md](docs/agents/design.md): the fork design layer and tokens in `app/new_design.css`.
+- [get-result.md](docs/agents/get-result.md): `get_result`: one fetch tool for background commands and subagent reports.
+- [packages.md](docs/agents/packages.md): pi packages as the standard way to extend pi-web.
+- [pending-notifications.md](docs/agents/pending-notifications.md): the pending background results index and `await_results`.
+- [tests.md](docs/agents/tests.md): the test runners, CI and Bun differences.
+
 ---
 
 ## Old Safari (iOS 16.2)
 
 - `/` renders entirely on the client, so one script chunk the browser cannot parse is a blank page. Vite 8's baseline is newer than Safari 16.2, so `vite.config.ts` sets `build.target: "safari16.2"`, which lowers class `static {}` blocks and the rest of the client graph for it. A dependency's pre-bundled code skips that lowering unless `transpilePackages` in `next-config.ts` names it: mermaid and `@mermaid-js/parser` are listed for their lazy diagram chunks. The `browserslist` entries in `package.json` stay as they are; `build.target` is what Vite compiles for.
 - Never write a RegExp lookbehind (`(?<=`, `(?<!`) in client code: Vite's transform does not downlevel it and Safari parses it only from 16.4. `lib/markdown.ts` emulates its leading lookbehinds with `replaceNotPrecededBy()`. A dependency's lookbehind gets the same treatment one step away from the browser: `lib/gfm-autolink-lookbehind-loader.cjs` rewrites every pattern of `mdast-util-gfm-autolink-literal` (remark-gfm's autolink literals — URLs, `mailto:`, xmpp addresses, bare emails, all four of them since 2.1.x) that opens with one. Each pattern is rebuilt from its own source, which carries no lookbehind — one built with `new RegExp("(?<=…)")` would fail where the literal failed to parse, only later — and the lookbehind's decision moves into the pair's find function, reading the text before the match and returning false, which makes find-and-replace retry one character later: what a failing lookbehind does to the engine. The plugin in `vite.config.ts` applies that rewrite to the dependency's source (`optimizeDeps.exclude` keeps it out of the pre-bundle) and fails the build when a pattern changes upstream or arrives with a lookbehind nobody has written a guard for.
-
-<!-- BEGIN:nextjs-agent-rules -->
-
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->

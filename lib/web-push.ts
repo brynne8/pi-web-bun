@@ -5,6 +5,8 @@ import { writePrivateFileAtomicSync } from "./atomic-file.ts";
 import { enLocale } from "./i18n/messages/en.ts";
 import { getLocalePlugin } from "./i18n/registry.ts";
 import type { NotificationKind } from "./notification-preferences.ts";
+import { MAX_NOTIFICATION_BODY_CHARS } from "./notification-reply.ts";
+import { publishPush, type PushPayload } from "./push-feed.ts";
 import { getAgentDir } from "./session-reader.ts";
 import { sliceText } from "./text-cut.ts";
 
@@ -35,6 +37,8 @@ interface WebPushEnvironment {
   loadState: () => PushStateFile | null;
   saveState: (state: PushStateFile) => void;
   generateVapidKeys: () => PushStateFile["vapidKeys"];
+  /** The pages that listen get it too, with or without a subscription. */
+  publish: typeof publishPush;
 }
 
 export interface WebPushNotifier {
@@ -44,24 +48,16 @@ export interface WebPushNotifier {
   removeSubscription: (endpoint: string) => void;
   /**
    * A run ended: `title` (the session's title, sessionNotificationTitle()) titles it, else it reads
-   * "Session complete"; the body says whether the run `failed`, never what the error was.
+   * "Session complete"; the body is how its `reply` begins (runNotice()), without one that the task
+   * finished, and for a run that `failed` only that, never what the error was.
    */
-  notifySessionComplete: (sessionId: string, title?: string, failed?: boolean) => Promise<void>;
+  notifySessionComplete: (sessionId: string, title?: string, failed?: boolean, reply?: string) => Promise<void>;
   /**
    * A run waits on a dialog: the session's title titles it (else "Pi needs your attention"),
    * what the dialog asks is the body (else "An extension is waiting for your input.").
    */
   notifySessionWaiting: (sessionId: string, title: string | undefined, requestId: string, message: string) => Promise<void>;
 }
-
-/**
- * What the service worker shows. `renotify: false`: the tag names one event, so a notification
- * already showing it (the page's own, from its stream) is replaced without a second alert.
- */
-type PushPayload = { title: string; body: string; url: string; tag: string; renotify?: false };
-
-/** Longest body sent: a notification shows a line or two, and a push payload is capped at 4 KB. */
-const MAX_PUSH_BODY_CHARS = 160;
 
 function stateFilePath(): string {
   return join(getAgentDir(), "web-push.json");
@@ -116,6 +112,7 @@ function getDefaultEnvironment(): WebPushEnvironment {
       writePrivateFileAtomicSync(path, JSON.stringify(state));
     },
     generateVapidKeys: () => webpush.generateVAPIDKeys(),
+    publish: publishPush,
   };
 }
 
@@ -169,10 +166,10 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
       state.subscriptions = kept;
       saveState();
     },
-    notifySessionComplete(sessionId, title, failed = false) {
+    notifySessionComplete(sessionId, title, failed = false, reply) {
       return sendAll("turnComplete", (locale) => ({
         title: title ?? localeText(locale, "sessionComplete"),
-        body: localeText(locale, failed ? "taskFailed" : "taskFinished"),
+        body: failed ? localeText(locale, "taskFailed") : reply || localeText(locale, "taskFinished"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         tag: `pi-session-complete:${sessionId}`,
       }));
@@ -180,7 +177,7 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
     notifySessionWaiting(sessionId, title, requestId, message) {
       return sendAll("needsInput", (locale) => ({
         title: title ?? localeText(locale, "attentionNeeded"),
-        body: sliceText(message.trim(), 0, MAX_PUSH_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
+        body: sliceText(message.trim(), 0, MAX_NOTIFICATION_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         // The page's own notification for this dialog (AppShell's handleAttentionNeeded) has the
         // same tag: one question, one alert.
@@ -191,10 +188,11 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
   };
 
   /**
-   * One push per subscription that wants `kind`, in its locale; a subscription the push service
-   * no longer knows is dropped.
+   * To the open pages at once, then one push per subscription that wants `kind`, in its locale; a
+   * subscription the push service no longer knows is dropped.
    */
   async function sendAll(kind: NotificationKind, payloadFor: (locale: string) => PushPayload): Promise<void> {
+    environment.publish(kind, payloadFor);
     let pruned = false;
     for (const subscription of state.subscriptions.filter((s) => subscriptionWants(s, kind))) {
       try {
@@ -238,9 +236,9 @@ export function removeSubscription(endpoint: string): Promise<void> {
   return getNotifier().then((notifier) => notifier.removeSubscription(endpoint));
 }
 
-export async function notifySessionComplete(sessionId: string, title?: string, failed?: boolean): Promise<void> {
+export async function notifySessionComplete(sessionId: string, title?: string, failed?: boolean, reply?: string): Promise<void> {
   const notifier = await getNotifier();
-  await notifier.notifySessionComplete(sessionId, title, failed);
+  await notifier.notifySessionComplete(sessionId, title, failed, reply);
 }
 
 export async function notifySessionWaiting(sessionId: string, title: string | undefined, requestId: string, message: string): Promise<void> {

@@ -1,5 +1,7 @@
 # Tests
 
+Files: `package.json`, `.github/workflows/ci.yml`, `lib/agent-docs.test.mjs`.
+
 `bun run test` (`bun test --isolate`, what `npm test` runs too) is the target and the only runner a push waits on; `npm run test:node` is Node's runner, CI's second opinion, and the only one upstream has. Compare failures, never totals: Node counts subtests and suites of its own accord, so the same tree reports a different number of tests on each runner.
 
 GitHub CI runs on pushes to `main` and `dev`, and on pull requests (`.github/workflows/ci.yml`). A `dev` push therefore runs the same checks and browser jobs before it is merged; watching a push to any other branch requires a pull request.

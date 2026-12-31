@@ -5,14 +5,17 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
+import { displayPathWithin } from "@/lib/display-path";
 import { ActionIcon } from "./ActionIcon";
-import { CheckIcon, CloseIcon, SearchIcon } from "./SidebarIcons";
+import { CheckIcon, CloseIcon, SearchIcon, SidePanelIcon } from "./SidebarIcons";
 import { usePanelScroll, type ReadingProps } from "./panel-reading";
 import type { Translate } from "@/lib/i18n/types";
 
 interface Props extends ReadingProps {
   actionsHost?: HTMLDivElement | null;
+  cwd?: string | null;
   loading: boolean;
+  onOpenFile?: (filePath: string) => void;
   prompt: string | null;
   translate: Translate;
 }
@@ -103,7 +106,7 @@ class PromptMarkdown extends Component<{ text: string }> {
   }
 }
 
-const PromptDocument = memo(function PromptDocument({ prompt }: { prompt: string }) {
+const PromptDocument = memo(function PromptDocument({ prompt, cwd, onOpenFile, translate }: { prompt: string; cwd?: string | null; onOpenFile?: (filePath: string) => void; translate: Translate }) {
   function render(start: number, end: number, sections: PromptSection[]) {
     const nodes: ReactNode[] = [];
     function prose(until: number) {
@@ -114,9 +117,30 @@ const PromptDocument = memo(function PromptDocument({ prompt }: { prompt: string
       prose(section.start);
       const name = section.children.find(child => child.name === "name");
       const hint = section.attributes || (name && prompt.slice(name.body, name.end).trim());
+      const instructionPath = section.name === "project_instructions"
+        ? decodePromptEntities(/\bpath="([^"]*)"/.exec(section.attributes)?.[1] ?? "")
+        : "";
+      const instructionName = instructionPath ? displayPathWithin(instructionPath, cwd ?? "") : "";
       nodes.push(
         <details key={section.start}>
-          <summary>{section.name}{hint && <span> {decodePromptEntities(hint)}</span>}</summary>
+          <summary>
+            {section.name}{hint && <span> {decodePromptEntities(hint)}</span>}
+            {instructionPath && onOpenFile && (
+              <button
+                type="button"
+                className="open-file-key"
+                aria-label={translate("chat.openWrittenFile", { name: instructionName })}
+                title={instructionName}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onOpenFile(instructionPath);
+                }}
+              >
+                <SidePanelIcon size={14} />
+              </button>
+            )}
+          </summary>
           <div className="prompt-section">{render(section.body, section.end, section.children)}</div>
         </details>,
       );
@@ -145,7 +169,7 @@ export function nextPromptMatch(index: number, delta: number, count: number) {
   return count ? (index + delta + count) % count : 0;
 }
 
-function PromptReader({ prompt, translate: t, actionsHost, readingRef }: Omit<Props, "prompt" | "loading"> & { prompt: string }) {
+function PromptReader({ prompt, translate: t, actionsHost, cwd, onOpenFile, readingRef }: Omit<Props, "prompt" | "loading"> & { prompt: string }) {
   const text = useMemo(() => decodePromptEntities(prompt), [prompt]);
   const [query, setQuery] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -225,7 +249,7 @@ function PromptReader({ prompt, translate: t, actionsHost, readingRef }: Omit<Pr
       )}
       <div className="system-prompt-scroll" tabIndex={0} ref={scroll}>
         <div className="system-prompt-text">
-          <div hidden={!!query}><PromptDocument prompt={prompt} /></div>
+          <div hidden={!!query}><PromptDocument prompt={prompt} cwd={cwd} onOpenFile={onOpenFile} translate={t} /></div>
           {query && <div className="prompt-plain">{parts.map((part, i) => (
             <Fragment key={i}>
               {part}

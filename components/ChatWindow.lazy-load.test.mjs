@@ -7,6 +7,7 @@ import {
   forgetRequestedCursor,
   getNextVisibleCount,
   loadOlderHistoryPage,
+  messagesAddedAbove,
   nextRequestedCursor,
   nextVisibleCountForHead,
   olderPageRequest,
@@ -91,8 +92,8 @@ function mount({ hasEarlierMessages, landed = true }) {
   return {
     calls,
     context,
-    reachTop: async () => {
-      observed([{ isIntersecting: true }]);
+    reachTop: async (reports = [true]) => {
+      observed(reports.map((isIntersecting) => ({ isIntersecting })));
       await new Promise((resolve) => setImmediate(resolve));
     },
     render: (cursor) => {
@@ -110,6 +111,31 @@ async function reachTop(state) {
 }
 
 const cursors = (calls) => calls.loads.map((args) => args[2]);
+
+
+test("only an older page put above the same messages counts as added above", () => {
+  const history = (...ids) => ({ messages: ids.map((id) => messages[id]), entryIds: ids });
+  const messages = Object.fromEntries(["a", "b", "c", "d", "e"].map((id) => [id, { id }]));
+  const shown = history("c", "d");
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "d")), 2);
+  assert.equal(messagesAddedAbove(shown, shown), 0);
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "d", "e")), 0, "a new message below lands at once");
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "e")), 0, "another branch");
+  assert.equal(messagesAddedAbove(shown, history("a", "b")), 0, "none of them left");
+  assert.equal(messagesAddedAbove(shown, { ...history("a", "c", "d"), messages: [messages.a, messages.c, { id: "d" }] }), 0, "read again");
+  assert.equal(messagesAddedAbove(history(), history("a", "b")), 0, "the first messages");
+});
+
+test("a callback with several reports acts on the last, where the sentinel is now", async () => {
+  // A page landed and pushed the sentinel out, and the reader went back to the top at once.
+  const back = mount({ hasEarlierMessages: true });
+  await back.reachTop([false, true]);
+  assert.deepEqual(cursors(back.calls), ["older"]);
+
+  const gone = mount({ hasEarlierMessages: true });
+  await gone.reachTop([true, false]);
+  assert.deepEqual(cursors(gone.calls), []);
+});
 
 test("the observer widens the window when every message is loaded", async () => {
   assert.deepEqual(await reachTop({ hasEarlierMessages: false }), { visibleCount: 100, loads: [], anchors: 1 });

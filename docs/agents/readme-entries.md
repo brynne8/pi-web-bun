@@ -1,5 +1,7 @@
 # Writing a README feature entry
 
+Files: `README.md`, `docs/README.zh-CN.md`, `docs/agents/readme-entries.md`.
+
 `README.md` → *Differences from upstream* → *Features this fork adds* is a list of what a reader gets. `docs/agents/` owns why and how. An entry is the feature, not the work behind it: what someone sees, then one sentence on what upstream does instead, then the note link. Nothing else — no reason, no mechanism, no narrative.
 
 - **One claim per bold title.** A headline like "…and the turn ends once" reads as a claim that upstream ends a turn several times, which it does not: the repetition it argued against came from this fork's own intermediate design. A reader compares us with upstream, never with our drafts, so a headline that sells a fix to our own earlier bug is both confusing and not a difference at all.

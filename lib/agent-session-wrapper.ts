@@ -3,7 +3,7 @@
 // registry that keeps these wrappers, and the routes' entry points, stay in rpc-manager.ts.
 
 import { refusal } from "./errors.ts";
-import { type ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { getAgentDir, SessionManager, Theme, type ModelRuntime, type SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -22,6 +22,8 @@ import { findDeferredModel } from "./deferred-provider-models.ts";
 import { isBlockingExtensionUiRequest } from "./extension-ui-queue.ts";
 import { liveOutputPreview } from "./message-display.ts";
 import { isRecord } from "./is-record.ts";
+import { memoBySessionState } from "./session-entry-fold.ts";
+import { runNotice } from "./notification-reply.ts";
 import { createProjectCommandOperationsForShell } from "./project-command-env.ts";
 import { cacheSessionPath, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, openSessionManager, readLatestSessionEntryId, resolveSessionPath } from "./session-reader.ts";
 import { appendSessionNameSource } from "./session-name-source.ts";
@@ -30,13 +32,17 @@ import { computeLiveSessionTotalActiveMs } from "./session-timing.ts";
 import { getProjectTrustStatus } from "./project-trust.ts";
 import { hasActiveSessionLivenessProvider } from "./session-liveness.ts";
 import { type AgentSessionLike, type ExtensionUiContextLike, type NavigateTreeOptions, type ToolInfo } from "./pi-types.ts";
-import { type BlockingExtensionUiRequest, type ExtensionUiRequest, type ExtensionUiResponse, type ExtensionWidgetItem, type SessionEntry, type SessionMessageEntry, type TextContent, type WebCardOnRequest } from "./types.ts";
+import { type BlockingExtensionUiRequest, type ExtensionUiRequest, type ExtensionUiResponse, type ExtensionWidgetItem, type NestedToolCall, type SessionEntry, type SessionMessageEntry, type TextContent, type WebCardOnRequest } from "./types.ts";
+import type { CustomUiInput } from "./custom-ui-input.ts";
+import type { ServerAgentEvent } from "./agent-events.ts";
 import { extensionUiTheme } from "./extension-ui-theme.ts";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
+import { ExtensionEditor } from "./extension-editor.ts";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, DEFAULT_CUSTOM_UI_ROWS, MAX_CUSTOM_UI_COLUMNS, MAX_FULLSCREEN_CUSTOM_UI_COLUMNS, MAX_FULLSCREEN_CUSTOM_UI_ROWS, MIN_CUSTOM_UI_COLUMNS, MIN_FULLSCREEN_CUSTOM_UI_ROWS, type HeadlessCustomUiTui } from "./custom-ui-terminal.ts";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, type ExtensionFrameFactory, type GitBranchSource, prepareGitBranchSource } from "./extension-frame.ts";
 import { type RailNotificationEvent } from "./background-notifications.ts";
 import { pendingNotificationsFor } from "./pending-notifications.ts";
 import { rememberWebCards, resolveWebCardModule, resolveWebCards, WebPluginHost, type WebCard, type WebCardClaim, type WebCardModuleRef, type WebCardPlacement } from "./web-plugins.ts";
+import { WebCardChannels, type WebCardConnect } from "./web-card-channel.ts";
 import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell.ts";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents.ts";
 import { hasSideMetadata } from "./side-session.ts";
@@ -51,7 +57,7 @@ import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command.ts
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire.ts";
 import { retryTransientErrors } from "./retry-transient-errors.ts";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues.ts";
-import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSessionPrices } from "./transcript-notices-server.ts";
+import { collectLiveSessionNotices, readNoticeSettings, shownNotices } from "./transcript-notices-server.ts";
 import { readSessionToolSelection } from "./session-tool-selection.ts";
 import { isThinkingLevel } from "./thinking-levels.ts";
 import { recordSessionClosed } from "./rpc-session-lifecycle.ts";
@@ -91,9 +97,9 @@ type RecalledPrompts = {
 };
 /**
  * `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan.
- * `failed`: the run ended on an error (`lastRunFailed`).
+ * `failed`: the run ended on an error; `reply`: how its answer begins (`runNotice()`).
  */
-type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean) => void;
+type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean, reply?: string) => void;
 /** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
 type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
 
@@ -134,6 +140,10 @@ type ActiveCustomUi = {
   width: number;
   /** The columns the page's panel holds, once it said: the component renders to the narrower. */
   pageColumns?: number;
+  /** The rows the page's panel holds, once it said. Only a fullscreen custom UI is told them. */
+  pageRows?: number;
+  /** It asked for the whole terminal (`isFullscreenOverlay()`): the page gives it the whole chat area. */
+  fullscreen: boolean;
   resolve: (value: unknown) => void;
   settled: boolean;
   /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
@@ -150,10 +160,23 @@ type ActiveCustomUi = {
  * none: pi then never reports that UI as blocked on the person.
  */
 /** The `overlayOptions` of pi's `custom()`: an object, or a function that returns one. */
-function overlayOptionsOf(options: unknown): { width?: unknown; nonCapturing?: unknown } {
+function overlayOptionsOf(options: unknown): { width?: unknown; maxHeight?: unknown; nonCapturing?: unknown } {
   const given = (options as { overlayOptions?: unknown } | null | undefined)?.overlayOptions;
   const resolved: unknown = typeof given === "function" ? given() : given;
   return resolved && typeof resolved === "object" ? resolved : {};
+}
+
+/**
+ * Whether a `custom()` asks for the whole terminal: an overlay that takes the keys, "100%" wide and
+ * "100%" tall at most. pi's TUI gives it the screen; the page gives it the whole chat area, where
+ * the panel's "terminal" is that area: its columns and rows are what the area holds. Any other size
+ * (a number, a smaller percentage) stays the usual panel, as before.
+ */
+function isFullscreenOverlay(options: unknown, overlay: { width?: unknown; maxHeight?: unknown; nonCapturing?: unknown }): boolean {
+  return Boolean((options as { overlay?: unknown } | null | undefined)?.overlay)
+    && overlay.nonCapturing !== true
+    && overlay.width === "100%"
+    && overlay.maxHeight === "100%";
 }
 
 function customUiBlockedMessage(options: unknown): string | undefined {
@@ -173,12 +196,13 @@ function firstLine(text: string): string {
  * command's `custom()` named, with what the extension handed over to feed it.
  */
 type CustomUiClaim =
-  | { toolCallId: string }
+  | { toolCallId: string; nestedTool?: NestedToolCall }
   | {
     card: WebCardModuleRef;
     placement: WebCardPlacement;
     props?: () => unknown;
     onMessage?: (message: unknown) => void;
+    onConnect?: WebCardConnect;
     /** The last props sent, as JSON: a render whose props failed keeps showing these. */
     propsJson?: string;
   };
@@ -207,6 +231,18 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** A footer or header is drawn again this long after the session last moved, at most once. */
 const EXTENSION_FRAME_RENDER_DELAY_MS = 100;
+
+/** A session's last status items, with the extensions loaded when they were set. */
+type RememberedStatuses = { extensionPaths: string[]; statuses: Map<string, string> };
+const MAX_REMEMBERED_STATUS_SESSIONS = 500;
+declare global {
+  var __piWebExtensionStatusesBySession: Map<string, RememberedStatuses> | undefined;
+}
+/** Status items by session id, kept in this process for the session's next runtime (#2423). */
+function rememberedStatuses(): Map<string, RememberedStatuses> {
+  globalThis.__piWebExtensionStatusesBySession ??= new Map();
+  return globalThis.__piWebExtensionStatusesBySession;
+}
 
 type ExtensionUiRequestBody = Record<string, unknown> & {
   method: ExtensionUiRequest["method"];
@@ -402,8 +438,10 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   extension_ui_input: { readOnly: true },
   extension_ui_resize: { readOnly: true },
   extension_footer_resize: { readOnly: true },
+  dismiss_editor_suggestion: { readOnly: true },
   custom_ui_result: { readOnly: true },
   custom_ui_message: { readOnly: true },
+  custom_ui_inputs: { readOnly: true },
   fork: { copiesSession: true },
   clone: { copiesSession: true },
 };
@@ -495,6 +533,8 @@ interface ActiveToolEvents {
   update?: AgentEvent;
 }
 
+const contextUsageBySession = new WeakMap<object, { key: readonly unknown[]; value: ReturnType<AgentSessionLike["getContextUsage"]> }>();
+
 export class AgentSessionWrapper {
   // A Set, not an array: an SSE stream unsubscribes from inside emit() when it
   // closes on session_shutdown, and splicing an array mid-iteration made the
@@ -502,6 +542,8 @@ export class AgentSessionWrapper {
   private listeners = new Set<EventListener>();
   private activeToolEvents = new Map<string, ActiveToolEvents>();
   private completedToolEvents = new Map<string, AgentEvent>();
+  /** The running calls another tool made (`ctx.executeTool()`), for a web card's claim (ADR 0008). */
+  private nestedToolCalls = new Map<string, NestedToolCall>();
   private pendingParallelToolCalls = new Set<string>();
   private pendingUiResponses = new Map<string, PendingUiResponse>();
   private pendingUiRequests = new Map<string, AgentEvent>();
@@ -512,6 +554,13 @@ export class AgentSessionWrapper {
   private claimingCustomUiId: string | null = null;
   /** Custom requests a web card answers (ADR 0008), by request id. */
   private claimedCustomUis = new Map<string, CustomUiClaim>();
+  /** The binary channels the pages' cards have open to their extensions. */
+  private readonly cardChannels = new WebCardChannels((id, error) => this.emit({
+    type: "extension_error",
+    extensionPath: `custom-ui:${id}`,
+    event: "web_card_channel",
+    error: error instanceof Error ? error.message : String(error),
+  }));
   private extensionUiAbortController = new AbortController();
   private extensionStatuses = new Map<string, string>();
   private extensionWidgets = new Map<string, ExtensionWidgetItem>();
@@ -520,7 +569,17 @@ export class AgentSessionWrapper {
   private extensionWidgetsResetting = false;
   private readonly footerSlot: ExtensionFrameSlot = this.createExtensionFrameSlot("footer");
   private readonly headerSlot: ExtensionFrameSlot = this.createExtensionFrameSlot("header");
+  /** An extension's own input editor, of which the page shows the suggested next message. */
+  private readonly editor = new ExtensionEditor({
+    keybindings: CUSTOM_UI_KEYBINDINGS,
+    onSuggestion: (text) => this.emit({ type: "extension_editor_suggestion", text }),
+    requestRender: () => this.scheduleExtensionFrameRender(),
+  });
   private frameRenderTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The session moved while no stream listened: the footer and header are drawn when next read. */
+  private framesStale = false;
+  /** Where this wrapper's `!` commands spilled their output: pi holds one run beside a run until the run settles, while its card already links the file. */
+  private readonly bashOutputPaths = new Set<string>();
   /** The branch a footer reads; started with the first footer, gone with the session. */
   private gitBranchSource: GitBranchSource | null = null;
   private gitBranchSourceStarted = false;
@@ -542,10 +601,9 @@ export class AgentSessionWrapper {
   private agentRunNeedsCompletion = false;
   // Whether the last run ended because it was stopped (pi 1.1's `agent_settled.aborted`), not finished.
   private lastRunAborted = false;
-
-  // Whether the last run ended on an error: its last reply's `stopReason`, as pi's program status
-  // reports it, so a reply a retry replaced does not count.
-  private lastRunFailed = false;
+  // The last run's last reply: whether it is an error is whether the run failed, as pi's program
+  // status reports it, so a reply a retry replaced does not count.
+  private lastRunReply: AgentMessage | null = null;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
   private extensionsBound = false;
   private extensionBindingPromise: Promise<void> | null = null;
@@ -645,6 +703,7 @@ export class AgentSessionWrapper {
     this.webPlugins = options.webPlugins;
     this.rememberWebCardsForCwd = options.rememberWebCards === true;
     this.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
+    this.restoreExtensionStatuses();
     this.onAgentRunComplete = options.onAgentRunComplete;
     this.onAwaitingInput = options.onAwaitingInput;
     this.awaitingInputPushDelayMs = options.awaitingInputPushDelayMs ?? AWAITING_INPUT_PUSH_DELAY_MS;
@@ -732,6 +791,11 @@ export class AgentSessionWrapper {
 
   get isStreaming(): boolean {
     return this.inner.isStreaming;
+  }
+
+  /** Whether a `!` command run through this wrapper spilled its output to `filePath`. */
+  hasBashOutputPath(filePath: string): boolean {
+    return this.bashOutputPaths.has(filePath);
   }
 
   /**
@@ -941,14 +1005,15 @@ export class AgentSessionWrapper {
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
-        this.lastRunFailed = false;
+        this.lastRunReply = null;
       }
-      if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunFailed = event.message.stopReason === "error";
+      if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunReply = event.message;
       if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
       if (event.type === "agent_end") {
         invalidateSessionListCache();
         // Every tool call of the run has finished; nothing is left to replay.
         this.activeToolEvents.clear();
+        this.nestedToolCalls.clear();
         this.completedToolEvents.clear();
         this.pendingParallelToolCalls.clear();
       }
@@ -973,7 +1038,7 @@ export class AgentSessionWrapper {
         : event;
       this.emit(
         liveEvent.type === "message_end" ? this.withTranscriptNotices(liveEvent)
-          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunFailed(liveEvent))
+          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunNotice(liveEvent))
             : liveEvent,
       );
       if (event.type === "message_end") this.announceMessageEntry(event.message);
@@ -999,9 +1064,9 @@ export class AgentSessionWrapper {
       && Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "image");
     if (role !== "user" && !imageResult) return;
     queueMicrotask(() => {
-      const branch = this.inner.sessionManager.getBranch() as unknown as SessionEntry[];
-      for (let i = branch.length - 1; i >= 0; i--) {
-        const entry = branch[i];
+      // From the leaf, where pi has just appended it: the whole branch is as long as the session.
+      const manager = this.inner.sessionManager;
+      for (let entry = manager.getLeafEntry(); entry; entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined) {
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
         this.emit(
           imageResult
@@ -1026,13 +1091,7 @@ export class AgentSessionWrapper {
       const settings = readNoticeSettings(manager.getCwd());
       // The only two kinds a reply carries.
       if (!settings.cacheMisses && !settings.reasoningDrops) return event;
-      const entries = manager.getEntries() as unknown as SessionEntry[];
-      const notices = shownNotices(collectLiveAssistantNotices(
-        entries,
-        manager.getBranch() as unknown as SessionEntry[],
-        message,
-        withSessionPrices(entries, this.inner.modelRuntime),
-      ), settings);
+      const notices = shownNotices(collectLiveSessionNotices(manager, message, this.inner.modelRuntime), settings);
       return notices.length > 0 ? { ...event, transcriptNotices: notices } : event;
     } catch (error) {
       console.warn("[pi-web] transcript notices failed:", error instanceof Error ? error.message : error);
@@ -1056,8 +1115,14 @@ export class AgentSessionWrapper {
       }
       return;
     }
-    const toolCallId = (event as { toolCallId?: string }).toolCallId;
-    if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return;
+    if (event.type !== "tool_execution_start" && event.type !== "tool_execution_update" && event.type !== "tool_execution_end") return;
+    const toolCallId = event.toolCallId;
+    if (typeof toolCallId !== "string") return;
+    if (isNestedToolExecutionEvent(event)) {
+      if (event.type === "tool_execution_start") this.nestedToolCalls.set(toolCallId, { name: event.toolName, args: event.args });
+      else if (event.type === "tool_execution_end") this.nestedToolCalls.delete(toolCallId);
+      return;
+    }
     if (event.type === "tool_execution_start") {
       this.activeToolEvents.set(toolCallId, { start: event, startedAt: performance.now() });
     } else if (event.type === "tool_execution_update") {
@@ -1088,7 +1153,8 @@ export class AgentSessionWrapper {
     // after the last one is the end of the task (#1434).
     if (hasUnsettledSubagentRun(this.sessionId)) return;
     try {
-      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName(), this.lastRunFailed);
+      const { failed = false, reply } = runNotice(this.lastRunReply);
+      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName(), failed, reply);
     } catch (error) {
       console.error("[pi-web] completion listener failed:", error instanceof Error ? error.message : error);
     }
@@ -1096,16 +1162,16 @@ export class AgentSessionWrapper {
 
   /**
    * `prompt_done`, saying `aborted` when the prompt's run was stopped rather than finished, `failed`
-   * when it ended on an error, and `subagentsActive` while a subagent under this session can still
+   * when it ended on an error, else how its `reply` begins, and `subagentsActive` while a subagent under this session can still
    * start another run here.
    */
-  private promptDoneEvent(): AgentEvent {
-    return this.withSubagentsActive(this.withRunFailed({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) }));
+  private promptDoneEvent(): Extract<AgentEvent, { type: "prompt_done" }> {
+    return this.withSubagentsActive(this.withRunNotice({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) }));
   }
 
-  /** The end of a run that failed, for the page's notification; a stopped run is only stopped. */
-  private withRunFailed<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { failed?: true } {
-    return this.lastRunFailed && !this.lastRunAborted ? { ...event, failed: true } : event;
+  /** The end of a run with what the page's notification says of it, as the push does; a stopped run is only stopped. */
+  private withRunNotice<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { failed?: true; reply?: string } {
+    return this.lastRunAborted ? event : { ...event, ...runNotice(this.lastRunReply) };
   }
 
   /** The end of a run of this session's, marked when its subagents keep the task going: no chime yet. */
@@ -1814,11 +1880,22 @@ export class AgentSessionWrapper {
     cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
+  /** What an opening event stream sends right after `connected`: the extensions' footer, header, status items and widgets there are now. */
+  extensionDisplayEvents(): ServerAgentEvent[] {
+    this.renderStaleExtensionFrames();
+    return [
+      { type: "extension_footer", lines: this.footerSlot.getLines() },
+      { type: "extension_header", lines: this.headerSlot.getLines() },
+      { type: "extension_displays", extensionStatuses: this.getExtensionStatuses(), extensionWidgets: this.getExtensionWidgets(), editorSuggestion: this.editor.getSuggestion() },
+    ];
+  }
   onEvent(listener: EventListener): () => void {
     if (this.extensionShutdownComplete) {
       listener({ type: "session_ended", sessionId: this.sessionId });
       return () => {};
     }
+    // Before the listener joins: lines a skipped draw reports now went to no one before.
+    this.ui.renderStaleExtensionFrames();
     this.listeners.add(listener);
     if (this.replacedBy) listener({ type: "session_replaced", sessionId: this.sessionId, newSessionId: this.replacedBy });
     for (const event of this.pendingUiRequests.values()) listener(event);
@@ -2287,7 +2364,13 @@ export class AgentSessionWrapper {
 
       case "get_state": {
         const model = this.inner.model;
-        const contextUsage = this.inner.getContextUsage();
+        const limitsModel = this.inner.routedModel?.model ?? model;
+        const contextUsage = memoBySessionState(
+          this.inner.sessionManager,
+          contextUsageBySession,
+          [limitsModel, limitsModel?.contextWindow],
+          () => this.inner.getContextUsage(),
+        );
         // A status read leaves the prompt out: reading it runs the extension handlers, and
         // a poll must not ask a plugin for its prompt every few seconds.
         const systemPrompt = command.includeSystemPrompt === false
@@ -2663,7 +2746,7 @@ export class AgentSessionWrapper {
         this.renewExtensionUiStop();
         const activeToolNames = this.inner.getActiveToolNames();
         await this.waitForExtensionsBound();
-        this.extensionStatuses.clear();
+        this.resetExtensionStatusesForReload();
         this.resetExtensionWidgetsForReload();
         this.resetExtensionFrames();
         this.syncProjectTrust();
@@ -2692,13 +2775,20 @@ export class AgentSessionWrapper {
         return null;
       }
 
-      case "extension_ui_input": {
-        this.handleExtensionUiInput(command.id as string, command.data as string);
+      case "extension_ui_input":
+      case "custom_ui_message":
+      case "custom_ui_result": {
+        this.takeCustomUiInput(command as CustomUiInput);
+        return null;
+      }
+
+      case "custom_ui_inputs": {
+        for (const input of command.inputs as CustomUiInput[]) this.takeCustomUiInput(input);
         return null;
       }
 
       case "extension_ui_resize": {
-        this.ui.resizeCustomUi(command.id, command.columns);
+        this.ui.resizeCustomUi(command.id, command.columns, command.rows);
         return null;
       }
 
@@ -2707,13 +2797,8 @@ export class AgentSessionWrapper {
         return null;
       }
 
-      case "custom_ui_result": {
-        this.settleClaimedCustomUi(command.id, command.value);
-        return null;
-      }
-
-      case "custom_ui_message": {
-        this.sendWebCardMessage(command.id, command.message);
+      case "dismiss_editor_suggestion": {
+        this.dismissEditorSuggestion(command.text);
         return null;
       }
 
@@ -2767,6 +2852,7 @@ export class AgentSessionWrapper {
               operations: hooked?.operations ?? createProjectCommandOperationsForShell(this.inner.settingsManager),
             });
           }
+          if (result.fullOutputPath) this.bashOutputPaths.add(result.fullOutputPath);
           this.persistBashOnlySession();
           return result;
         } finally {
@@ -2834,6 +2920,7 @@ export class AgentSessionWrapper {
     this.pendingUiResponses.clear();
     this.pendingUiRequests.clear();
     this.activeToolEvents.clear();
+    this.nestedToolCalls.clear();
     this.completedToolEvents.clear();
     this.pendingParallelToolCalls.clear();
     this.clearExtensionWidgets(false);
@@ -2961,6 +3048,41 @@ export class AgentSessionWrapper {
     }
   }
 
+  /**
+   * An item does not say whose it is, and only its extension clears it. So items come back only
+   * while every extension loaded then still is: not after one was removed, nor in Chat only.
+   */
+  private extensionPaths(): string[] {
+    return (this.inner.resourceLoader?.getExtensions?.()?.extensions ?? []).map(({ path }) => path);
+  }
+
+  private restoreExtensionStatuses(): void {
+    const remembered = rememberedStatuses().get(this.sessionId);
+    if (!remembered) return;
+    const loaded = new Set(this.extensionPaths());
+    if (!remembered.extensionPaths.every((path) => loaded.has(path))) return;
+    for (const [key, text] of remembered.statuses) this.extensionStatuses.set(key, text);
+  }
+
+  private rememberExtensionStatuses(): void {
+    if (!this._alive) return;
+    const remembered = rememberedStatuses();
+    const sessionId = this.sessionId;
+    remembered.delete(sessionId);
+    if (this.extensionStatuses.size === 0) return;
+    remembered.set(sessionId, {
+      extensionPaths: this.extensionPaths(),
+      statuses: new Map(this.extensionStatuses),
+    });
+    if (remembered.size > MAX_REMEMBERED_STATUS_SESSIONS) remembered.delete(remembered.keys().next().value as string);
+  }
+
+  /** A reload starts without items: each extension sets its own again. */
+  private resetExtensionStatusesForReload(): void {
+    this.extensionStatuses.clear();
+    this.rememberExtensionStatuses();
+  }
+
   /** Every open extension dialog and custom overlay gets the answer a closed one gets. */
   private cancelExtensionUi(): void {
     for (const pending of Array.from(this.pendingUiResponses.values())) pending.cancel();
@@ -2979,24 +3101,41 @@ export class AgentSessionWrapper {
     return message === undefined ? undefined : firstLine(message);
   }
 
-  /** As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. */
+  /**
+   * As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. A
+   * fullscreen one asked for all of it.
+   */
   private customUiRenderWidth(custom: ActiveCustomUi): number {
+    if (custom.fullscreen) return custom.pageColumns ?? custom.width;
     return custom.pageColumns === undefined ? custom.width : Math.min(custom.width, custom.pageColumns);
   }
 
+  /** The rows the component is told it has: the page's panel holds them for a fullscreen one, else the default. */
+  private customUiRows(custom: ActiveCustomUi): number {
+    return custom.fullscreen ? custom.pageRows ?? DEFAULT_CUSTOM_UI_ROWS : DEFAULT_CUSTOM_UI_ROWS;
+  }
+
   /**
-   * The page's panel holds `columns` terminal cells: an open custom UI renders again to fit, as
-   * pi's TUI renders again when its terminal is resized.
+   * The page's panel holds `columns` terminal cells, and `rows` of them when it is a fullscreen one
+   * (the rows of a panel that grows with its lines are no size): an open custom UI renders again to
+   * fit, as pi's TUI renders again when its terminal is resized.
    */
-  resizeCustomUi(id: unknown, columns: unknown): void {
+  resizeCustomUi(id: unknown, columns: unknown, rows?: unknown): void {
     if (typeof id !== "string" || typeof columns !== "number" || !Number.isFinite(columns)) return;
     const custom = this.activeCustomUis.get(id);
     if (!custom || custom.settled) return;
-    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.floor(columns)));
-    if (custom.pageColumns === pageColumns) return;
-    const before = this.customUiRenderWidth(custom);
+    const maxColumns = custom.fullscreen ? MAX_FULLSCREEN_CUSTOM_UI_COLUMNS : MAX_CUSTOM_UI_COLUMNS;
+    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(maxColumns, Math.floor(columns)));
+    const pageRows = custom.fullscreen && typeof rows === "number" && Number.isFinite(rows)
+      ? Math.max(MIN_FULLSCREEN_CUSTOM_UI_ROWS, Math.min(MAX_FULLSCREEN_CUSTOM_UI_ROWS, Math.floor(rows)))
+      : custom.pageRows;
+    if (custom.pageColumns === pageColumns && custom.pageRows === pageRows) return;
+    const before = [this.customUiRenderWidth(custom), this.customUiRows(custom)];
     custom.pageColumns = pageColumns;
-    if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
+    custom.pageRows = pageRows;
+    if (this.customUiRenderWidth(custom) !== before[0] || this.customUiRows(custom) !== before[1]) {
+      this.emitCustomUiRender(id, custom);
+    }
   }
 
   /**
@@ -3023,11 +3162,22 @@ export class AgentSessionWrapper {
   }
 
   private getExtensionFooter(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.footerSlot.getLines();
   }
 
   private getExtensionHeader(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.headerSlot.getLines();
+  }
+
+  private getEditorSuggestion(): string | null {
+    this.renderStaleExtensionFrames();
+    return this.editor.getSuggestion();
+  }
+
+  private dismissEditorSuggestion(text: unknown): void {
+    this.editor.dismiss(text);
   }
 
   private createExtensionFrameSlot(frame: "footer" | "header"): ExtensionFrameSlot {
@@ -3124,18 +3274,41 @@ export class AgentSessionWrapper {
   }
 
   /**
+   * Draws now what a session nobody watched skipped. Called before a stream subscribes, so the
+   * lines it reports reach no one twice, and before any read of them.
+   */
+  renderStaleExtensionFrames(): void {
+    if (!this.framesStale) return;
+    this.framesStale = false;
+    if (!this._alive || this.extensionFramesDisposed) return;
+    this.footerSlot.render();
+    this.headerSlot.render();
+    this.editor.render();
+  }
+
+  /**
    * pi's TUI draws its whole screen, a custom footer and header included, whenever anything
    * changes; they read the session as they draw (tokens, the model, statuses). Here they are
    * drawn again shortly after each session event, and the page hears only of changed lines.
    */
   scheduleExtensionFrameRender(): void {
     if (this.frameRenderTimer || this.extensionFramesDisposed) return;
-    if (!this.footerSlot.active && !this.headerSlot.active) return;
+    if (!this.footerSlot.active && !this.headerSlot.active && !this.editor.active) return;
+    if (this.listeners.size === 0) {
+      this.framesStale = true;
+      return;
+    }
     this.frameRenderTimer = setTimeout(() => {
       this.frameRenderTimer = null;
       if (!this._alive || this.extensionFramesDisposed) return;
+      if (this.listeners.size === 0) {
+        this.framesStale = true;
+        return;
+      }
+      this.framesStale = false;
       this.footerSlot.render();
       this.headerSlot.render();
+      this.editor.render();
     }, EXTENSION_FRAME_RENDER_DELAY_MS);
   }
 
@@ -3145,6 +3318,7 @@ export class AgentSessionWrapper {
     try {
       this.footerSlot.set(undefined);
       this.headerSlot.set(undefined);
+      this.editor.set(undefined);
       this.extensionBranchChangeCallbacks.clear();
     } finally {
       this.extensionFramesResetting = false;
@@ -3158,6 +3332,7 @@ export class AgentSessionWrapper {
     this.frameRenderTimer = null;
     this.footerSlot.dispose();
     this.headerSlot.dispose();
+    this.editor.dispose();
     this.extensionBranchChangeCallbacks.clear();
     this.gitBranchSource?.dispose();
     this.gitBranchSource = null;
@@ -3379,6 +3554,7 @@ export class AgentSessionWrapper {
       method: "custom",
       lines,
       ...(custom.besideRun ? { besideRun: true } : {}),
+      ...(custom.fullscreen ? { fullscreen: true } : {}),
       ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
     } as ExtensionUiRequest as AgentEvent;
     this.pendingUiRequests.set(id, event);
@@ -3419,7 +3595,7 @@ export class AgentSessionWrapper {
    * that are not JSON within 64 KiB, leave the card with the last ones it had.
    */
   private webCardForRequest(id: string, claim: CustomUiClaim): WebCardOnRequest {
-    if ("toolCallId" in claim) return { toolCallId: claim.toolCallId };
+    if ("toolCallId" in claim) return claim;
     if (claim.props) {
       try {
         const json = JSON.stringify(claim.props());
@@ -3450,10 +3626,11 @@ export class AgentSessionWrapper {
     const id = this.claimingCustomUiId;
     if (!id) return;
     if ("toolCallId" in claim) {
+      const nestedTool = this.nestedToolCalls.get(claim.toolCallId);
       const active = this.activeToolEvents.get(claim.toolCallId);
-      const toolName = (active?.start as { toolName?: unknown } | undefined)?.toolName;
+      const toolName = nestedTool?.name ?? (active?.start as { toolName?: unknown } | undefined)?.toolName;
       if (typeof toolName !== "string" || !this.getWebCards().has(toolName)) return;
-      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId });
+      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId, ...(nestedTool ? { nestedTool } : {}) });
       return;
     }
     const scope = commandPromptScope.getStore();
@@ -3465,6 +3642,7 @@ export class AgentSessionWrapper {
       placement: claim.placement,
       ...(claim.props ? { props: claim.props } : {}),
       ...(claim.onMessage ? { onMessage: claim.onMessage } : {}),
+      ...(claim.onConnect ? { onConnect: claim.onConnect } : {}),
     });
   }
 
@@ -3472,6 +3650,30 @@ export class AgentSessionWrapper {
   getCustomUiCardModule(id: string): WebCardModuleRef | null {
     const claim = this.claimedCustomUis.get(id);
     return claim && "card" in claim && this.activeCustomUis.has(id) ? claim.card : null;
+  }
+
+  /**
+   * Opens a page's binary channel to the extension whose card asks for one: the bytes that go
+   * down, or null when the request is over or its extension takes none.
+   */
+  connectCardChannel(id: string, channelId: string, signal: AbortSignal): ReadableStream<Uint8Array> | null {
+    const claim = this.claimedCustomUis.get(id);
+    if (!claim || !("card" in claim) || !claim.onConnect || !this.activeCustomUis.has(id)) return null;
+    return this.cardChannels.connect(id, channelId, claim.onConnect, signal);
+  }
+
+  /** One POST of a page's channel (`WebCardChannels.receive`). */
+  takeCardChannelInput(id: string, channelId: string, seq: number, body: Uint8Array): Promise<"taken" | "lost" | "gone"> {
+    return this.cardChannels.receive(id, channelId, seq, body);
+  }
+
+  /** What the page hands a custom UI, one at a time and in its order (`lib/custom-ui-input.ts`). */
+  private takeCustomUiInput(input: CustomUiInput): void {
+    switch (input.type) {
+      case "extension_ui_input": return this.handleExtensionUiInput(input.id, input.data);
+      case "custom_ui_message": return this.sendWebCardMessage(input.id, input.message);
+      case "custom_ui_result": return this.settleClaimedCustomUi(input.id, input.value);
+    }
   }
 
   /**
@@ -3516,6 +3718,7 @@ export class AgentSessionWrapper {
     this.activeCustomUis.delete(id);
     this.pendingUiRequests.delete(id);
     this.claimedCustomUis.delete(id);
+    this.cardChannels.closeRequest(id);
     try {
       custom.component.dispose?.();
     } catch {
@@ -3561,6 +3764,7 @@ export class AgentSessionWrapper {
     const id = randomUUID();
     const overlay = overlayOptionsOf(options);
     const width = this.getCustomUiWidth(overlay.width);
+    const fullscreen = isFullscreenOverlay(options, overlay);
     // pi's TUI leaves the keys to the editor beside a `nonCapturing` overlay.
     const besideRun = this.isCommandsOwnUi()
       || (Boolean((options as { overlay?: unknown } | null | undefined)?.overlay) && overlay.nonCapturing === true);
@@ -3577,6 +3781,10 @@ export class AgentSessionWrapper {
         () => {
           const custom = this.activeCustomUis.get(id);
           return custom ? this.customUiRenderWidth(custom) : width;
+        },
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          return custom ? this.customUiRows(custom) : DEFAULT_CUSTOM_UI_ROWS;
         },
       );
       const finish = (value: T) => {
@@ -3633,6 +3841,7 @@ export class AgentSessionWrapper {
             inPanel,
             blockedMessage: customUiBlockedMessage(options),
             besideRun,
+            fullscreen,
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {
@@ -3764,6 +3973,7 @@ export class AgentSessionWrapper {
       setStatus: (key, text) => {
         if (text === undefined) this.extensionStatuses.delete(key);
         else this.extensionStatuses.set(key, text);
+        this.rememberExtensionStatuses();
         this.emit({
           type: "extension_ui_request",
           id: randomUUID(),
@@ -3844,8 +4054,11 @@ export class AgentSessionWrapper {
       },
       getEditorText: () => "",
       addAutocompleteProvider: () => {},
-      setEditorComponent: () => {},
-      getEditorComponent: () => undefined,
+      setEditorComponent: (factory) => {
+        if (!this._alive || this.extensionFramesDisposed || this.extensionFramesResetting) return;
+        this.editor.set(factory);
+      },
+      getEditorComponent: () => this.editor.factory,
       get theme() { return extensionUiTheme(); },
       getAllThemes: () => [],
       getTheme: () => undefined,
@@ -3976,9 +4189,9 @@ export class AgentSessionWrapper {
           } as ExtensionUiRequest as AgentEvent);
           return;
         }
-        this.extensionStatuses.clear();
-        this.resetExtensionWidgetsForReload();
-        this.resetExtensionFrames();
+        this.ui.resetExtensionStatusesForReload();
+        this.ui.resetExtensionWidgetsForReload();
+        this.ui.resetExtensionFrames();
         this.syncProjectTrust();
         await this.inner.reload({
           beforeSessionStart: () => {
@@ -4012,13 +4225,17 @@ export class AgentSessionWrapper {
   }
 
   /**
-   * pi's TUI lists `[Extension issues]` again after `/reload`: an edited extension that broke says
-   * so to every stream on the session, and they replace the startup notices later streams get.
+   * pi's TUI lists `[Prompt conflicts]` and `[Extension issues]` again after `/reload`: an edited
+   * template or extension that broke says so to every stream on the session, and they replace the
+   * startup notices later streams get.
    */
   private reportReloadIssues(): void {
     let issues: StartupIssue[];
     try {
-      issues = collectStartupIssues({ extensions: this.inner.resourceLoader?.getExtensions?.() });
+      issues = collectStartupIssues({
+        extensions: this.inner.resourceLoader?.getExtensions?.(),
+        prompts: this.inner.resourceLoader?.getPrompts?.(),
+      });
     } catch {
       return; // The reload itself went through; its report is best effort.
     }

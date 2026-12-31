@@ -19,6 +19,24 @@ import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file.ts";
 import { isRecord } from "./is-record.ts";
+import { messageRoleBytes, SESSION_READ_CHUNK_BYTES } from "./session-line.ts";
+import { userMessageLabel } from "./session-reference-block.ts";
+
+const CATALOG_FIRST_MESSAGE_MAX = 500;
+
+/**
+ * The list's first message is for the row title and the subagent filter, never
+ * the whole prompt: a pasted document or an expanded skill made one row 300 KB
+ * and the list several MB, fetched again by every open tab after each run. Skills
+ * and quoted sessions are collapsed before the cut, since their closing tags can
+ * be far beyond it, and the cut never splits a surrogate pair.
+ */
+export function catalogFirstMessage(text: string): string {
+	const display = userMessageLabel(text);
+	if (display.length <= CATALOG_FIRST_MESSAGE_MAX) return display;
+	const last = display.charCodeAt(CATALOG_FIRST_MESSAGE_MAX - 1);
+	return display.slice(0, last >= 0xd800 && last <= 0xdbff ? CATALOG_FIRST_MESSAGE_MAX - 1 : CATALOG_FIRST_MESSAGE_MAX);
+}
 
 export interface ScannedSessionInfo {
 	path: string;
@@ -72,11 +90,15 @@ type RawEntry = Record<string, unknown>;
 
 // Bump on any change to what foldEntry() counts: a resumed scan adds to totals
 // counted under the rules its prefix was scanned with.
-const INDEX_FORMAT_VERSION = 1;
+const INDEX_FORMAT_VERSION = 2;
 /** A trailing throttle: a run's rescans rewrite the index once per window. */
 const INDEX_PERSIST_DELAY_MS = 5_000;
 const RESUME_SAMPLE_BYTES = 512;
 const NEWLINE = Buffer.from("\n");
+const MESSAGE_ENTRY = Buffer.from('{"type":"message",');
+const MESSAGE_ENTRY_END = Buffer.from("}}");
+const USER_ROLE = Buffer.from('user"');
+const ASSISTANT_ROLE = Buffer.from('assistant"');
 
 declare global {
 	var __piWebScanIndex: Map<string, IndexEntry> | undefined;
@@ -257,7 +279,7 @@ function readHeader(entry: RawEntry, head: Buffer | undefined): SessionHeader {
 
 // Uses the SDK's buildSessionInfo() semantics for displayed metadata. A change
 // to these rules must bump INDEX_FORMAT_VERSION (resumed totals keep the old ones).
-function foldEntry(totals: ScanTotals, entry: RawEntry): void {
+function foldEntry(totals: ScanTotals, entry: RawEntry, formatFirstMessage: (text: string) => string): void {
 	if (entry.type === "session_info") {
 		totals.name =
 			typeof entry.name === "string" && entry.name.trim()
@@ -281,7 +303,23 @@ function foldEntry(totals: ScanTotals, entry: RawEntry): void {
 	)
 		return;
 	if (message.role !== "user") return;
-	totals.firstMessage = extractTextContent(message);
+	totals.firstMessage = formatFirstMessage(extractTextContent(message));
+}
+
+/**
+ * Whether a line is the message of neither the user nor the model, from its bytes alone. All
+ * foldEntry() takes from one is that it is there, and tool results are most of a session file:
+ * decoding and parsing them was a third of a first list. A line in another order, cut off or
+ * holding a lone \r is parsed.
+ */
+function isOtherRoleMessage(line: Buffer): boolean {
+	if (!line.subarray(0, MESSAGE_ENTRY.length).equals(MESSAGE_ENTRY)) return false;
+	const role = messageRoleBytes(line);
+	return role !== undefined
+		&& !role.subarray(0, USER_ROLE.length).equals(USER_ROLE)
+		&& !role.subarray(0, ASSISTANT_ROLE.length).equals(ASSISTANT_ROLE)
+		&& line.subarray(-MESSAGE_ENTRY_END.length).equals(MESSAGE_ENTRY_END)
+		&& !line.includes(0x0d);
 }
 
 function sampleCheck(head: Buffer, tail: Buffer): string {
@@ -335,7 +373,7 @@ async function readLines(
 	// The bytes read up to `offset`, as views, trimmed to what the sample needs
 	// once per chunk (not per line: a full scan of short lines stays as fast).
 	let read = [sample];
-	for await (const chunk of fs.createReadStream(filePath, { start }) as AsyncIterable<Buffer>) {
+	for await (const chunk of fs.createReadStream(filePath, { start, highWaterMark: SESSION_READ_CHUNK_BYTES }) as AsyncIterable<Buffer>) {
 		let newline = chunk.indexOf(0x0a);
 		if (newline === -1) {
 			pending.push(chunk);
@@ -392,6 +430,7 @@ async function readResumeSample(
  */
 async function scanSessionFile(
 	filePath: string,
+	formatFirstMessage: (text: string) => string,
 	previous?: IndexEntry,
 ): Promise<Omit<IndexEntry, "fp"> | null> {
 	try {
@@ -425,6 +464,10 @@ async function scanSessionFile(
 
 		let restCounted = false;
 		const parseLines = (bytes: Buffer, end: number | null): boolean => {
+			if (header && end !== null && isOtherRoleMessage(bytes)) {
+				totals.messageCount++;
+				return true;
+			}
 			for (const line of linesOf(bytes)) {
 				const entry = parseLine(line);
 				if (!entry) continue;
@@ -437,7 +480,7 @@ async function scanSessionFile(
 					headerEnd = firstLine ? end : 0;
 					continue;
 				}
-				foldEntry(totals, entry);
+				foldEntry(totals, entry, formatFirstMessage);
 			}
 			return true;
 		};
@@ -485,10 +528,12 @@ async function scanSessionFile(
 	}
 }
 
+/** Fork naming needs the original first message, not the catalogue preview. */
 export async function scanSessionFileInfo(
 	filePath: string,
+	formatFirstMessage: (text: string) => string = (text) => text,
 ): Promise<ScannedSessionInfo | null> {
-	return (await scanSessionFile(filePath))?.info ?? null;
+	return (await scanSessionFile(filePath, formatFirstMessage))?.info ?? null;
 }
 
 async function enumerateSessionFiles(sessionsDir: string): Promise<string[]> {
@@ -569,7 +614,7 @@ function loadPersistedIndex(): void {
 	if (!existsSync(path)) return;
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-		if (!isRecord(parsed) || parsed.version !== INDEX_FORMAT_VERSION || !isRecord(parsed.entries)) return;
+		if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== INDEX_FORMAT_VERSION) || !isRecord(parsed.entries)) return;
 		const index = getIndex();
 		for (const [pathKey, entry] of Object.entries(parsed.entries)) {
 			if (!isRecord(entry) || !isRecord(entry.fp) || !isRecord(entry.info)) continue;
@@ -597,7 +642,8 @@ function loadPersistedIndex(): void {
 					cwd: info.cwd,
 					name: info.name,
 					parentSessionPath: info.parentSessionPath,
-					firstMessage: info.firstMessage,
+					// Upgrade v1 in memory without rereading transcripts. The next save writes v2.
+					firstMessage: parsed.version === 1 ? catalogFirstMessage(info.firstMessage) : info.firstMessage,
 					messageCount: info.messageCount,
 					created,
 					modified,
@@ -646,8 +692,9 @@ function queueIndexPersist(path: string): void {
 }
 
 /**
- * Incremental equivalent of SessionManager.listAll(): rescans only files whose
- * (size, mtimeMs) changed since the last pass. Output ordering matches the SDK
+ * Like SessionManager.listAll(), but with catalogue titles instead of full
+ * first prompts. Rescans only files whose (size, mtimeMs) changed since the
+ * last pass. Output ordering matches the SDK
  * catalogue (modified descending).
  */
 export async function listSessionsIncremental(
@@ -719,7 +766,7 @@ export async function listSessionsIncremental(
 	});
 
 	await runPool(changed, async ({ filePath, fp, resultIndex, previous }) => {
-		const scanned = await scanSessionFile(filePath, previous);
+		const scanned = await scanSessionFile(filePath, catalogFirstMessage, previous);
 		if (scanned) {
 			index.set(filePath, { fp, ...scanned });
 			results[resultIndex] = scanned.info;

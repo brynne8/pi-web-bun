@@ -1,5 +1,7 @@
 # MCP in sessions
 
+Files: `lib/mcp-host.ts`, `lib/mcp-transport.ts`, `lib/mcp-status.ts`, `lib/mcp-command.ts`, `lib/mcp-config-key.ts`, MCP wiring in `lib/rpc-manager.ts`, `lib/agent-session-wrapper.ts` and `lib/builtin-extensions.ts`, `/mcp` handling in `hooks/useAgentSession.ts`.
+
 ## Loading the SDK's internals (`lib/pi-sdk-internals.ts`)
 - The MCP features pi-web adds on top of the SDK (the connection class, the stdio transport, the `mcp.json` editor, OAuth sign-in) are files the SDK's package does not export (ADR 0006), imported by file URL from the same SDK copy pi-web runs, so the SDK's own `instanceof` checks hold. One load per process, memoized on `globalThis` under `Symbol.for("pi-web.piSdkInternals")`; any failure fails closed, MCP stays off with a reason (`PI_PACKAGE_DIR` set, a second copy of the SDK, a member moved or reshaped).
 - **Resolve packages by hand, never with `findPackageJSON()` from `node:module`.** That export is Node 22.14+ only; Bun implements no `node:module` named exports and checks them at link time, so importing it throws `SyntaxError` while merely loading this module and turns every MCP feature off with `internals-unavailable` for the whole process. `findPackageManifest()` walks `node_modules` upward from the importer instead, which is the same walk Node's resolver does, on both runtimes.

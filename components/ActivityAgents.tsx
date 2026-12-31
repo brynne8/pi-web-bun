@@ -177,7 +177,7 @@ export function StatusIcon({ status, label }: { status: SubagentSessionStatus; l
       : status === "aborted" || status === "interrupted" ? "stopped" : "completed";
   return (
     <svg
-      className={kind === "running" ? "animate-spin" : undefined}
+      className={kind === "running" ? "animate-spin motion-reduce:animate-none" : undefined}
       width="13"
       height="13"
       viewBox="0 0 24 24"

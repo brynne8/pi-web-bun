@@ -332,7 +332,7 @@ PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
 
 密码不会加密连接。要通过互联网访问，请用反向代理提供 HTTPS，或者用 VPN；并把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。若只要让手机访问，`pi-web --phone-access` 会改开一条 EasyTier 隧道：它需要 `PI_WEB_PASSWORD` 和一个 `easytier-core` 程序（[说明](./agents/phone-access.md)）。
 
-明文 HTTP 下浏览器最多只开六个连接，同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
+在不支持 Shared Worker 的浏览器里（部分 Android 浏览器），明文 HTTP 下同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
 
 ### Docker
 
@@ -377,6 +377,18 @@ Settings › General › Network 也可以不靠环境变量而存一个地址�
   `/ask-user-demo` 让 agent 用卡片问你几道选择题；`/tic-tac-toe` 打开一个和 agent 对弈的棋盘。扩展钉住（`pin: true`）的卡片不会折进过程详情里，也不会自己收起，直到你自己关掉它。自己写一个：见 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
 - **pi 插件**：为 pi CLI 写的插件可以直接用。怎么安装、显示在哪里、和终端有什么区别，见 [在 Pi Web 里使用 pi 插件](./extensions.zh-CN.md)。
 - **集成接口**：嵌入 Pi Web 的应用可以替换会话行的右键菜单，服务端的 pi 扩展可以让会话不因空闲被关闭；见 [Integration Hooks](./integrations.md)。
+
+## 插件
+
+Pi Web 可以直接使用 [pi 的插件](./extensions.zh-CN.md)。除此之外，插件在这里还能做到比终端更多的事：在聊天里或侧边标签页里显示可以操作的[网页卡片](./integrations.md#web-cards-for-extension-tools-and-commands)。下面这些 Pi Web 自己的插件，展示了卡片能做什么：
+
+| 额外的能力 | 示例插件 | 功能 |
+| --- | --- | --- |
+| 工具调用变成聊天里可以操作的卡片 | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | AI 向你提选择题，可以先试 `/ask-user-demo` |
+| 你和 AI 在聊天旁边操作同一张卡片 | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：和 AI 下井字棋 |
+| 侧边标签页里的 3D 画面，实时跟随 AI 的状态 | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：会对 AI 状态作出反应的 3D 机器人 |
+
+安装时，在 **设置 › 插件** 里填表中的名称，或运行 `pi install <名称>`，再开一个新会话。
 
 ## 开发
 

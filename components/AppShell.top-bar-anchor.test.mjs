@@ -32,7 +32,7 @@ test("the anchor does not ride a button that may not render", () => {
 test("the row's two buttons sit in the group, after the chat's own actions", () => {
   assert.match(
     shell,
-    /renderChatToolbarActions\(false\)\}[\s\S]*?<TopBarRightGroup>[\s\S]*?renderSessionStatsButton\(false\)[\s\S]*?renderMainFileToggle\(false\)[\s\S]*?<\/TopBarRightGroup>/,
+    /renderChatToolbarActions\(false\)\}[\s\S]*?<TopBarRightGroup>[\s\S]*?renderSessionStatsButton\(false, state\)[\s\S]*?renderMainFileToggle\(false\)[\s\S]*?<\/TopBarRightGroup>/,
     "the group holds the session stats and the file-panel button, after the chat's actions",
   );
   const groupStart = shell.indexOf("<TopBarRightGroup>");

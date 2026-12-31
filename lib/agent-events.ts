@@ -1,7 +1,7 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ToolOutputDelta } from "./tool-output-delta";
 import type { TranscriptNotice } from "./transcript-notices";
-import type { AgentMessage, ExtensionUiRequest } from "./types";
+import type { AgentMessage, ExtensionStatusItem, ExtensionUiRequest, ExtensionWidgetItem } from "./types";
 
 // A session's events on both sides of its stream (`GET /api/agent/[id]/events`), as
 // discriminated unions. Types only, so client and server share them.
@@ -22,8 +22,8 @@ export type ServerAgentEvent =
   | Exclude<AgentSessionEvent, { type: "message_end" | "agent_settled" | "tool_execution_start" }>
   /** With the notices pi's TUI shows under the message (`notices.*`, #1265). */
   | (SdkEvent<"message_end"> & { transcriptNotices?: TranscriptNotice[] })
-  /** `failed` when the run ended on an error, `subagentsActive` while a subagent may still start a run here. */
-  | (SdkEvent<"agent_settled"> & { failed?: true; subagentsActive?: true })
+  /** `failed` when the run ended on an error, else `reply`, how its answer begins; `subagentsActive` while a subagent may still start a run here. */
+  | (SdkEvent<"agent_settled"> & { failed?: true; reply?: string; subagentsActive?: true })
   /** A start replayed to a stream that opened mid-call says how long the call has run. */
   | (SdkEvent<"tool_execution_start"> & { elapsedMs?: number })
   | PiWebAgentEvent;
@@ -116,9 +116,9 @@ export type PiWebAgentEvent =
   | { type: "session_shutdown" }
   /**
    * A prompt sent through the wrapper settled; `failed` when its run ended on an error,
-   * `subagentsActive` while a subagent may still run here.
+   * else `reply`, how its answer begins; `subagentsActive` while a subagent may still run here.
    */
-  | { type: "prompt_done"; aborted?: true; failed?: true; subagentsActive?: true }
+  | { type: "prompt_done"; aborted?: true; failed?: true; reply?: string; subagentsActive?: true }
   | { type: "prompt_error"; errorMessage: string }
   | { type: "extension_error"; extensionPath: string; event: string; error: string }
   /** The entry pi appended for the user message just delivered (#1746). */
@@ -131,6 +131,10 @@ export type PiWebAgentEvent =
   /** The lines of an extension's `ctx.ui.setFooter()` / `setHeader()` component; `null` once it is gone. */
   | { type: "extension_footer"; lines: string[] | null }
   | { type: "extension_header"; lines: string[] | null }
+  /** Every status item and widget there is, for a page that opens its stream; changes come as `extension_ui_request`. */
+  | { type: "extension_displays"; extensionStatuses: ExtensionStatusItem[]; extensionWidgets: ExtensionWidgetItem[]; editorSuggestion: string | null }
+  /** The next message an extension suggests in the empty composer; `null` once there is none. */
+  | { type: "extension_editor_suggestion"; text: string | null }
   | { type: "extension_ui_closed"; id: string }
   | { type: "rail_notification"; [key: string]: unknown }
   | { type: "auto_compaction_start"; [key: string]: unknown }
@@ -144,7 +148,7 @@ export type AgentWireEvent =
   | { type: "message_start"; message: AnnouncedMessage }
   | MessageEndWireEvent
   | { type: "agent_end" }
-  | { type: "agent_settled"; aborted: boolean; failed?: true; subagentsActive?: true }
+  | { type: "agent_settled"; aborted: boolean; failed?: true; reply?: string; subagentsActive?: true }
   | ToolExecutionStartWireEvent
   | ToolExecutionUpdateWireEvent
   | ToolExecutionEndWireEvent

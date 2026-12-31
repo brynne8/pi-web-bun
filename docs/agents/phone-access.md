@@ -1,5 +1,7 @@
 # Phone Access from the CLI
 
+Files: `bin/phone-access-launch.cjs`, `bin/pi-web.cjs`, `packaging/phone-access/`.
+
 `pi-web --phone-access` (or `PI_WEB_PHONE_ACCESS=1`) runs the EasyTier tunnel
 that lets a phone reach this server from any network. Upstream ships the same
 helper inside its macOS and Windows apps and in neither the npm package nor

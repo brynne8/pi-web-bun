@@ -14,6 +14,7 @@ import type {
   DebugWrapperSnapshot,
 } from "@/lib/debug-types";
 import { listTrackedEventSources, readHttpProtocol, readPageVisibility, readRunningPoll } from "@/lib/page-debug";
+import { eventStreamsAreShared } from "@/lib/shared-event-source";
 import { projectNameOf } from "@/lib/session-tree";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { isManagedWorkspace, UNASSIGNED } from "@/lib/project-groups";
@@ -62,6 +63,7 @@ export const DEBUG_SOURCE_KIND_KEYS: Record<DebugTrackedEventSourceKind, string>
   agent: "debug.page.source.agent",
   "file-watch": "debug.page.source.fileWatch",
   terminal: "debug.page.source.terminal",
+  notifications: "settings.notifications",
 };
 
 export const DEBUG_SOURCE_STATE_KEYS: Record<DebugTrackedEventSource["state"], string> = {
@@ -310,6 +312,11 @@ export function readClientSession(reader: (() => DebugClientSession) | null): { 
   }
 }
 
+/** Streams that share one connection are not counted against HTTP/1.1's six: "http/1.1 ×1". */
+export function pageProtocol(protocol: string | null, shared: boolean): string | null {
+  return protocol === "http/1.1" && shared ? `${protocol} ×1` : protocol;
+}
+
 /** Reads the page: each source on its own, so one that throws costs only its own rows. */
 export function readDebugPage(
   reader: (() => DebugClientSession) | null,
@@ -323,7 +330,7 @@ export function readDebugPage(
     clientFailed: failed,
     sources: attempt(listTrackedEventSources, []),
     visibility: attempt<DebugPageVisibility | null>(readPageVisibility, null),
-    protocol: attempt(readHttpProtocol, null),
+    protocol: attempt(() => pageProtocol(readHttpProtocol(), eventStreamsAreShared()), null),
     runningPoll: attempt<DebugRunningPoll | null>(readRunningPoll, null),
     pollInFlightSince,
   };
@@ -653,7 +660,7 @@ export function poolSlots(sources: readonly DebugTrackedEventSource[], protocol:
   // Between an EventSource's retries nothing is connected: only open sources take a connection.
   const held = all.filter((slot) => !slot.connecting).length;
   // All of them, those past the cap too.
-  const kinds: Record<DebugTrackedEventSourceKind, number> = { agent: 0, "file-watch": 0, terminal: 0 };
+  const kinds: Record<DebugTrackedEventSourceKind, number> = { agent: 0, "file-watch": 0, terminal: 0, notifications: 0 };
   for (const slot of all) kinds[slot.kind] = (kinds[slot.kind] ?? 0) + 1;
   return {
     protocol,

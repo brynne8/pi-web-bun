@@ -660,7 +660,10 @@ const SessionRowView = memo(function SessionRowView({
   const projectPart = context === "pinned" || context === "recent" ? `${projectLabel} · ` : "";
   const activity = twoLines ? new Date(family.latestModified) : null;
   const exactTime = activity && Number.isFinite(activity.getTime()) ? activity.toLocaleString(locale) : undefined;
-  const tooltip = `${points.join("")}\n${projectPart}${details} · ${exactTime ?? formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
+  // The tree's clock ticks once a minute: a session used since the last tick is
+  // ahead of it, and would read "in 40 seconds".
+  const tooltipNow = new Date(Math.max(now, Date.parse(root.modified) || now));
+  const tooltip = `${points.join("")}\n${projectPart}${details} · ${exactTime ?? formatRelativeTime(root.modified, locale, tooltipNow)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
   // running, else unread, else when (a pinned row names its project instead).

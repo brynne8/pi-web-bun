@@ -330,7 +330,7 @@ PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
 
 The password does not encrypt the connection. Over the internet, use HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`. For a phone alone, `pi-web --phone-access` opens an EasyTier tunnel instead: it needs `PI_WEB_PASSWORD` and an `easytier-core` program ([Note](./docs/agents/phone-access.md)).
 
-Over plain HTTP the browser opens at most six connections, so many open chats, terminals or previews make requests wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
+In a browser without shared workers (some on Android), many open chats, terminals or previews over plain HTTP make requests wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
 
 ### Docker
 
@@ -375,6 +375,18 @@ Settings › General › Network can hold one address instead of an environment:
   `/ask-user-demo` has the agent ask you multiple-choice questions in a card; `/tic-tac-toe` opens a board you play against the agent. A card an extension pins (`pin: true`) stays outside the folded workings and stays open until you close it yourself. Writing your own: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
 - **pi plugins**: plugins written for the pi CLI work as they are. How to install them, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md).
 - **Integration hooks**: apps that embed Pi Web can replace the session row's context menu, and server-side pi extensions can keep a session from idle shutdown; see [Integration Hooks](./docs/integrations.md).
+
+## Plugins
+
+Pi Web runs [pi's plugins](./docs/extensions.md) as they are. A plugin can also do more here than in a terminal: draw interactive [web cards](./docs/integrations.md#web-cards-for-extension-tools-and-commands) in the chat or in a side tab. Pi Web's own plugins show what that makes possible:
+
+| What Pi Web adds | Example | What it does |
+| --- | --- | --- |
+| A tool call becomes an interactive card in the chat | [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions. Try `/ask-user-demo` |
+| You and the agent act on the same card, beside the chat | [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: play against the agent |
+| 3D graphics in a side tab, following the agent live | [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot that reacts to the agent |
+
+Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session.
 
 ## Development
 

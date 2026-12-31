@@ -10,19 +10,19 @@ const jiti = createJiti(import.meta.url, {
 });
 const { handleComposerKeyDown } = await jiti.import("../lib/composer-keydown.ts");
 const { handleComposerPaste, pasteIntoComposer } = await jiti.import("../lib/composer-paste.ts");
+const React = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, canClearBuiltinCommandInput, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
+const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
+const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile, readImageFiles } = await jiti.import("../lib/composer-images.ts");
+const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
+const { cycleListIndex, getUpwardMenuMaxHeight, showCompletionMenu } = await jiti.import("../lib/composer-menus.ts");
 const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
 const { handleComposerFilePick } = await jiti.import("../lib/composer-file-pick.ts");
 const { runBuiltinCommand } = await jiti.import("../lib/composer-builtin-command.ts");
 const { handleComposerSend, handleComposerSendQueued } = await jiti.import("../lib/composer-send.ts");
 const { chooseModel } = await jiti.import("../lib/model-selector-choose.ts");
-const React = await jiti.import("react");
 const { SettingsSectionIcon } = await jiti.import("./SettingsSectionIcon.tsx");
-const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, canClearBuiltinCommandInput, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
-const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
-const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
-const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
-const { cycleListIndex, getUpwardMenuMaxHeight, showCompletionMenu } = await jiti.import("../lib/composer-menus.ts");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
@@ -31,6 +31,17 @@ const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
 const { clearDraft, getDraft, mergeRestoredSubmissionDraft, mergeRestoredSubmissionText, rekeyDraft, setDraft } = await jiti.import("@/lib/draft-store");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { effectiveEnterSendMode } = await jiti.import("../hooks/useEnterSendMode.ts");
+
+function replaceGlobals(values) {
+  const saved = Object.keys(values).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  Object.assign(globalThis, values);
+  return () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  };
+}
 
 test("preserves pasted HTML links as Markdown without changing plain text layout", () => {
   const link = (label, href, occurrence = 0) => ({ label, href, occurrence });
@@ -51,6 +62,22 @@ test("preserves pasted HTML links as Markdown without changing plain text layout
     "Engineer and [Engineer](https://example.com/job)",
   );
   assert.equal(replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]), null);
+});
+
+test("a pasted link whose text is its address stays as it is", () => {
+  const link = (label, href, occurrence = 0) => ({ label, href, occurrence });
+  // null leaves the paste to the browser.
+  assert.equal(replaceLinksWithMarkdown("See https://example.com", [link("https://example.com", "https://example.com/")]), null);
+  assert.equal(replaceLinksWithMarkdown("me@example.com", [link("me@example.com", "mailto:me@example.com")]), null);
+  assert.equal(
+    replaceLinksWithMarkdown("https://example.com/a and the docs", [link("https://example.com/a", "https://example.com/a"), link("docs", "https://example.com/docs")]),
+    "https://example.com/a and the [docs](https://example.com/docs)",
+  );
+  // Text that names another address than the link's keeps both.
+  assert.equal(
+    replaceLinksWithMarkdown("https://example.com/a", [link("https://example.com/a", "https://example.com/b")]),
+    "[https://example.com/a](https://example.com/b)",
+  );
 });
 
 test("pasted non-image files take the chat attach path, images stay prompt images", () => {
@@ -89,6 +116,24 @@ test("pasted non-image files take the chat attach path, images stay prompt image
   // A file item the browser refuses to expose has no effect.
   const nullFile = { kind: "file", type: "application/pdf", getAsFile: () => null };
   assert.deepEqual(paste([nullFile]), { images: [], attached: [], prevented: false });
+});
+
+test("an image that cannot be read is named, and the others keep their order", async (t) => {
+  const readers = [];
+  t.after(replaceGlobals({ FileReader: class {
+    readAsDataURL() { readers.push(this); }
+  } }));
+  const files = ["a.png", "b.png", "c.png"].map((name) => ({ name, type: "image/png" }));
+  const batch = readImageFiles(files);
+  readers[2].result = "data:image/png;base64,Yw==";
+  readers[2].onload();
+  readers[1].onerror(new Error("gone"));
+  readers[0].result = "data:image/png;base64,YQ==";
+  readers[0].onload();
+  assert.deepEqual(await batch, {
+    images: [{ file: files[0], data: "YQ==", mimeType: "image/png" }, { file: files[2], data: "Yw==", mimeType: "image/png" }],
+    failed: ["b.png"],
+  });
 });
 
 test("a phone stacks the streaming buttons under the draft instead of beside it", () => {
@@ -217,6 +262,26 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     });
     assert.equal(action, expected, name);
   }
+});
+
+test("Tab or the right arrow takes a suggested message and Esc dismisses it, after the menus", () => {
+  const base = { isStreaming: false, value: "" };
+  const cases = [
+    ["Tab", {}, {}, "acceptSuggestion"],
+    ["ArrowRight", {}, {}, "acceptSuggestion"],
+    ["Escape", {}, {}, "dismissSuggestion"],
+    ["Tab", { shiftKey: true }, {}, "native"],
+    ["Tab", { isComposing: true }, {}, "native"],
+    ["ArrowUp", {}, { inputHistory: ["earlier"] }, "openHistory"],
+    ["Escape", {}, { historyMenuOpen: true }, "closeHistory"],
+    ["a", {}, {}, "native"],
+  ];
+  for (const [key, keys, state, expected] of cases) {
+    const event = { key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: key === "Escape", isComposing: false, ...keys };
+    assert.equal(composerKeyAction(event, { ...keyState({ ...base, ...state }), suggestionShown: true }).type, expected, `${key} ${JSON.stringify(keys)}`);
+  }
+  const tab = { key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: false, isComposing: false };
+  assert.equal(composerKeyAction(tab, keyState(base)).type, "native", "without a suggestion Tab moves the focus");
 });
 
 test("PageUp and PageDown scroll the transcript from the composer, as pi's fullscreen TUI does (#2351)", () => {
@@ -874,7 +939,7 @@ test("shows and locks the optimistic model while a switch is pending", () => {
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /disabled=""/);
   assert.match(html, />DeepSeek V4 Flash</);
-  assert.match(html, /animation:spin 0\.8s linear infinite/);
+  assert.match(html, /class="animate-spin motion-reduce:animate-none"/);
 });
 
 test("the live model selector can reapply its current model without changing draft-field selection behavior", () => {
@@ -1402,8 +1467,8 @@ test("five draft images each have separate numbered preview and removal buttons"
   try {
     const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
       React.createElement(ChatInput, { draftKey, onSend() {}, onAbort() {}, isStreaming: false })));
-    const actions = Array.from(html.matchAll(/<button[^>]*aria-label="((?:Preview image|Remove): \d+)"/g), m => m[1]);
-    assert.deepEqual(actions, images.flatMap((_, i) => [`Preview image: ${i + 1}`, `Remove: ${i + 1}`]));
+    const actions = Array.from(html.matchAll(/<button[^>]*aria-label="((?:Preview image|Remove image) ?:? ?\d+)"/g), m => m[1]);
+    assert.deepEqual(actions, images.flatMap((_, i) => [`Preview image: ${i + 1}`, `Remove image ${i + 1}`]));
   } finally {
     clearDraft(draftKey);
   }
@@ -1505,6 +1570,10 @@ test("grows the composer to its text and hides the scrollbar until the text is t
   autoGrowTextarea(empty);
   assert.equal(empty.style.height, "24px", "an empty box keeps the height CSS gives it, not its placeholder's lines");
   assert.equal(empty.style.overflowY, "hidden", "a wrapped placeholder never scrolls an empty composer");
+
+  const suggestion = { ...fake("", 48, 24), scrollHeight: 48, dataset: { suggestion: "true" } };
+  autoGrowTextarea(suggestion);
+  assert.equal(suggestion.style.height, "48px", "a suggested message shows whole");
 
   const oneLine = fake("hi", 24, 24);
   autoGrowTextarea(oneLine);

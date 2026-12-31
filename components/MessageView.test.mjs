@@ -37,18 +37,19 @@ const {
 } = await jiti.import("./MessageView.tsx");
 const { BG_TASK_NOTIFICATION_CUSTOM_TYPE, BG_TASK_NOTIFICATION_PREFIX, buildBgTaskNotification } = await jiti.import("@/lib/bg-task-notification");
 const { SUBAGENT_NOTIFICATION_PREFIX } = await jiti.import("@/lib/subagent-notification");
+const { ContextWindowContext } = await jiti.import("./context-window.ts");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { splitTurnSegments } = await jiti.import("@/lib/turn-segments");
 const { clearExpandedToolCalls, setToolCallExpanded } = await jiti.import("@/lib/tool-call-expansion");
 const { parseUnifiedPatch } = await jiti.import("@/lib/patch");
 const { WebCardContext } = await jiti.import("./web-card-context.ts");
 
-function renderMessage(message, props = {}) {
+function renderMessage(message, props = {}, contextWindow) {
   return renderToStaticMarkup(
     React.createElement(
       I18nProvider,
       null,
-      React.createElement(MessageView, { message, ...props }),
+      React.createElement(ContextWindowContext.Provider, { value: contextWindow }, React.createElement(MessageView, { message, ...props })),
     ),
   );
 }
@@ -177,6 +178,16 @@ test("a prompt sent during the run offers New session from the entry the wrapper
   assert.ok(!without.includes('title="New session — creates an independent copy from here"'));
   const message = { role: "user", content: "Hi", timestamp: 1 };
   assert.equal(MessageView.compare({ message, onFork: props.onFork }, { message, ...props, onEditContent: undefined }), false);
+});
+
+test("markdown media in messages carries the session id for local files outside the allowed roots", () => {
+  const sessionId = "01a2c0cd-bc59-7230-88b7-dd75a3f59e93";
+  const markdown = "![ide](/tmp/abm-78022-76006-ide/ide-01.png)";
+  const expected = `/api/files/tmp/abm-78022-76006-ide/ide-01.png?type=read&amp;sessionId=${sessionId}`;
+  const assistant = renderMessage({ role: "assistant", content: [{ type: "text", text: markdown }] }, { sessionId, cwd: "/work/project" });
+  assert.ok(assistant.includes(`src="${expected}"`));
+  const user = renderMessage({ role: "user", content: markdown }, { sessionId, cwd: "/work/project" });
+  assert.ok(user.includes(`src="${expected}"`));
 });
 
 test("streaming headers preserve counts and speed without showing empty metrics", () => {
@@ -910,6 +921,30 @@ test("a part of a turn shows no failure notice, because the turn shows it once",
     renderToStaticMarkup(React.createElement(I18nProvider, null,
       React.createElement(AssistantNotice, { message: { ...message, stopReason: "stop" } }))),
     "");
+  });
+test("a reply that thought its whole output away with room in the window is not told to compact", () => {
+  // The numbers of #2530, then the same session's next turn, which pi had clamped.
+  const render = (usage, contextWindow, props = { onCompact: () => {} }) => renderMessage({
+    role: "assistant",
+    provider: "vllm",
+    model: "reasoner",
+    content: [{ type: "thinking", thinking: "Loop" }],
+    stopReason: "length",
+    usage: { cacheRead: 0, cacheWrite: 0, cost: {}, ...usage },
+  }, props, contextWindow);
+
+  const roomy = render({ input: 236_000, output: 384_000, reasoning: 384_000 }, 1_000_000);
+  assert.match(roomy, /lower the thinking level/i);
+  assert.doesNotMatch(roomy, /compact/i);
+  // An older turn has no button; its notice says the same.
+  assert.equal(render({ input: 236_000, output: 384_000, reasoning: 384_000 }, 1_000_000, {}), roomy);
+
+  const full = render({ input: 650_000, output: 298_352, reasoning: 298_352 }, 1_000_000);
+  assert.match(full, /nearly full context/i);
+  assert.match(full, /Compact context/);
+
+  // No runtime yet, so no window to compare with.
+  assert.match(render({ input: 236_000, output: 384_000, reasoning: 384_000 }), /Compact context/);
 });
 
 test("the Compact context button does not hand its click event to the compaction", () => {

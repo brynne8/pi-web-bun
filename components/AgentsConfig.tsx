@@ -191,6 +191,8 @@ export function AgentsConfig({
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const [profiles, setProfiles] = useState<SubagentProfile[]>([]);
+  const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
+  const projectTrusted = trust ? trust.trusted : projectResourcesLoaded;
   const [modelOptions, setModelOptions] = useState<ModelsData["modelList"]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
@@ -207,6 +209,8 @@ export function AgentsConfig({
   const [error, setError] = useState<string | null>(null);
   const [builtInEnabled, setBuiltInEnabled] = useState(false);
   const [maxConcurrent, setMaxConcurrent] = useState(10);
+  /** The limit in effect, which the box goes back to when a new one is refused. */
+  const [savedMaxConcurrent, setSavedMaxConcurrent] = useState(10);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -242,11 +246,14 @@ export function AgentsConfig({
       const response = await fetch(`/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store" });
       const data = await readJsonOrThrow<Partial<SubagentProfilesResponse>>(response);
       const next = data.profiles ?? [];
+      const loadedTrusted = data.projectResourcesLoaded ?? true;
       setProfiles(next);
+      setProjectResourcesLoaded(loadedTrusted);
       const rememberedKey = preferredKey ?? getLastSettingsSelection("agents", cwd);
       const chosen = next.find((profile) => profileKey(profile) === rememberedKey)
-        ?? next.find((profile) => profile.scope === "project")
+        ?? (loadedTrusted ? next.find((profile) => profile.scope === "project") : undefined)
         ?? next.find((profile) => profile.scope === "global")
+        ?? (loadedTrusted ? undefined : next.find((profile) => profile.scope === "builtin"))
         ?? next[0]
         ?? null;
       setSelectedKey(chosen ? profileKey(chosen) : null);
@@ -279,7 +286,10 @@ export function AgentsConfig({
         const data = await readJsonOrThrow<Partial<SubagentSettingsResponse>>(response);
         if (typeof data.enabled !== "boolean") throw new Error(`HTTP ${response.status}`);
         setBuiltInEnabled(data.enabled);
-        if (typeof data.maxConcurrent === "number") setMaxConcurrent(data.maxConcurrent);
+        if (typeof data.maxConcurrent === "number") {
+          setMaxConcurrent(data.maxConcurrent);
+          setSavedMaxConcurrent(data.maxConcurrent);
+        }
       } catch (cause) {
         if (controller.signal.aborted) return;
         setSettingsError(errorMessage(cause));
@@ -485,8 +495,8 @@ export function AgentsConfig({
   };
 
   const updateMaxConcurrent = async (value: number) => {
-    setMaxConcurrent(value);
     setSettingsError(null);
+    if (value === savedMaxConcurrent) return;
     try {
       const response = await fetch("/api/subagents/settings", {
         method: "PUT",
@@ -496,8 +506,10 @@ export function AgentsConfig({
       const data = await readJsonOrThrow<Partial<SubagentSettingsResponse>>(response);
       if (typeof data.maxConcurrent !== "number") throw new Error(`HTTP ${response.status}`);
       setMaxConcurrent(data.maxConcurrent);
+      setSavedMaxConcurrent(data.maxConcurrent);
     } catch (cause) {
       setSettingsError(errorMessage(cause));
+      setMaxConcurrent(savedMaxConcurrent);
     }
   };
 
@@ -564,7 +576,7 @@ export function AgentsConfig({
                   <div key={scope} className="config-sidebar-group">
                     <ConfigSidebarGroupLabel>{t(`agents.scope.${scope}`)}</ConfigSidebarGroupLabel>
                     {scopedProfiles.map((profile) => {
-                      const overridden = isSubagentProfileOverridden(profile, profiles);
+                      const overridden = isSubagentProfileOverridden(profile, profiles, { projectTrusted });
                       return (
                         <ConfigSidebarItem
                           key={profileKey(profile)}

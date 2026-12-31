@@ -51,7 +51,7 @@ test("keeps the session event stream open through the idle grace window", () => 
   assert.match(agentSettledSource, /scheduleEventStreamClose\(sid\)/);
   // A stopped run ends quietly: the event says so (pi 1.1's agent_settled.aborted, carried on prompt_done).
   assert.match(agentSettledSource, /onAgentEnd\?\.\(agentEndInfo\(event\)\)/);
-  assert.match(source, /function agentEndInfo\(event: \{ aborted\?: boolean; failed\?: true; subagentsActive\?: true \}\): AgentEndInfo \{/);
+  assert.match(source, /function agentEndInfo\(event: \{ aborted\?: boolean; failed\?: true; reply\?: string; subagentsActive\?: true \}\): AgentEndInfo \{/);
   assert.match(promptDoneSource, /notifyPromptStage\(runId, agentEndInfo\(event\)\)/);
   assert.match(source, /aborted: event\.aborted === true,[\s\S]*?failed === true \? \{ failed: true \}[\s\S]*?subagentsActive === true \? \{ subagentsActive: true \}/);
   assert.match(promptDoneSource, /scheduleEventStreamClose\(sid\)/);
@@ -204,8 +204,8 @@ test("only the session-mount load probes disk for external appends", () => {
   );
   assert.match(loadSessionSource, /options\?: ReadOptions/);
   assert.match(loadSessionSource, /fetch\(sessionViewReadUrl\(sid, options\?\.force, /);
-  assert.match(loadSessionSource, /d\.wrapperRebuilt[\s\S]*?eventConnectionRef\.current\?\.close\("rebuilt"\)[\s\S]*?maintain\(sid\)/);
-  assert.match(mountSource, /loadSession\(session\.id, !restoredFromCacheRef\.current, true, \{ force: true \}\)/);
+  assert.match(loadSessionSource, /d\.wrapperRebuilt[\s\S]*?closeEvents\("rebuilt"\)[\s\S]*?maintainEventsConnected\(sid\)/);
+  assert.match(mountSource, /loadSession\((?:session\.id|sid), !restoredFromCacheRef\.current, true, \{ force: true \}\)/);
   // A branch switch reads the branch's own window, never the one paged in under the old leaf.
   assert.match(source, /await loadSession\(sid, false, false, \{ keepPagedWindow: false \}\)/);
   // The mount's read, and the one a held `!` result makes once the run ends: a read that
@@ -232,7 +232,7 @@ test("forking stays available during a run while in-session branch switches wait
   assert.match(leafChangeSource, /if \(bashRunningRef\.current \|\| agentRunningRef\.current \|\| isCompacting\) return;/);
   assert.match(source, /const branchSwitchLocked = agentRunning \|\| bashRunning \|\| isCompacting;/);
   assert.match(source, /onBranchDataChange\(data\?\.tree \?\? \[\], activeLeafId, handleLeafChange, branchSwitchLocked, data\?\.labels\)/);
-  assert.match(appShellSource, /<BranchNavigator tree=\{branchTree\}[\s\S]*?locked=\{branchSwitchLocked\}/);
+  assert.match(appShellSource, /<BranchNavigator tree=\{state\.branchTree\}[\s\S]*?locked=\{state\.branchSwitchLocked\}/);
 });
 
 test("first user messages expose both branch actions and edit before their own entry", () => {
@@ -256,7 +256,7 @@ test("history edits move the branch only when sent, so cancel or reload keeps it
   assert.match(source, /opts\.chatInputRef\?\.current\?\.replaceMessage\(message\);\s*setEdit\(entryId\)/);
   assert.match(messageViewSource, /onClick=\{\(\) => \{ setMenuSide\(null\); onCancelEdit!\(\); \}\}/);
   assert.match(source, /const cancelEdit = useCallback\(\(\) => setEdit\(null\)/);
-  assert.match(sendSource, /setEdit\(null\);\s*if \(!\(await handleNavigateRef\.current\?\.\(entryId\)\)\) \{\s*setEdit\(entryId\);\s*restoreSubmission\(/);
+  assert.match(sendSource, /setEdit\(null\);\s*if \(!\(await handleNavigateRef\.current\?\.\((?:entryId|branchFrom)\)\)\) \{\s*setEdit\((?:entryId|branchFrom)\);\s*restoreSubmission\(/);
 });
 
 test("an empty persisted session displays the model it will use on first send", () => {

@@ -109,6 +109,7 @@ export interface DebugServerPage {
   agent: number;
   terminal: number;
   fileWatch: number;
+  notifications: number;
 }
 
 export interface DebugSubagentRun {
@@ -214,7 +215,7 @@ export interface DebugServerGlobal {
     /** Every open agent event stream, from all pages and browsers. */
     total: number;
   };
-  /** Every open SSE response, each a connection of its browser's pool: agent, terminal, file watch. */
+  /** Every open event stream: agent, terminal, file watch. A browser's streams mostly share one connection (lib/stream-hub.ts). */
   sseTotal: number;
   /** The pages holding them (opened with `?holder=`; null: without one), by kind. */
   pages: DebugServerPage[];
@@ -335,7 +336,7 @@ export interface DebugClientSession {
   lease: DebugClientLease;
 }
 
-export type DebugTrackedEventSourceKind = "agent" | "file-watch" | "terminal";
+export type DebugTrackedEventSourceKind = "agent" | "file-watch" | "terminal" | "notifications";
 
 /** An EventSource this page holds open (or is reconnecting). */
 export interface DebugTrackedEventSource {

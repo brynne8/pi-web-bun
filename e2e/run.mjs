@@ -14,6 +14,7 @@ import { launchBrowser, newTestContext, noteBrowserError } from "./browser.mjs";
 import { checkCoreFile, checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
 import { checkFileRowMenu, checkFileRowRevert, checkFileRowRevertDelete, checkFileRowRevertFolder } from "./file-row-menu.mjs";
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource, cardModuleSource } from "./extension-dialog.mjs";
+import { suggestionExtensionSource } from "./editor-suggestion.mjs";
 import { checkCoreAppearance, checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
@@ -33,7 +34,9 @@ import { checkOffscreenCollapse } from "./offscreen-collapse.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
+import { checkMissingCwdLink, createMissingCwdLinkFixtures } from "./missing-cwd-link.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
+import { checkCopyToProject } from "./copy-to-project.mjs";
 import { checkToolbar, toolbarUsage } from "./toolbar.mjs";
 
 async function checkHeadingActions(page) {
@@ -262,6 +265,7 @@ try {
   }));
   mkdirSync(join(agentDir, "extensions"));
   writeFileSync(join(agentDir, "extensions", "e2e-dialog.js"), extensionSource);
+  writeFileSync(join(agentDir, "extensions", "e2e-suggestion.js"), suggestionExtensionSource);
   mkdirSync(join(agentDir, "extensions", "e2e-web"));
   writeFileSync(join(agentDir, "extensions", "e2e-web", "card.js"), cardModuleSource);
   // Eight calls in one turn, no two of the same family in a row (so none of them
@@ -475,6 +479,7 @@ try {
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
+  const missingCwdLink = createMissingCwdLinkFixtures({ agentDir, sessionDir, timestamp });
   const missingCwdNewSession = createMissingCwdNewSessionFixtures({ agentDir, sessionDir, timestamp });
 
   const probe = createServer();
@@ -530,7 +535,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [...extensionIds, LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, READ_SESSION, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [...extensionIds, LONG, BRANCH, RICH, COMPACTED, CODE_BACKGROUND, NAVIGATION_A, NAVIGATION_B, REVERT, RESTORE, TURN_CHANGES, READ_SESSION, COLLAPSE, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdLink.ids, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -1018,6 +1023,8 @@ try {
     await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
     await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
     await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+    await checkCopyToProject({ browser, base, artifacts, source: missingCwdFork.repoChatId, sourceCwd: missingCwdFork.repo, project, target: missingCwdFork.moved, api, deleteSession });
+    await checkMissingCwdLink({ browser, base, artifacts, fixture: missingCwdLink });
     await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   }
 } catch (error) {

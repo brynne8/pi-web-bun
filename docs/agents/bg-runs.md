@@ -1,5 +1,7 @@
 # Listing background runs
 
+Files: `lib/bg-runs.ts`, `lib/bg-runs-extension.ts`, `lib/subagent-runtime.ts`, `lib/rpc-manager.ts`.
+
 `list_bg_runs` answers "what background work does this session have?" for both subsystems at once: the commands it handed to the background and the subagents it delegated. The tool was `list_subagent_runs` and listed subagents only, while `get_result` had already become the fetch tool for both ([get-result.md](get-result.md)); a listing split by subsystem left a background command with no way to be found once its card scrolled away. One table is also what makes the `id` column mean one thing: whatever the row's kind, that id is what `get_result` fetches with.
 
 - **Its own extension, for the reason `get_result` and `await_results` have one** (`lib/bg-runs-extension.ts`, registered in `lib/rpc-manager.ts` beside `createGetResultExtension`): the two switches are independent, and hosted inside the subagent extension the listing would vanish with built-in subagents, taking background commands' only way to be found with it. What it offers is decided per backend, and its description says only what it can do — "A row is a background command (`bash`) or a subagent run (`subagent`)." with both on, "Every row is a subagent run." with bash off, "Every row is a background command." with subagents off. With neither on it registers nothing. `lib/rpc-manager-bg-tasks.integration.test.mjs` pins the case the old shape got wrong: a real session whose built-in subagents are off still registers the tool, for its commands.

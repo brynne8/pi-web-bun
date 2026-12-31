@@ -74,7 +74,7 @@ async function setup() {
     requests.push(url);
     if (url.startsWith("/api/models")) return json({ models: {}, modelList: [] });
     if (url.startsWith("/api/sessions/s1?")) {
-      return json({ filePath: "/s1.jsonl", leafId: null, tree: [], treeFormat: "summary", context: { messages: [], entryIds: [], oldestEntryId: null, hasMore: false } });
+      return json({ filePath: "/s1.jsonl", leafId: null, tree: [], treeFormat: "summary", context: { messages: server.messages ?? [], entryIds: (server.messages ?? []).map((_, index) => `entry-${index}`), oldestEntryId: null, hasMore: false } });
     }
     if (url === "/api/sessions/s1/state") return json({ running: true, state: server.state });
     if (url === "/api/agent/s1/lease") {
@@ -127,6 +127,75 @@ async function connectIdle(state, extra = {}) {
   state.open()[0].emit({ type: "connected", sessionId: "s1", isStreaming: false, ...extra });
   await settle();
   state.hook.flush();
+}
+
+test("a disconnect notice spans retries and clears on connected, not on the next attempt", async () => {
+  const state = await setup();
+  try {
+    await connectIdle(state);
+    for (let i = 0; i < 3; i++) {
+      state.open()[0].onerror(new Event("error"));
+      state.hook.flush();
+      await state.tick(999);
+      assert.equal(state.hook.result.showReconnectNotice, false);
+      await state.tick(1);
+    }
+    assert.equal(state.open().length, 1);
+    assert.equal(state.hook.result.showReconnectNotice, true);
+    await connectIdle(state);
+    assert.equal(state.hook.result.showReconnectNotice, false);
+  } finally {
+    await teardown(state);
+  }
+});
+
+test("the notice waits three fresh seconds after returning from a hidden tab", async () => {
+  const state = await setup();
+  try {
+    await connectIdle(state);
+    state.open()[0].onerror(new Event("error"));
+    state.hook.flush();
+    await state.tick(2_000);
+    state.hide();
+    await state.tick(5_000);
+    assert.equal(state.hook.result.showReconnectNotice, false);
+    setVisibility("visible");
+    await state.tick(2_999);
+    assert.equal(state.hook.result.showReconnectNotice, false);
+    await state.tick(1);
+    assert.equal(state.hook.result.showReconnectNotice, true);
+    state.hide();
+    state.hook.flush();
+    assert.equal(state.hook.result.showReconnectNotice, false);
+    setVisibility("visible");
+    await state.tick(1);
+    assert.equal(state.hook.result.showReconnectNotice, false);
+    await connectIdle(state);
+    await state.tick(3_000);
+    assert.equal(state.hook.result.showReconnectNotice, false);
+  } finally {
+    await teardown(state);
+  }
+});
+
+for (const type of ["startup_error", "session_ended"]) {
+  test(`the reconnect notice clears on ${type}`, async () => {
+    const state = await setup();
+    try {
+      await connectIdle(state);
+      state.open()[0].onerror(new Event("error"));
+      state.hook.flush();
+      await state.tick(3_000);
+      assert.equal(state.hook.result.showReconnectNotice, true);
+      state.open()[0].emit({ type, sessionId: "s1", errorMessage: "terminal" });
+      await state.tick(0);
+      assert.equal(state.hook.result.showReconnectNotice, false);
+      await state.tick(3_000);
+      assert.equal(state.hook.result.showReconnectNotice, false);
+    } finally {
+      await teardown(state);
+    }
+  });
 }
 
 test("a page hidden past the grace closes the idle stream and its return reopens it", async () => {
@@ -290,7 +359,7 @@ test("a run that ended on an error reaches the page as failed, a stopped one as 
     const source = state.open()[0];
     for (const settled of [
       { type: "agent_settled", aborted: false, failed: true },
-      { type: "agent_settled", aborted: false },
+      { type: "agent_settled", aborted: false, reply: "Fixed." },
       { type: "agent_settled", aborted: true },
     ]) {
       source.emit({ type: "connected", sessionId: "s1", isStreaming: true });
@@ -300,9 +369,33 @@ test("a run that ended on an error reaches the page as failed, a stopped one as 
       await settle();
       state.hook.flush();
     }
-    assert.deepEqual(state.ends, [{ aborted: false, failed: true }, { aborted: false }, { aborted: true }]);
+    assert.deepEqual(state.ends, [{ aborted: false, failed: true }, { aborted: false, reply: "Fixed." }, { aborted: true }]);
   } finally {
     await teardown(state);
+  }
+});
+
+// Its notification would otherwise take the place of the server's with a text that says less.
+test("a run whose end the page missed is told by the reply it reads back", async () => {
+  for (const [message, end] of [
+    [{ role: "assistant", content: [{ type: "text", text: "**Fixed** it." }], stopReason: "stop" }, { aborted: false, reply: "Fixed it." }],
+    [{ role: "assistant", content: [], stopReason: "error", errorMessage: "401" }, { aborted: false, failed: true }],
+  ]) {
+    const state = await setup();
+    try {
+      const source = state.open()[0];
+      source.emit({ type: "connected", sessionId: "s1", isStreaming: true });
+      await settle();
+      state.hook.flush();
+      source.onerror(new Event("error"));
+      state.server.messages = [{ role: "user", content: "go" }, message];
+      await state.tick(1_000);
+      await connectIdle(state);
+      await state.tick(1_000);
+      assert.deepEqual(state.ends, [end]);
+    } finally {
+      await teardown(state);
+    }
   }
 });
 

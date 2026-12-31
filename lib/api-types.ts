@@ -4,6 +4,7 @@ import type { SubagentProfile } from "./subagents.ts";
 
 export interface SubagentProfilesResponse {
   profiles: SubagentProfile[];
+  projectResourcesLoaded: boolean;
 }
 
 export interface SubagentSettingsResponse {
@@ -13,6 +14,7 @@ export interface SubagentSettingsResponse {
 
 export interface HttpProxySettingsResponse {
   enabled: boolean;
+  /** The address without credentials; while off, the one switching on brings back. */
   displayAddress: string | null;
   sources: { http: string; https: string };
 }

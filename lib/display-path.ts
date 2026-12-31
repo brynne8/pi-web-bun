@@ -3,9 +3,11 @@
  * Nothing reads these strings back: authorization and API calls always use the full path.
  */
 
-/** A path with a macOS or Linux home folder shown as `~`. */
+import { HOME_FOLDER } from "./file-links.ts";
+
+/** A path with a macOS, Linux or Windows home folder shown as `~`, as pi's TUI shows it. */
 export function shortenPath(path: string): string {
-  return path.replace(/^\/(?:Users|home)\/[^/]+/, "~");
+  return path.replace(HOME_FOLDER, "~");
 }
 
 /**

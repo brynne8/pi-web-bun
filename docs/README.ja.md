@@ -135,6 +135,18 @@ npx @agegr/pi-web@latest
 - **pi プラグイン**：pi CLI 向けのプラグインはそのまま使えます。インストール方法、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を参照してください。
 - **連携フック**：Pi Web を組み込むアプリはセッション行のコンテキストメニューを置き換えられ、サーバー側の pi 拡張機能はセッションのアイドル終了を防げます。[Integration Hooks](./integrations.md) を参照してください。
 
+## プラグイン
+
+Pi Web では [pi のプラグイン](./extensions.md)がそのまま使えます。さらに、ターミナルではできない表示もできます。チャット内やサイドのタブに、操作できる[Web カード](./integrations.md#web-cards-for-extension-tools-and-commands)を描けます。Pi Web 独自の次のプラグインが、その例です：
+
+| Pi Web で加わる機能 | プラグインの例 | 内容 |
+| --- | --- | --- |
+| ツール呼び出しがチャット内の操作できるカードに | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントが選択式の質問をします。まず `/ask-user-demo` をお試しください |
+| チャットの横で、あなたとエージェントが同じカードを操作 | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと三目並べで対戦 |
+| サイドのタブの 3D 表示が、エージェントの状態にリアルタイムで追従 | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントに反応する 3D ロボット |
+
+インストールするには、**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行し、新しいセッションを開いてください。
+
 ## 開発
 
 ```bash

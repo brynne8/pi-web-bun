@@ -2,7 +2,7 @@
 
 import { isManagedWorkspace } from "@/lib/project-groups";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatRelativeTime } from "@/lib/i18n/format";
 import { projectNameOf } from "@/lib/session-tree";
@@ -17,12 +17,13 @@ export function sessionSearchCount(t: Translate, count: number): string {
   return t(count === 1 ? "sidebar.sessionSearchCountOne" : "sidebar.sessionSearchCount", { count });
 }
 
-export function SessionSearch({ open, query, projectResults, projectKey, onClearQuery, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
+export function SessionSearch({ open, query, projectResults, projectKey, onClearQuery, onQueryChange, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
   open: boolean;
   query: string;
   projectKey?: string;
   projectResults?: ReactNode;
   onClearQuery?: () => void;
+  onQueryChange?: (query: string) => void;
   children: ReactNode;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, entryId?: string, blockIndex?: number) => void;
@@ -36,6 +37,8 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
   projectNames?: Readonly<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
   const term = query.trim();
   const search = term ? new URLSearchParams(projectKey ? { q: term, projectKey } : { q: term }).toString() : "";
@@ -72,8 +75,67 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
     };
   }, [open, search]);
 
-  return !open || !search ? children : (
-    <div key={search} className="sidebar-session-results min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
+  // Use real button focus: Enter, Space, Tab and side-chat selection keep
+  // their native/click paths. Never move focus when a response arrives.
+  function navigate(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, index: number) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      // With nothing to clear, Escape still closes the phone's drawer.
+      if (index < 0 && !query) return;
+      event.preventDefault();
+      if (index < 0) onQueryChange?.("");
+      else input.current?.focus();
+      return;
+    }
+    const count = response?.results.length ?? 0;
+    if (!count) return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = Math.min(index + 1, count - 1); break;
+      case "ArrowUp": next = index < 0 ? count - 1 : index - 1; break;
+      case "Home":
+      case "End":
+        if (index < 0) return; // Move the caret in the search field.
+        next = event.key === "Home" ? 0 : count - 1;
+        break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (next < 0) {
+      input.current?.focus();
+      return;
+    }
+    const row = results.current?.querySelector<HTMLButtonElement>(`[data-search-hit="${next}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  }
+
+  const field = open && onQueryChange && (
+    <div className="sidebar-search">
+      <input
+        ref={input}
+        id="session-search-input"
+        type="search"
+        dir="auto"
+        autoFocus
+        value={query}
+        maxLength={200}
+        aria-label={t("sidebar.searchSessions")}
+        aria-controls={search ? "session-search-results" : undefined}
+        placeholder={t("sidebar.searchSessions")}
+        onChange={(event) => onQueryChange(event.target.value)}
+        onKeyDown={(event) => navigate(event, -1)}
+        className="sidebar-search-input"
+      />
+    </div>
+  );
+
+  if (!open || !search) return <>{field}{children}</>;
+  return <>{field}
+    <div ref={results} key={search} id="session-search-results" className="sidebar-session-results min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
       {projectResults}
       <div role="status" className="px-3 py-2 text-xs text-text-muted">
         {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
@@ -88,7 +150,7 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
       {response?.truncated && (
         <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>
       )}
-      {response?.results.map(({ session, entryId, blockIndex, titleMatch, before, match, after }) => {
+      {response?.results.map(({ session, entryId, blockIndex, titleMatch, before, match, after }, index) => {
         const side = session.relation?.kind === "side" ? session.relation : null;
         // A side chat's own title: its first message is the parent's question.
         const sideHit = side ? sideChatHit(session, sessions, t("agentSwitcher.sideChat")) : null;
@@ -98,6 +160,8 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
           <button
             key={session.id}
             type="button"
+            data-search-hit={index}
+            onKeyDown={(event) => navigate(event, index)}
             onClick={() => {
               // A side chat is never picked as the main chat (ADR 0007). One an
               // Agents row already put there is a hit like any other: a tab of
@@ -106,7 +170,7 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
               onSelectSession(session, entryId, blockIndex);
             }}
             aria-current={session.id === selectedSessionId ? "true" : undefined}
-            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-start hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
+            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-start hover:bg-bg-hover focus-visible:bg-bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-[13px] font-medium text-text" dir="auto">
@@ -141,5 +205,5 @@ export function SessionSearch({ open, query, projectResults, projectKey, onClear
         );
       })}
     </div>
-  );
+  </>;
 }

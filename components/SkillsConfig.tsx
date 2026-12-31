@@ -14,6 +14,7 @@ import type {
 } from "@/lib/api-types";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import { parseFrontmatter } from "@/lib/frontmatter";
+import { scrollToMarkdownFragment } from "@/lib/markdown";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
@@ -121,6 +122,17 @@ export function skillDiagnosticText(
   return `${type}: ${path ? `${displayPathWithin(path, cwd)}: ` : ""}${message}`;
 }
 
+/** A failed action's message and the skill it was about; a `null` key is about every skill. */
+export interface SkillError {
+  key: string | null;
+  message: string;
+}
+
+/** The message to show in one skill's detail: another skill's failure is not its own. */
+export function skillErrorFor(error: SkillError | null, key: string | null): string | null {
+  return error && (error.key === null || error.key === key) ? error.message : null;
+}
+
 function updateKey(skill: Skill): string | null {
   return skill.install
     ? `${skill.install.scope}\0${skill.install.package}`
@@ -160,6 +172,11 @@ export function resolveSkillLink(href: string, fromDocument: string): { document
     else if (part && part !== ".") parts.push(part);
   }
   return { document: parts.join("/"), anchor };
+}
+
+/** Brings `anchor` inside a skill document's `root` into view, or `root`'s top when `anchor` is empty or missing. */
+export function scrollSkillInstructions(root: Pick<Element, "querySelector" | "scrollIntoView">, anchor: string): void {
+  if (!scrollToMarkdownFragment(root, anchor)) root.scrollIntoView({ block: "start" });
 }
 
 function SkillDetail({
@@ -213,8 +230,7 @@ function SkillDetail({
     const root = instructionsRef.current;
     if (anchor === null || (instructions === null && !instructionsError) || !root) return;
     pendingAnchor.current = null;
-    const heading = anchor ? root.querySelector(`[data-heading-anchor="${CSS.escape(anchor)}"]`) : null;
-    (heading ?? root).scrollIntoView({ block: "start" });
+    scrollSkillInstructions(root, anchor);
   }, [instructions, instructionsError, anchorRequest]);
 
   useEffect(() => {
@@ -386,7 +402,12 @@ function SkillDetail({
   );
 }
 
-function AddSkillPanel({
+/** Where `skills add --agent pi` writes: the folder pi shares with other agents. */
+export function skillInstallLocation(scope: SkillInstallScope, cwd: string): string {
+  return scope === "global" ? "~/.agents/skills/" : `${shortenPath(cwd)}/.agents/skills/`;
+}
+
+export function AddSkillPanel({
   cwd,
   installedPackages,
   projectResourcesLoaded,
@@ -470,10 +491,7 @@ function AddSkillPanel({
     [onInstalled, scope, cwd],
   );
 
-  const installPath =
-    scope === "global"
-      ? "~/.pi/agent/skills/"
-      : `${shortenPath(cwd)}/.pi/skills/`;
+  const installPath = skillInstallLocation(scope, cwd);
 
   return (
     <ConfigDetailStack className="is-full-height skill-search">
@@ -669,7 +687,8 @@ export function SkillsConfig({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => getLastSettingsSelection("skills", cwd));
   const [toggling, setToggling] = useState<Set<string>>(new Set());
-  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Keyed by the skill's file. */
+  const [saveError, setSaveError] = useState<SkillError | null>(null);
   // The group switch that is running, and what the last one left undone.
   const [bulkGroup, setBulkGroup] = useState<string | null>(null);
   const [groupStatus, setGroupStatus] = useState<{ group: string; error: string } | null>(null);
@@ -678,7 +697,8 @@ export function SkillsConfig({
   const [checkingUpdates, setCheckingUpdates] = useState<Set<string>>(new Set());
   const [checkingAll, setCheckingAll] = useState(false);
   const [updatingSkill, setUpdatingSkill] = useState<string | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
+  /** Keyed by `updateKey()`. */
+  const [updateError, setUpdateError] = useState<SkillError | null>(null);
   const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
 
   const loadSkills = useCallback(async () => {
@@ -758,7 +778,7 @@ export function SkillsConfig({
         return next;
       });
     } catch (e) {
-      setUpdateError(errorMessage(e));
+      setUpdateError({ key: skill ? updateKey(skill) : null, message: errorMessage(e) });
     } finally {
       setCheckingUpdates((current) => {
         const next = new Set(current);
@@ -805,7 +825,7 @@ export function SkillsConfig({
         },
       }));
     } catch (e) {
-      setUpdateError(errorMessage(e));
+      setUpdateError({ key, message: errorMessage(e) });
     } finally {
       setUpdatingSkill(null);
     }
@@ -828,7 +848,7 @@ export function SkillsConfig({
       });
       const d = (await res.json()) as { success?: boolean } & Pick<SkillToggleResult, "error" | "code">;
       if (!res.ok || d.error) {
-        setSaveError(skillToggleError(d, t) ?? `HTTP ${res.status}`);
+        setSaveError({ key: skill.filePath, message: skillToggleError(d, t) ?? `HTTP ${res.status}` });
         return;
       }
       setSkills((prev) =>
@@ -839,7 +859,7 @@ export function SkillsConfig({
         ),
       );
     } catch (e) {
-      setSaveError(String(e));
+      setSaveError({ key: skill.filePath, message: String(e) });
     } finally {
       setToggling((s) => {
         const n = new Set(s);
@@ -1060,7 +1080,7 @@ export function SkillsConfig({
                 cwd={cwd}
                 onToggle={toggle}
                 toggling={toggling.has(selectedSkill.filePath)}
-                saveError={saveError}
+                saveError={skillErrorFor(saveError, selectedSkill.filePath)}
                 updateStatus={
                   updateKey(selectedSkill)
                     ? updateStatuses[updateKey(selectedSkill)!]
@@ -1072,7 +1092,7 @@ export function SkillsConfig({
                     : false
                 }
                 updating={updatingSkill === updateKey(selectedSkill)}
-                updateError={updateError}
+                updateError={skillErrorFor(updateError, updateKey(selectedSkill))}
                 onCheckUpdate={() => void checkForUpdates(selectedSkill)}
                 onUpdate={() => void updateInstalledSkill(selectedSkill)}
               />

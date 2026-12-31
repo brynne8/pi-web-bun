@@ -22,6 +22,16 @@ test("a dirty draft is confirmed before another profile replaces it", () => {
   assert.match(source, /!sameSettingsDraft\(withSortedTools\(draft\), withSortedTools\(savedDraft\)\)/);
 });
 
+test("a refused sub-agent limit goes back to the one in effect, and an unchanged one is not saved", () => {
+  const start = source.indexOf("const updateMaxConcurrent");
+  const block = source.slice(start, source.indexOf("\n  };", start));
+  const unchanged = block.indexOf("if (value === savedMaxConcurrent) return;");
+  assert.ok(unchanged > 0 && unchanged < block.indexOf("fetch("));
+  assert.match(block, /catch \(cause\) \{[^}]*setMaxConcurrent\(savedMaxConcurrent\);/);
+  // Both answers that give the limit in effect are kept: the first read's and a save's.
+  assert.equal(source.match(/setSavedMaxConcurrent\(data\.maxConcurrent\);/g)?.length, 2);
+});
+
 test("editor draft preserves named and empty selections independently of activation", () => {
   for (const skills of [["review", "audit"], []]) {
     const draft = editableProfile({ name: "reviewer", tools: [], loadSkills: false, skills });
@@ -72,4 +82,14 @@ test("a new agent starts with the read-only budget and the background default", 
   const empty = vm.runInNewContext(`${code}; EMPTY_PROFILE`);
   assert.equal(empty.maxTurns, 50);
   assert.equal(empty.runInBackground, true);
+  });
+test("an untrusted project's profiles neither mark active ones overridden nor open by default", () => {
+  assert.match(source, /const projectTrusted = trust \? trust\.trusted : projectResourcesLoaded;/);
+  assert.match(source, /isSubagentProfileOverridden\(profile, profiles, \{ projectTrusted \}\)/);
+  const start = source.indexOf("const loadProfiles = useCallback");
+  const block = source.slice(start, source.indexOf("  }, [cwd]);", start));
+  assert.match(block, /const loadedTrusted = data\.projectResourcesLoaded \?\? true;/);
+  assert.match(block, /setProjectResourcesLoaded\(loadedTrusted\);/);
+  assert.match(block, /\(loadedTrusted \? next\.find\(\(profile\) => profile\.scope === "project"\) : undefined\)/);
+  assert.match(block, /\(loadedTrusted \? undefined : next\.find\(\(profile\) => profile\.scope === "builtin"\)\)/);
 });

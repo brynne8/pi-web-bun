@@ -1,5 +1,7 @@
 # The design layer
 
+Files: `app/new_design.css`, `app/layout.tsx`, `app/globals.css`.
+
 ## One stylesheet, imported last (`app/new_design.css`, `app/layout.tsx`)
 - `app/new_design.css` is the whole fork look. `app/layout.tsx` imports it after `globals.css`, `settings.css`, `sidebar.css` and `sidebar-menu.css`, so it wins on equal specificity without any of those files being edited to know about it. A new rule belongs here, not in the upstream sheets: a rebase that re-lands upstream CSS then keeps this layer's overrides in one file to re-check.
 - Components are overridden by name (`.sidebar-container`, `.session-tree-*`, `.chat-input-*`, `.file-viewer-*`, `.settings-*`) or by the inline styles they write, never by editing the `.tsx`. `app/layout.tsx`'s import is the only change outside this file, so a component added upstream appears in the stock chrome until a rule here names it.

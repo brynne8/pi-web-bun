@@ -42,6 +42,9 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
   const detachRef = useRef(() => {});
   const callbacksRef = useRef({ onClosed, onCloseError });
   callbacksRef.current = { onClosed, onCloseError };
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const wasActiveRef = useRef(active);
   const [status, setStatus] = useState<"connecting" | "ready" | "exited" | "error">("connecting");
   const [error, setError] = useState<string | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
@@ -118,6 +121,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
+    if (activeRef.current && (!restored || reconnectKey > 0) && shouldAutofocusTerminal()) terminal.focus();
     const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
     const detachTouchPaste = terminal.element && screen && terminal.textarea && window.matchMedia("(any-pointer: coarse)").matches
       ? attachTouchPaste(terminal.element, screen, terminal.textarea)
@@ -132,7 +136,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     });
 
     const writer = createTerminalWriter(id, (reason) => {
-      if (disposed) return;
+      // Keys typed as the shell ended have nowhere to go; that is no error.
+      if (disposed || exited) return;
       inputFailed = true;
       terminal.options.disableStdin = true;
       setError(reason.message);
@@ -142,10 +147,24 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const onData = terminal.onData((data) => {
       if (connected && !exited && !inputFailed && !drawingHistory) writer.write(applyTerminalModifiers(data, consumeModifiers()));
     });
+    // xterm pauses its renderer while the terminal is off screen (a closed file panel, another tab).
+    // Fitted to fewer rows then, it still scrolls by the old row count, lands above the last line,
+    // takes that for the user scrolling up and stops following the output. So nothing is fitted off
+    // screen: the terminal is fitted when it is back.
+    let onScreen = true;
+    let returnFrame = 0;
     const fitAndResize = () => {
-      if (!container.offsetWidth || !container.offsetHeight) return;
+      if (!onScreen || !container.offsetWidth || !container.offsetHeight) return;
       fit.fit();
     };
+    const visibilityObserver = new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      cancelAnimationFrame(returnFrame);
+      // By the next frame xterm's own observer, told in the same turn, has resumed the renderer.
+      if (onScreen) returnFrame = requestAnimationFrame(fitAndResize);
+    });
+    // The element xterm itself observes.
+    visibilityObserver.observe(screen ?? container);
     const onResize = terminal.onResize(({ cols, rows }) => {
       if (!connected || exited || inputFailed) return;
       writer.resize(Math.max(2, cols), Math.max(2, rows));
@@ -189,6 +208,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
               return;
             }
             exited = true;
+            setError(null);
             setExitCode(event.type === "exit" ? event.exitCode : null);
             setStatus("exited");
           }
@@ -202,7 +222,6 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
           setStatus("ready");
           fitAndResize();
           writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-          if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
         },
         down: () => {
           if (disposed || exited) return;
@@ -238,6 +257,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       detach();
       void writer.stop();
       resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      cancelAnimationFrame(returnFrame);
       unsubscribeFonts();
       onData.dispose();
       onResize.dispose();
@@ -256,13 +277,16 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
   useEffect(() => {
     const terminal = terminalRef.current;
     if (!terminal || terminal.options.fontSize === fontSize) return;
-    // A refit sends the new cols/rows to the shell through onResize, as a font change does.
+    // A refit sends the new cols/rows to the shell through onResize, as a font change does; off
+    // screen it waits until the terminal is back.
     terminal.options.fontSize = fontSize;
     refitRef.current();
   }, [fontSize]);
 
   useEffect(() => {
-    if (active && shouldAutofocusTerminal()) terminalRef.current?.focus();
+    const becameActive = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (becameActive && shouldAutofocusTerminal()) terminalRef.current?.focus();
   }, [active]);
 
   useEffect(() => {

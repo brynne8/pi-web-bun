@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
 // A stand-in for React's hooks: one slot per hook call, effects run in the
@@ -33,7 +34,7 @@ test.after(() => fs.rmSync(path.dirname(react), { recursive: true, force: true }
 // `tryNative: false`: Bun would import the hook natively, where the `react` alias does not apply.
 const jiti = createJiti(import.meta.url, { alias: { react }, interopDefault: true, moduleCache: false, tryNative: false });
 const { useDebouncedQuery } = await jiti.import("./useDebouncedQuery.ts");
-const React = await import(react);
+const React = await import(pathToFileURL(react).href);
 test.beforeEach(() => React.resetAll());
 
 /** Calls the hook once with `url`, as a render would, returning what the composer reads. */

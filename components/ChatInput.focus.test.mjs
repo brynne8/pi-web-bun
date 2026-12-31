@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createJiti } from "jiti";
 
-import {
+const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const {
   cancelBuiltinCommandFocusOnPointerDown,
   restoreBuiltinCommandFocus,
   runBuiltinCommand,
-} from "../lib/composer-builtin-command.ts";
+} = await jiti.import("../lib/composer-builtin-command.ts");
 
 // The composer's fieldset is disabled while a `/command` runs, which blurs the editor.
 // The command remembers whose focus it took and gives it back on the enabling commit,

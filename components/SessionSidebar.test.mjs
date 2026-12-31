@@ -129,28 +129,25 @@ test("subagents fold into their main session row, which carries their running, u
   assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, selected: true, transient: false });
 });
 
-test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {
-  const code = ts.transpileModule(`(${callbackBody("performDelete").replace(/^const performDelete = /, "").replace(/;\s*$/, "")})`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  for (const ok of [true, false]) {
-    const cleared = [];
+test("a deleted family's stored drafts and open chat go with it, only once the server deleted it", async () => {
+  const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
+  const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
+  const ids = ["main", "side", "worker", "other"];
+  // Already gone (404) is what Delete asked for.
+  for (const [status, gone] of [[200, true], [404, true], [500, false]]) {
+    for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
     const deleted = [];
-    const toasts = [];
-    const performDelete = vm.runInNewContext(code, {
-      useCallback: (callback) => callback,
-      encodeURIComponent,
-      fetch: async () => ({ ok }),
-      clearDraft: (id) => cleared.push(id),
-      onSessionDeleted: (id) => deleted.push(id),
-      setConfirmDeleteRootId() {},
-      loadSessions: async () => {},
-      showToast: (msg, actions) => toasts.push({ msg, actions }),
-    });
-    await performDelete({ root: session("main"), subagents: [session("side"), session("worker")] });
-    assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ok ? ["main"] : []);
-    assert.equal(toasts.length, ok ? 0 : 1);
+    const run = deleteSessionFamily(
+      { root: session("main"), subagents: [session("side"), session("worker")] },
+      async () => Response.json(status === 200 ? { ok: true } : { error: "refused" }, { status }),
+      (id) => deleted.push(id),
+    );
+    if (gone) await run;
+    else await assert.rejects(run, /refused/);
+    const cleared = ids.filter((id) => getDraft(id) === null);
+    ids.forEach(clearDraft);
+    assert.deepEqual(cleared, gone ? ["main", "side", "worker"] : []);
+    assert.deepEqual(deleted, gone ? ["main"] : []);
   }
   // A project's Delete all sessions clears what the server says it deleted.
   assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);

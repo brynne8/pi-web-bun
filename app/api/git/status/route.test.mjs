@@ -38,7 +38,7 @@ function fixture() {
 
 async function request(cwd) {
   const url = new URL("http://localhost/api/git/status");
-  url.searchParams.set("cwd", cwd);
+  if (cwd !== undefined) url.searchParams.set("cwd", cwd);
   const response = await GET(new NextRequest(url));
   return { response, body: await response.json() };
 }
@@ -90,4 +90,36 @@ test("every request answers for the tree as it is now", async () => {
     "a file written since the last listing shows up in the next answer",
   );
   assert.notDeepEqual(next.body, first.body);
+});
+
+test("lists the changes of an allowed folder", async () => {
+  const repo = path.join(base, "repo");
+  fs.mkdirSync(repo);
+  execFileSync("git", ["-C", repo, "init", "--quiet"]);
+  fs.writeFileSync(path.join(repo, "new.txt"), "new\n");
+  allowFileRoot(repo);
+  const answer = await request(repo);
+  assert.equal(answer.response.status, 200);
+  assert.deepEqual(answer.body.files.map((file) => file.filePath), [path.join(repo, "new.txt")]);
+});
+
+test("refuses what is not a folder inside the allowed roots", async () => {
+  const allowed = path.join(base, "allowed");
+  const outside = path.join(base, "outside");
+  fs.mkdirSync(allowed);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(allowed, "file.txt"), "");
+  // A link inside the root is judged by where it leads.
+  fs.symlinkSync(outside, path.join(allowed, "link"), process.platform === "win32" ? "junction" : "dir");
+  allowFileRoot(allowed);
+
+  assert.equal((await request()).response.status, 400);
+  assert.equal((await request("relative/path")).response.status, 400);
+  assert.equal((await request(path.join(allowed, "file.txt"))).response.status, 400);
+  assert.equal((await request(path.join(allowed, "missing"))).response.status, 404);
+  assert.equal((await request(path.join(allowed, "link"))).response.status, 403);
+  // Outside the roots, a folder that exists and one that does not answer alike.
+  const there = await request(outside);
+  assert.equal(there.response.status, 403);
+  assert.deepEqual((await request(path.join(base, "nowhere"))).body, there.body);
 });

@@ -564,7 +564,7 @@ export function createSubagentExtension(
       // an omitted type would name a profile the call cannot start, so a new subagent must name one
       // (#1833). The schema keeps the key optional because a `resume` call omits it.
       const defaultType = defaultSubagentType(profileNames);
-      const subagentTypeDescription = `Configured agent profile. Available types: ${availableTypesText(profileNames)}. ${
+      const subagentTypeDescription = `Available types: ${availableTypesText(profileNames)}. ${
         defaultType ? `Default: ${defaultType}.` : "Required for a new subagent."
       }`;
       pi.registerTool(defineTool({
@@ -689,7 +689,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "steer_subagent",
         label: "Steer agent",
-        description: "Send a steering message to a currently running subagent session.",
+        description: "Send a steering message to a running subagent.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "The subagent's 8-character id, as its report shows it (the full session id also works)." }),

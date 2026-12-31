@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
+import type { WebCardConnect } from "./web-card-channel";
 
 // Bun has no Node type stripper. Its transpiler supplies browser-ready JavaScript;
 // Node keeps Node's strip-only contract, which rejects syntax strip mode cannot handle.
@@ -68,7 +69,7 @@ export type WebCardPlacement = "float" | "panel";
  * `pi-web/v1/claim-ui`. A tool's call names the call, whose tool registered the card. A
  * command's `custom()` names its card's module and placement, and hands over two functions
  * on pi's in-process bus: `props()`, the JSON its card draws, and `onMessage`, what the card
- * sends back.
+ * sends back. `onConnect` takes the binary channel its card opens (`lib/web-card-channel.ts`).
  */
 export type WebCardClaim =
   | { toolCallId: string }
@@ -77,6 +78,7 @@ export type WebCardClaim =
     placement: WebCardPlacement;
     props?: () => unknown;
     onMessage?: (message: unknown) => void;
+    onConnect?: WebCardConnect;
   };
 
 export function isWebCardToolName(value: unknown): value is string {
@@ -104,12 +106,13 @@ export function parseToolCardMessage(data: unknown): WebCardRegistration | WebCu
 
 export function parseClaimMessage(data: unknown): WebCardClaim | null {
   if (!data || typeof data !== "object") return null;
-  const { toolCallId, entry, placement, props, onMessage } = data as {
+  const { toolCallId, entry, placement, props, onMessage, onConnect } = data as {
     toolCallId?: unknown;
     entry?: unknown;
     placement?: unknown;
     props?: unknown;
     onMessage?: unknown;
+    onConnect?: unknown;
   };
   if (toolCallId !== undefined) {
     return typeof toolCallId === "string" && toolCallId.length > 0 && toolCallId.length <= 512
@@ -123,6 +126,7 @@ export function parseClaimMessage(data: unknown): WebCardClaim | null {
     placement: placement ?? "float",
     ...(typeof props === "function" ? { props: props as () => unknown } : {}),
     ...(typeof onMessage === "function" ? { onMessage: onMessage as (message: unknown) => void } : {}),
+    ...(typeof onConnect === "function" ? { onConnect: onConnect as WebCardConnect } : {}),
   };
 }
 

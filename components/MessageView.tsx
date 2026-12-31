@@ -2,7 +2,7 @@
 
 import { ActionIcon } from "./ActionIcon";
 import { MoreIcon } from "./SidebarIcons";
-import { Fragment, memo, useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useState, useRef, useEffect, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SessionReferenceBlock } from "./SessionReferenceBlock";
@@ -14,16 +14,20 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { FileText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
+import type { Locale } from "@/lib/i18n/types";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useOffscreenCollapse } from "@/hooks/useOffscreenCollapse";
 import { useFoldInPlace } from "@/hooks/useFoldInPlace";
+import { ContextWindowContext } from "./context-window";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
+import { endedWithContextRoom, getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
 import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
 import { collapseTerminalOverwrites } from "@/lib/ansi-overwrite";
-import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock } from "@/lib/message-display";
-import { recordedMs } from "@/lib/turn-duration";
+import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
+import { TurnWrittenFiles } from "./TurnWrittenFiles";
+import type { WrittenFile } from "@/lib/turn-written-files";
 import { sliceText } from "@/lib/text-cut";
 import { formatStepStart, toolCallStartTimes } from "@/lib/step-start";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
@@ -43,7 +47,7 @@ import { CodemodeCallList } from "./CodemodeToolView";
 import { PowerShellOutput } from "./PowerShellOutput";
 import { BashCommand } from "./BashCommand";
 import { KeyValueTable } from "./KeyValueTable";
-import { PluginToolCard } from "./PluginToolCard";
+import { NestedToolCards, PluginToolCard } from "./PluginToolCard";
 import { useWebCardForCall } from "./web-card-context";
 import type { WebCardTool } from "@/lib/web-card-shell";
 import { toolFieldsOfInput, toolInputPreview } from "@/lib/tool-fields";
@@ -72,6 +76,7 @@ import type {
 } from "@/lib/types";
 import { isRecord } from "@/lib/is-record";
 import { errorMessage } from "@/lib/errors";
+import { formatClock } from "@/lib/clock-format";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
 const CJK_PATTERN = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}\uac00-\ud7af]/u;
@@ -236,6 +241,8 @@ function loadThinkingContent(sessionId: string, entryId: string, blockIndex: num
   return request;
 }
 
+export type OpenSubagent = (sessionId: string, label: string, button: HTMLButtonElement) => void;
+
 interface Props {
   message: AgentMessage;
   isStreaming?: boolean;
@@ -245,9 +252,12 @@ interface Props {
   modelNames?: Record<string, string>;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
-  onOpenSubagent?: (sessionId: string, label: string) => void;
+  onOpenSubagent?: OpenSubagent;
   /** A `read` call's result opens in a right-panel tab: the slice, not the file. */
   onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void;
+  writtenFiles?: WrittenFile[];
+  turnDurationMs?: number;
+  onRetry?: () => void;
   entryId?: string;
   /**
    * The message's React key: the identity a block's fold memory is keyed by. The
@@ -310,13 +320,12 @@ export function getModelDisplayName(
     ?? `${provider}/${responseModel}`;
 }
 
-export function formatTime(ts?: number): string | null {
+export function formatTime(ts?: number, locale?: Locale): string | null {
   if (!ts) return null;
+  if (locale) return formatClock(ts, locale);
   const d = new Date(ts);
   const now = new Date();
-  const isToday = d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
+  const isToday = d.toDateString() === now.toDateString();
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (isToday) return time;
   const date = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
@@ -335,6 +344,19 @@ const MESSAGE_ACTION_STYLE: React.CSSProperties = {
   // A selection that runs past the message leaves the label out (#2334).
   userSelect: "none",
   WebkitUserSelect: "none",
+};
+
+/** The way out inside a failed or cut-off reply's notice. */
+const RECOVERY_BUTTON_STYLE: CSSProperties = {
+  display: "block",
+  marginTop: 8,
+  padding: "3px 8px",
+  border: "1px solid currentColor",
+  borderRadius: 5,
+  background: "transparent",
+  color: "inherit",
+  cursor: "pointer",
+  font: "inherit",
 };
 
 /** A message's Copy action, the same on user, assistant and extension messages. */
@@ -397,7 +419,8 @@ export function replaceUserMessageText(message: UserMessage, text: string): User
   return { ...message, content };
 }
 
-function haveSameRelevantToolEntries<T>(
+/** Whether a message's tool calls read the same in both maps: a tool event changes the map, not every card. */
+export function haveSameRelevantToolEntries<T>(
   message: AgentMessage,
   previous: ReadonlyMap<string, T> | undefined,
   next: ReadonlyMap<string, T> | undefined,
@@ -411,12 +434,12 @@ function haveSameRelevantToolEntries<T>(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, hideFinishedThinking, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, entryId, messageKey, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, blockIndexOffset, isTurnPart, isTurnTail, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, hideFinishedThinking, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, entryId, messageKey, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, blockIndexOffset, isTurnPart, isTurnTail, writtenFiles, turnDurationMs, onRetry, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
-    return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forkEntryId={entryId ?? forkEntryId} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
+    return <UserMessageView message={message as UserMessage} cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forkEntryId={entryId ?? forkEntryId} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} hideFinishedThinking={hideFinishedThinking} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} messageKey={messageKey} searchBlock={searchBlock} blockIndexOffset={blockIndexOffset} isTurnPart={isTurnPart} isTurnTail={isTurnTail} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} hideFinishedThinking={hideFinishedThinking} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onOpenReadSnapshot={onOpenReadSnapshot} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} messageKey={messageKey} searchBlock={searchBlock} blockIndexOffset={blockIndexOffset} isTurnPart={isTurnPart} isTurnTail={isTurnTail} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onRetry={onRetry} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -424,9 +447,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, hid
   }
   if (message.role === "custom") {
     if ((message as CustomMessage).customType === "compaction") {
-      return <CompactionMessageView message={message as CustomMessage} />;
+      return <CompactionMessageView message={message as CustomMessage} sessionId={sessionId} />;
     }
-    return <CustomMessageView message={message as CustomMessage} cwd={cwd} onOpenFile={onOpenFile} />;
+    return <CustomMessageView message={message as CustomMessage} cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile} />;
   }
   if (message.role === "bashExecution") {
     return <BashExecutionView message={message as BashExecutionMessage} sessionId={sessionId} />;
@@ -456,12 +479,19 @@ export const MessageView = memo(function MessageView({ message, isStreaming, hid
     && prev.blockIndexOffset === next.blockIndexOffset
     && prev.isTurnPart === next.isTurnPart
     && prev.isTurnTail === next.isTurnTail
-    && prev.sessionId === next.sessionId;
+    && prev.writtenFiles === next.writtenFiles
+    && prev.turnDurationMs === next.turnDurationMs
+    && prev.sessionId === next.sessionId
+    && prev.onRetry === next.onRetry
+    && prev.onCompact === next.onCompact
+    && prev.isCompacting === next.isCompacting
+    && prev.compactError === next.compactError;
 });
 
-function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing }: {
+function UserMessageView({ message, cwd, sessionId, onOpenFile, entryId, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing }: {
   message: UserMessage;
   cwd?: string;
+  sessionId?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   entryId?: string;
   onFork?: (entryId: string, message: UserMessage) => void;
@@ -471,7 +501,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   onCancelEdit?: () => void;
   isEditing?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   // Session files can hold `\r\n` or lone `\r` line endings (#680). Chrome renders
   // a lone `\r` as a space even in the pre-wrap raw-text view.
@@ -501,7 +531,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
       ? []
       : message.content.filter((b): b is ImageContent => b.type === "image");
 
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const canFork = !!forkEntryId && !!onFork;
   const [menuSide, setMenuSide] = useState<"above" | "below" | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -588,13 +618,13 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                 label={t("chat.skillBlock")}
                 title={<span dir="auto" style={{ ...EXPANDABLE_TITLE_STYLE, color: "var(--text)" }}>{skill.name}</span>}
               >
-                <MarkdownBody className="markdown-user-message" keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{skill.content}</MarkdownBody>
+                <MarkdownBody className="markdown-user-message" keepLineBreaks cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile}>{skill.content}</MarkdownBody>
               </ExpandableBlock>
             )}
             {segments.map((segment, index) => (
               segment.kind === "reference"
                 ? <SessionReferenceBlock key={`reference-${index}`} reference={segment} />
-                : <SafeMarkdownBody key={`text-${index}`} className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{segment.text}</SafeMarkdownBody>
+                : <SafeMarkdownBody key={`text-${index}`} className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile}>{segment.text}</SafeMarkdownBody>
             ))}
           </div>
         </div>
@@ -691,17 +721,20 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
  * to open to find the reason it stopped (#906). It also renders under a whole message,
  * which is how the live tail and a message outside a segmented turn show it.
  */
-export function AssistantNotice({ message, isStreaming, onCompact, isCompacting, compactError }: {
+export function AssistantNotice({ message, isStreaming, onCompact, isCompacting, compactError, onRetry }: {
   message: AssistantMessage;
   isStreaming?: boolean;
   onCompact?: () => void;
   isCompacting?: boolean;
   compactError?: string | null;
+  onRetry?: () => void;
 }) {
   const { t } = useI18n();
+  const contextWindow = useContext(ContextWindowContext);
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
-  const unansweredTruncation = truncated && !hasAssistantAnswer(message);
+  const unanswered = !hasAssistantAnswer(message);
+  const compactionHelps = truncated && unanswered && !endedWithContextRoom(message, contextWindow);
   if (!providerError && !truncated) return null;
 
   const alert = {
@@ -720,12 +753,22 @@ export function AssistantNotice({ message, isStreaming, onCompact, isCompacting,
       {providerError && (
         <div role="alert" style={{ ...alert, borderColor: "rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.07)", color: "var(--danger)" }}>
           Error: {providerError}
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              style={{ display: "block", marginTop: 8, padding: "3px 8px", border: "1px solid currentColor", borderRadius: 5, background: "transparent", color: "inherit", cursor: "pointer", font: "inherit" }}
+            >
+              {t("chat.retryPrompt")}
+            </button>
+          )}
         </div>
       )}
       {truncated && (
         <div role="alert" style={{ ...alert, borderColor: "rgba(234,179,8,0.3)", background: "rgba(234,179,8,0.07)", color: "#ca8a04" }}>
-          {t(unansweredTruncation ? "chat.truncatedWithoutAnswer" : "chat.truncatedByOutputLimit")}
-          {unansweredTruncation && onCompact && (
+          {t(!unanswered ? "chat.truncatedByOutputLimit"
+            : compactionHelps ? "chat.truncatedWithoutAnswer" : "chat.truncatedByThinking")}
+          {compactionHelps && onCompact && (
             <button
               type="button"
               onClick={() => onCompact()}
@@ -745,7 +788,7 @@ export function AssistantNotice({ message, isStreaming, onCompact, isCompacting,
               {t(isCompacting ? "chat.compacting" : "chat.compactContext")}
             </button>
           )}
-          {unansweredTruncation && compactError && (
+          {compactionHelps && compactError && (
             <div style={{ marginTop: 8, color: "var(--danger)", whiteSpace: "pre-wrap" }}>{compactError}</div>
           )}
         </div>
@@ -801,6 +844,9 @@ function AssistantMessageView({
   entryId,
   messageKey,
   searchBlock,
+  writtenFiles,
+  turnDurationMs,
+  onRetry,
   blockIndexOffset,
   isTurnPart,
   isTurnTail,
@@ -816,7 +862,7 @@ function AssistantMessageView({
   modelNames?: Record<string, string>;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
-  onOpenSubagent?: (sessionId: string, label: string) => void;
+  onOpenSubagent?: OpenSubagent;
   onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void;
   showTimestamp?: boolean;
   prevTimestamp?: number;
@@ -824,6 +870,9 @@ function AssistantMessageView({
   entryId?: string;
   messageKey?: string;
   searchBlock?: AssistantContentBlock;
+  writtenFiles?: WrittenFile[];
+  turnDurationMs?: number;
+  onRetry?: () => void;
   blockIndexOffset?: number;
   /** A part of a segmented turn shows no turn footer; see `Props.isTurnPart`. */
   isTurnPart?: boolean;
@@ -833,11 +882,11 @@ function AssistantMessageView({
   isCompacting?: boolean;
   compactError?: string | null;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // The time is the turn's, shown by `TurnFooter` at its end. On a part it would be
   // a lone stamp that moves down the turn as the run goes on and disappears when the
   // turn folds, exactly like the token counts did.
-  const time = showTimestamp && !isTurnPart ? formatTime(message.timestamp) : null;
+  const time = showTimestamp && !isTurnPart ? formatTime(message.timestamp, locale) : null;
   const blockItems = useMemo(() => {
     const content = message.content ?? [];
     return content
@@ -925,6 +974,7 @@ function AssistantMessageView({
   // A stop leads the line it ended on: "Stopped · ↑1.2k ↓567". A turn's mark is
   // TurnFooter's, once at its end; this row is a message rendered on its own.
   if (aborted) stats.unshift({ text: t("chat.operationAborted") }, ...(stats.length > 0 ? [{ text: "·" }] : []));
+  if (showsTurnFooter && turnDurationMs !== undefined) stats.push({ icon: "clock", text: formatTurnDuration(turnDurationMs, locale) });
 
   useEffect(() => {
     if (!isStreaming) {
@@ -1008,13 +1058,17 @@ function AssistantMessageView({
 
       {!isTurnPart && (providerError || truncated) && (
         <div style={{ marginTop: blocks.length > 0 ? 8 : 0 }}>
-          <AssistantNotice message={message} isStreaming={isStreaming} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />
+          <AssistantNotice message={message} isStreaming={isStreaming} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} onRetry={onRetry} />
         </div>
+      )}
+
+      {!isTurnPart && writtenFiles && writtenFiles.length > 0 && (
+        <TurnWrittenFiles files={writtenFiles} onOpenFile={onOpenFile} />
       )}
 
       {/* The row is there when it has something to say. Left empty under a part of
           a turn, its margin alone pushed the next block away. */}
-      {(showsTurnFooter && (message.usage || textContent) || time) && !isStreaming && (
+      {(showsTurnFooter && (message.usage || textContent || turnDurationMs !== undefined) || time) && !isStreaming && (
       <div style={{
         display: "flex", alignItems: "center", gap: 8, marginTop: 4,
       }}>
@@ -1039,9 +1093,9 @@ function AssistantMessageView({
   );
 }
 
-const BlockView = memo(function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolCallStarts, stepStartedAt, toolClocks, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, sessionId, entryId, messageKey, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolCallStarts?: Map<string, number>; stepStartedAt?: number; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; sessionId?: string; entryId?: string; messageKey?: string; blockIndex: number }) {
+const BlockView = memo(function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolCallStarts, stepStartedAt, toolClocks, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, sessionId, entryId, messageKey, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolCallStarts?: Map<string, number>; stepStartedAt?: number; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: OpenSubagent; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; sessionId?: string; entryId?: string; messageKey?: string; blockIndex: number }) {
   if (block.type === "text") {
-    return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
+    return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
     return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} startedAt={stepStartedAt} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} sessionId={sessionId} entryId={entryId} messageKey={messageKey} blockIndex={blockIndex} />;
@@ -1055,10 +1109,10 @@ const BlockView = memo(function BlockView({ block, searchTarget, toolResults, to
   return null;
 });
 
-function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent; isStreaming?: boolean; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
+function TextBlock({ block, isStreaming, cwd, sessionId, onOpenFile }: { block: TextContent; isStreaming?: boolean; cwd?: string; sessionId?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
   // pi's TUI hands the text to the terminal, which draws a model's escape sequences as styling;
   // a browser would show them as raw "[38;5;5m" (#1753).
-  return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{stripAnsi(block.text)}</SafeMarkdownBody>;
+  return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile}>{stripAnsi(block.text)}</SafeMarkdownBody>;
 }
 
 export function ThinkingBlock({ block, duration, startedAt, isStreaming, cwd, onOpenFile, sessionId, entryId, messageKey, blockIndex }: {
@@ -1074,7 +1128,7 @@ export function ThinkingBlock({ block, duration, startedAt, isStreaming, cwd, on
   messageKey?: string;
   blockIndex: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // A block the fold has already put away opens folded again: the preference is how it starts.
   const foldKey = `${sessionId ?? ""}:${messageKey ?? entryId ?? ""}:${blockIndex}`;
   const [expanded, setExpanded] = useState(() => isThinkingExpandedByDefault() && !isThinkingFolded(foldKey));
@@ -1228,7 +1282,7 @@ export function ThinkingBlock({ block, duration, startedAt, isStreaming, cwd, on
         </div>
       )}
       {duration !== undefined && (
-        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt, locale) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );
@@ -1307,12 +1361,18 @@ function FailureOutput({ text }: { text: string }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter, cancelled, exitCode }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode; cancelled?: boolean; exitCode?: number }) {
-  const { t } = useI18n();
+function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, cwd, onOpenFile, onOpenSubagent, onOpenReadSnapshot, resultFooter, cancelled, exitCode }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: OpenSubagent; onOpenReadSnapshot?: (toolCallId: string, snapshot: ReadSnapshot) => void; resultFooter?: ReactNode; cancelled?: boolean; exitCode?: number }) {
+  const { t, locale } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
   const [webCardFailed, setWebCardFailed] = useState(false);
   const onWebCardFailed = useCallback(() => setWebCardFailed(true), []);
+  // A call that asks again after its card failed: the extension's panel takes that one too.
+  const fallBackWebCard = webCard?.fallBack;
+  const cardlessRequestId = webCardFailed ? webCard?.requestId : null;
+  useEffect(() => {
+    if (cardlessRequestId) fallBackWebCard?.(cardlessRequestId);
+  }, [cardlessRequestId, fallBackWebCard]);
   const webCardStatus: WebCardTool["status"] = result ? (result.isError ? "error" : "done") : notRun ? "error" : "running";
   const webCardTool = useMemo<WebCardTool>(() => ({
     toolCallId: block.toolCallId,
@@ -1548,7 +1608,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, cwd,
             </span>
           )}
           {duration !== undefined ? (
-            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
+            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt, locale) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
           ) : clock && (
             // Keyed by the start: a reconnect's replayed start gives a new one, and a stale tick would count from it.
             <ToolClockTime key={"startedAt" in clock ? clock.startedAt : "ended"} clock={clock} />
@@ -1569,7 +1629,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, cwd,
         {subagent && onOpenSubagent && (
           <button
             type="button"
-            onClick={() => onOpenSubagent(subagent.sessionId, subagent.description || subagent.profile)}
+            onClick={(event) => onOpenSubagent(subagent.sessionId, subagent.description || subagent.profile, event.currentTarget)}
             title={t("subagent.openTab")}
             aria-label={t("subagent.openTab")}
             style={{ width: 32, display: "grid", placeItems: "center", border: "none", borderLeft: "1px solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
@@ -1581,6 +1641,8 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, cwd,
       {expanded && isError && !stopped && (isEditTool || shell) && (
         <ToolFailureReason text={resultText ?? ""} edit={isEditTool} shell={shell} />
       )}
+
+      <NestedToolCards parentCallId={block.toolCallId} divider={divider} />
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (
@@ -2323,13 +2385,13 @@ function PairedResult({ text, isEmpty, isError, shellId, powershell, pending = f
   );
 }
 
-function CompactionMessageView({ message }: { message: CustomMessage }) {
-  const { t } = useI18n();
+function CompactionMessageView({ message, sessionId }: { message: CustomMessage; sessionId?: string }) {
+  const { t, locale } = useI18n();
   // Collapsed by default, as in pi's TUI: a summary can run to pages.
   const [expanded, setExpanded] = useState(false);
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
   const summary = getMessageText(message.content);
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const tokensBefore = (message.details as { tokensBefore?: unknown } | undefined)?.tokensBefore;
   // pi's notices.compactionCosts (#1265): what the compaction billed, in its card.
   const costNotice = getTranscriptNotices(message).find((notice) => notice.kind === "summary_cost" && notice.source === "compaction");
@@ -2397,7 +2459,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
               </span>
               {typeof tokensBefore === "number" && Number.isFinite(tokensBefore) && (
                 <span style={{ display: "block", marginTop: 3, color: "var(--text-muted)", fontSize: "calc(13px + var(--chat-font-size-offset, 0px))", lineHeight: 1.5 }}>
-                  {t("i18n.compactedFromTokens", { tokens: tokensBefore.toLocaleString() })}
+                  {t("i18n.compactedFromTokens", { tokens: tokensBefore.toLocaleString(locale) })}
                 </span>
               )}
               {costNotice && (
@@ -2407,14 +2469,14 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
               )}
             </span>
           </button>
-          {expanded && <CompactionSummaryDetails summary={summary} />}
+          {expanded && <CompactionSummaryDetails summary={summary} sessionId={sessionId} />}
         </div>
       </div>
     </div>
   );
 }
 
-export function CompactionSummaryDetails({ summary }: { summary: string }) {
+export function CompactionSummaryDetails({ summary, sessionId }: { summary: string; sessionId?: string }) {
   const { t } = useI18n();
   const parsedSummary = useMemo(() => parseCompactionSummary(summary), [summary]);
 
@@ -2423,7 +2485,7 @@ export function CompactionSummaryDetails({ summary }: { summary: string }) {
     // in here would have no fixed place under it.
     <div style={{ marginTop: 4, "--stuck-top": "auto" } as CSSProperties}>
       {parsedSummary.body ? (
-        <MarkdownBody className="markdown-compaction-message">{parsedSummary.body}</MarkdownBody>
+        <MarkdownBody className="markdown-compaction-message" sessionId={sessionId}>{parsedSummary.body}</MarkdownBody>
       ) : (
          <span style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("i18n.noSummary")}</span>
       )}
@@ -2468,8 +2530,8 @@ export function customMessagePreview(text: string): string {
   return sliceText(text, 0, 300).replace(/\s+/g, " ").trim();
 }
 
-function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessage; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
-  const { t } = useI18n();
+function CustomMessageView({ message, cwd, sessionId, onOpenFile }: { message: CustomMessage; cwd?: string; sessionId?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
+  const { t, locale } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(contentExpanded);
@@ -2494,7 +2556,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
     : message.content
         .filter((block): block is TextContent => block.type === "text")
         .map((block) => block.text);
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const copyTarget = text || detailsText;
 
   // One card per report: the report's own custom type picks the body, its own `details` rides
@@ -2617,7 +2679,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
                     text={text}
                     fallback={isBgTaskNotification
                       ? <pre style={{ margin: 0, color: "var(--text-muted)", fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripBgTaskNotificationPrefix(text)}</pre>
-                      : <MarkdownBody className="markdown-custom-message" keepTextLayout cwd={cwd} onOpenFile={onOpenFile}>{stripSubagentNotificationPrefix(text)}</MarkdownBody>}
+                      : <MarkdownBody className="markdown-custom-message" keepTextLayout cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile}>{stripSubagentNotificationPrefix(text)}</MarkdownBody>}
                   />
                 : <span style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("i18n.noMessage")}</span>}
             </div>
@@ -2728,7 +2790,7 @@ export function formatUsage(usage: {
 /** One count of the stats line; `before`/`after` are copied and read aloud, not shown. */
 export interface StatPart {
   text: string;
-  icon?: "up" | "down";
+  icon?: "up" | "down" | "clock";
   before?: string;
   after?: string;
 }
@@ -2738,6 +2800,7 @@ export interface StatPart {
 const STAT_ICON_PATHS = {
   up: "M6 10.5V1.5M2.5 5 6 1.5 9.5 5",
   down: "M6 1.5v9M2.5 7 6 10.5 9.5 7",
+  clock: "M6 3v3l2 1.2M6 10.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z",
 };
 
 // Unseen but still text: font-size 0 stays in a copied selection, where a

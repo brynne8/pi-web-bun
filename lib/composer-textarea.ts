@@ -44,6 +44,16 @@ export function replaceTextareaRange(
   }
 }
 
+/** A link whose text is its address (`https://example.com`, `me@example.com`): it says all as it is. */
+function isPlainAddress(label: string, href: string): boolean {
+  if (href === label || href === `mailto:${label}`) return true;
+  try {
+    return new URL(label).href === new URL(href).href;
+  } catch {
+    return false;
+  }
+}
+
 export function replaceLinksWithMarkdown(
   text: string,
   links: Iterable<{ label: string; href: string; occurrence: number }>,
@@ -53,7 +63,7 @@ export function replaceLinksWithMarkdown(
   let replaced = false;
 
   for (const { label, href, occurrence } of links) {
-    if (!label || !href) continue;
+    if (!label || !href || isPlainAddress(label, href)) continue;
     let index = 0;
     for (let match = 0; match <= occurrence; match++) {
       index = text.indexOf(label, match ? index + label.length : 0);
@@ -93,7 +103,9 @@ function composerHeightCap(ta: HTMLTextAreaElement): number {
  * The height comes from the value, not from scrollHeight: a wrapped
  * placeholder counts toward scrollHeight too, so an empty box would grow to
  * its own hint's lines. Only typed text scrolls, so a placeholder that
- * overflows the box stays cut off instead of showing a scrollbar.
+ * overflows the box stays cut off instead of showing a scrollbar. A suggested
+ * next message (`data-suggestion`) is read before it is taken, so the box does
+ * fit that one.
  *
  * The "auto" step clamps scrollTop to 0, so the scroll the browser gave the
  * caret is captured first and restored last; a caret at the end follows the
@@ -108,8 +120,9 @@ export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
   // browser lay out again, and this runs in a layout effect on every keystroke.
   const cap = composerHeightCap(ta);
   ta.style.height = "auto";
-  const full = ta.value ? ta.scrollHeight : ta.clientHeight;
-  ta.style.height = `${ta.value ? Math.min(full, cap) : full}px`;
+  const sized = Boolean(ta.value || ta.dataset?.suggestion);
+  const full = sized ? ta.scrollHeight : ta.clientHeight;
+  ta.style.height = `${sized ? Math.min(full, cap) : full}px`;
   ta.style.overflowY = ta.value && full > cap ? "auto" : "hidden";
   ta.scrollTop = scrollTop;
   // A re-wrap with no keystroke (the run's buttons narrowing the composer, a

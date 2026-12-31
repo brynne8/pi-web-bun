@@ -174,7 +174,7 @@ test("the turn's time is the turn's too, not one stamp walking down its parts", 
   // nothing once it folded. The footer carries the one time that means something.
   assert.match(source, /turnTimestamp = turnMessage\.timestamp \?\? turnTimestamp;/);
   assert.match(source, /timestamp=\{turnTimestamp\}/);
-  assert.match(messageSource, /const time = showTimestamp && !isTurnPart \? formatTime\(message\.timestamp\) : null;/);
+  assert.match(messageSource, /const time = showTimestamp && !isTurnPart \? formatTime\(message\.timestamp, locale\) : null;/);
 });
 
 test("a process group sits in the same vertical rhythm as a message", () => {

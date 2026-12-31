@@ -21,6 +21,9 @@ app/api/sessions/[id]/export/route.ts                               GET exported
 app/api/sessions/[id]/fork/route.ts                                 POST copy the session's current branch into a new session, { side: true } a side chat, or { cwd } a session whose folder is gone into that folder (never starts an AgentSession)
 app/api/sessions/delete/route.ts                                    POST { ids } delete sessions and their subagents (a project's Delete all sessions); running ones kept
 app/api/sessions/stats/route.ts                                     POST { ids } each session's tokens, cost, tool calls, active time (the agent switcher's rows)
+app/api/sessions/[id]/moved-folder/route.ts                         POST { cwd } link a moved project's old path to its new folder
+app/api/streams/route.ts                                            POST/PATCH the browser-wide SharedWorker event-stream hub
+app/api/web-plugins/channel/route.ts                                GET/POST a web card's binary channel
 app/api/sessions/[id]/state/route.ts                                GET live wrapper state while running
 app/api/sessions/ui-state/route.ts                                  GET/POST sidebar pins, archive, project order and names, read times (set, restore, pin-project, add-projects, move-project, rename-project, read)
 app/api/sessions/[id]/auto-name/route.ts                            POST generate a session title
@@ -89,6 +92,7 @@ app/api/subagents/[id]/route.ts                                     GET one dele
 app/api/subagents/profiles/route.ts                                 GET/PUT/PATCH/DELETE the agent profiles: list, save one, enable, delete (global or project scope; a built-in answers only PATCH)
 app/api/web-auth/route.ts                                           GET status | POST login | DELETE logout (browser password)
 app/api/provider-usage/query/route.ts                               POST provider usage quotas
+app/api/push/events/route.ts                                        GET SSE stream of completion events for the page
 app/api/push/config/route.ts                                        GET VAPID public key
 app/api/push/subscribe/route.ts                                     POST register a push subscription and its kinds | DELETE forget it
 app/api/app-update/route.ts                                         GET current vs latest published pi-web version
@@ -378,6 +382,7 @@ components/TranscriptNotices.tsx       a message's cache and cost notice lines, 
 ```
 hooks/useAgentSession.ts       messages, streaming, SSE, fork/navigate, reconciliation; built-in slash commands (/session, bare /mcp)
 hooks/useWebCards.ts           web card list, claimed requests and fallback state
+hooks/useExtensionUi.ts        extension dialogs, custom UIs and web cards, statuses, widgets and notices
 hooks/useStreamingSelector.ts  one value of the streaming store (lib/streaming-message.ts): a chunk re-renders only its subscribers
 hooks/useAudio.ts              completion sound + AudioContext unlock
 hooks/useBgTasks.ts            polls GET /api/bg-tasks for the activity view and the panel button's running badge

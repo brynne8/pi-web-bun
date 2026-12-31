@@ -12,11 +12,9 @@ import {
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { isHiddenCustomMessage } from "./message-display.ts";
 import { oneShotCacheRetention } from "./one-shot-request.ts";
+import { userMessageLabel } from "./session-reference-block.ts";
 
 const TITLE_TIMEOUT_MS = 90_000;
-// The title's own text. Only a request without thinking is capped: see
-// buildTitleRequest.
-const TITLE_MAX_TOKENS = 256;
 const MAX_TITLE_LENGTH = 80;
 
 // Per-message caps. A title needs what the user asked for (every user turn,
@@ -90,10 +88,11 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
  * too small and too unique to reuse the live session's prefix or write a cache
  * nobody will read.
  *
- * A request with thinking leaves maxTokens to the model, as pi's summarization
- * does: most providers (OpenAI-compatible, OpenAI Responses, Google) send it as
- * one ceiling for thinking and text together, so a small cap is spent on
- * thinking and no title comes back (#2145).
+ * It sets no maxTokens, as pi's summarization does not either: most providers
+ * (OpenAI-compatible, OpenAI Responses, Google) send it as one ceiling for
+ * thinking and text together, so a small cap is spent on thinking and no title
+ * comes back (#2145). That holds without a thinking level too: some models think
+ * whatever the request or models.json says, Muse Glimmer among them (#2455).
  */
 export function buildTitleRequest(source: Agent, transcript: string): TitleRequest {
   const model = source.state.model;
@@ -109,7 +108,6 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
       }],
     },
     options: {
-      ...(thinkingLevel === "off" ? { maxTokens: TITLE_MAX_TOKENS } : {}),
       cacheRetention: oneShotCacheRetention(model),
       sessionId: randomUUID(),
       transport: source.transport,
@@ -195,7 +193,8 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   if (message.role !== "user" && message.role !== "assistant") return undefined;
   const text = textOf(message.content).trim();
   if (!text) return undefined;
-  if (message.role === "user") return `User: ${clip(text, USER_CHARS)}`;
+  // A skill's own text, or a quoted session, comes before what the user asked and is longer than the cap.
+  if (message.role === "user") return `User: ${clip(userMessageLabel(text), USER_CHARS)}`;
   return `Assistant: ${clip(text, message === lastAssistant ? LAST_ASSISTANT_CHARS : ASSISTANT_CHARS)}`;
 }
 
@@ -236,11 +235,20 @@ function stripWrappingQuotes(value: string): string {
   ];
   for (const [start, end] of pairs) {
     if (value.startsWith(start) && value.endsWith(end) && value.length > start.length + end.length) {
-      return value.slice(start.length, -end.length).trim();
+      const inner = value.slice(start.length, -end.length);
+      // A quote closed before the end (`foo` vs `bar`) wraps a word, not the title.
+      // One with a letter after it is an apostrophe ('Don't retry').
+      if (new RegExp(`${end}(?![\\p{L}\\p{N}])`, "u").test(inner)) return value;
+      return inner.trim();
     }
   }
   return value;
 }
+
+const TITLE_LABEL_LINE = /^(?:session\s+title|title|标题)\s*[:：]?[ \t]*(?:\r?\n[ \t]*)+/i;
+// A hyphen is a separator only with space around it: "Title-case the headings" is a title.
+const TITLE_LABEL_PREFIX = /^(?:session\s+title|title|标题)(?:\s*[:：]\s*|\s+-\s+)/i;
+const trimTrailingPeriod = (value: string) => value.replace(/[。.!]+$/u, "").trim();
 
 export function parseGeneratedSessionTitle(raw: string): string {
   let value = raw.trim();
@@ -258,10 +266,10 @@ export function parseGeneratedSessionTitle(raw: string): string {
     }
   }
 
+  value = stripWrappingQuotes(trimTrailingPeriod(value)).replace(TITLE_LABEL_LINE, "");
   value = value.split(/\r?\n/, 1)[0] ?? "";
-  value = value.replace(/^(?:session\s+title|title|标题)\s*[:：-]\s*/i, "");
-  value = stripWrappingQuotes(value).replace(/\s+/g, " ").trim();
-  value = value.replace(/[。.!]+$/u, "").trim();
+  value = stripWrappingQuotes(trimTrailingPeriod(value)).replace(TITLE_LABEL_PREFIX, "");
+  value = trimTrailingPeriod(stripWrappingQuotes(trimTrailingPeriod(value))).replace(/\s+/g, " ");
 
   if (!/[\p{L}\p{N}]/u.test(value)) {
     throw new Error("The model did not return a usable session title");

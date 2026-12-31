@@ -136,12 +136,13 @@ export function buildEntriesFromFiles(files: string[]): FileIndexEntry[] {
 }
 
 function isSubsequence(needle: string, haystack: string): boolean {
-  if (!needle) return true;
-  let i = 0;
-  for (let j = 0; j < haystack.length && i < needle.length; j++) {
-    if (haystack[j] === needle[i]) i++;
+  let start = 0;
+  for (const character of needle) {
+    const match = haystack.indexOf(character, start);
+    if (match === -1) return false;
+    start = match + character.length;
   }
-  return i === needle.length;
+  return true;
 }
 
 /**
@@ -185,14 +186,14 @@ const lowerPaths = new WeakMap<readonly FileIndexEntry[], string[]>();
 /**
  * The best matches of an index from `buildEntriesFromFiles()`. Its order, shallow first and then
  * alphabetical, is the order of equal matches, so the first ones found of each score are the ones
- * shown and nothing is sorted.
+ * shown and nothing is sorted. A `\` in the query separates, as in the TUI: the index has `/` only.
  */
 export function filterFileEntries(
   entries: FileIndexEntry[],
   query: string,
   limit: number = AT_RESULT_LIMIT,
 ): FileIndexEntry[] {
-  const lowerQuery = query.toLowerCase();
+  const lowerQuery = query.toLowerCase().replaceAll("\\", "/");
   if (!lowerQuery) return entries.slice(0, limit);
 
   let lower = lowerPaths.get(entries);

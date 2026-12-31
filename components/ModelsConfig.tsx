@@ -4,12 +4,14 @@ import { ActionIcon } from "./ActionIcon";
 import type { MessageKey } from "@/lib/i18n/types";
 import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
+import { loadFoldedProviders, moveProviderFolds, saveProviderFolded } from "@/lib/provider-folds";
 import { checkProviderEntries, isOverridesOnly, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
@@ -52,6 +54,7 @@ import {
   type ModelOrderChange,
 } from "./models-config-helpers.ts";
 import { EyeIcon, EyeOffIcon } from "./PasswordIcons";
+import { ChevronIcon } from "./SidebarIcons";
 import {
   ConfigButton,
   ConfigDetail,
@@ -1650,7 +1653,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
     loginState.phase === "prompt" || loginState.phase === "select";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: provider.loggedIn && loginState.phase === "idle" ? 0 : 16 }}>
+    <div style={{ display: "flex", flexGrow: 1, flexDirection: "column", gap: provider.loggedIn && loginState.phase === "idle" ? 0 : 16 }}>
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
           <SectionTitle>{t("i18n.subscription")}</SectionTitle>
@@ -1865,7 +1868,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   }, [provider.id, onRefresh]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexGrow: 1, flexDirection: "column", gap: 16 }}>
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
           <SectionTitle>{llama ? provider.displayName : "API Key"}</SectionTitle>
@@ -2169,6 +2172,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
    */
   const [modelSelection, setModelSelection] = useState<{ providerName: string; indices: Set<number> } | null>(null);
   const selectionAnchorRef = useRef<number | null>(null);
+  /** Custom providers whose models are not listed; they show how many they have (#2389). */
+  const [foldedProviders, setFoldedProviders] = useState<ReadonlySet<string>>(() => loadFoldedProviders("settings"));
+  const setProviderFolded = useCallback((name: string, folded: boolean) => {
+    setFoldedProviders((prev) => {
+      if (prev.has(name) === folded) return prev;
+      const next = new Set(prev);
+      if (folded) next.add(name);
+      else next.delete(name);
+      return next;
+    });
+    saveProviderFolded("settings", name, folded);
+  }, []);
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
@@ -2292,8 +2307,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     let n = 1;
     while (config.providers?.[finalName]) finalName = `new-provider-${n++}`;
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [finalName]: { api: "openai-completions" } } }));
+    // An earlier provider may have been folded under this name.
+    setProviderFolded(finalName, false);
     setSelection({ type: "provider", name: finalName });
-  }, [config.providers]);
+  }, [config.providers, setProviderFolded]);
 
   const updateProvider = useCallback((name: string, p: ProviderEntry) => {
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [name]: p } }));
@@ -2311,6 +2328,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!next) return null;
     setConfig(next);
     setProviderNameDraft(null);
+    setProviderFolded(newName, foldedProviders.has(oldName));
     setSelection((prev) => {
       if (!prev) return prev;
       if (prev.type === "provider" && prev.name === oldName) return { type: "provider", name: newName };
@@ -2318,7 +2336,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       return prev;
     });
     return next;
-  }, []);
+  }, [foldedProviders, setProviderFolded]);
 
   const renameProvider = useCallback((oldName: string, newName: string) => {
     if (applyProviderRename(config, oldName, newName)) setSaveError(null);
@@ -2471,11 +2489,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const startModelSelection = useCallback((providerName: string, indices: Iterable<number> = [], anchor: number | null = null) => {
     // Entering closes the model detail and leaves no drag state behind.
     setSelection({ type: "provider", name: providerName });
+    setProviderFolded(providerName, false);
     setModelSelection({ providerName, indices: new Set(indices) });
     selectionAnchorRef.current = anchor;
     draggedModelRef.current = null;
     setModelDrop(null);
-  }, []);
+  }, [setProviderFolded]);
 
   const exitModelSelection = useCallback(() => {
     setModelSelection(null);
@@ -2483,6 +2502,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     draggedModelRef.current = null;
     setModelDrop(null);
   }, []);
+
+  const toggleProviderModels = (providerName: string) => {
+    // Its rows and their footer go, so a selection there could be neither seen nor deleted.
+    if (modelSelection?.providerName === providerName) exitModelSelection();
+    setProviderFolded(providerName, !foldedProviders.has(providerName));
+  };
 
   const toggleSelectedModel = (providerName: string, index: number, shiftKey: boolean) => {
     if (!modelSelection || modelSelection.providerName !== providerName) return;
@@ -2559,6 +2584,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
       savedModelIdsRef.current = savedModelIds(draft);
       renamesRef.current.clear();
+      // The fold moved with the provider here already; the model selector's follows once saved.
+      moveProviderFolds("selector", renames);
       enabledModels.resync(renames, modelRenames);
       // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
       // name still equals the old saved `name`, so both move together.
@@ -2719,22 +2746,38 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const models = pData.models ?? [];
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
+                const isOpen = !foldedProviders.has(pName);
+                const label = customProviderLabel(pName, pData);
                 return (
                   <div key={pName} style={{ marginBottom: 2 }}>
-                    {/* Provider row */}
-                    <ConfigSidebarItem
-                      onClick={() => setSelection({ type: "provider", name: pName })}
-                      active={isProviderSelected}
-                    >
-                      <ActionIcon name="model" color="var(--text-dim)" />
-                      <ConfigSidebarText className="is-grow">
-                        {customProviderLabel(pName, pData)}
-                      </ConfigSidebarText>
-                      {scopeBadge(pName)}
-                    </ConfigSidebarItem>
+                    {/* Provider row: the chevron only folds, the row opens the provider and lists its models. */}
+                    <div className="models-sidebar-provider">
+                      <button
+                        type="button"
+                        className="models-sidebar-provider-toggle"
+                        aria-expanded={isOpen}
+                        aria-label={`${t(isOpen ? "i18n.collapse" : "i18n.expand")}: ${label}`}
+                        title={t(isOpen ? "i18n.collapse" : "i18n.expand")}
+                        onClick={() => toggleProviderModels(pName)}
+                      >
+                        <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${isOpen ? " is-open" : ""}`} />
+                      </button>
+                      <ConfigSidebarItem
+                        onClick={() => {
+                          setSelection({ type: "provider", name: pName });
+                          setProviderFolded(pName, false);
+                        }}
+                        active={isProviderSelected}
+                        className="models-sidebar-provider-item"
+                      >
+                        <ActionIcon name="model" color="var(--text-dim)" />
+                        <ConfigSidebarText className="is-grow">{label}</ConfigSidebarText>
+                        {scopeBadge(pName) ?? (!isOpen && <span className="models-sidebar-badge">{models.length}</span>)}
+                      </ConfigSidebarItem>
+                    </div>
 
                     {/* Model rows */}
-                    {models.map((m, i) => {
+                    {isOpen && models.map((m, i) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;
                       const isChecked = selecting && modelSelection.indices.has(i);
                       let modelKey = modelKeysRef.current.get(m);
@@ -2794,7 +2837,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                     })}
 
                     {/* Keyed apart, so the Select button unmounts instead of becoming Delete and keeping the focus. */}
-                    {selecting ? (
+                    {!isOpen ? null : selecting ? (
                       <div key="selecting" className="models-sidebar-model-footer models-sidebar-selection-footer">
                         <button
                           type="button"
@@ -2831,7 +2874,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       <div key="footer" className="models-sidebar-model-footer">
                         <ConfigSidebarItem
                           className="models-sidebar-indented-item models-sidebar-add-item"
-                          onClick={(e) => { e.stopPropagation(); addModel(pName); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const footer = e.currentTarget.parentElement;
+                            flushSync(() => addModel(pName));
+                            // The footer stays in view over a long list: bring the new last row above it.
+                            footer?.previousElementSibling?.scrollIntoView({ block: "nearest" });
+                          }}
                         >
                           <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
                         </ConfigSidebarItem>

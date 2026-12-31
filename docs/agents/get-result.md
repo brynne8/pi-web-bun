@@ -1,5 +1,7 @@
 # Fetching a background result: `get_result`
 
+Files: `lib/get-result-extension.ts`, `lib/pending-notifications.ts`, `lib/subagent-runtime.ts`.
+
 One tool fetches whatever finished in the background: a background command's output, or a subagent's report. It is `get_result`, registered by `lib/get-result-extension.ts`, and it exists so a result is paid for once.
 
 ## Why the tool is its own extension

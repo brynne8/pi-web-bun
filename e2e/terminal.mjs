@@ -190,6 +190,26 @@ try {
       await run("printf '\\033[>c'; read -rs -d c -t 5; printf '\\nQUERY:%s\\n' done");
       await waitOutput("QUERY:done");
 
+      // Keys go out side by side; ones that overtake each other on the way are typed in order.
+      let inputRequests = 0;
+      let onTheWay = 0;
+      let mostOnTheWay = 0;
+      await page.route("**/api/terminal/*", async (route) => {
+        if (route.request().postDataJSON()?.type === "input") {
+          mostOnTheWay = Math.max(mostOnTheWay, ++onTheWay);
+          await delay([300, 0, 150][inputRequests++ % 3]);
+          onTheWay -= 1;
+        }
+        await route.continue();
+      });
+      await page.keyboard.type("printf '\\nORDER:%s\\n' the-quick-brown-fox", { delay: 40 });
+      await page.keyboard.press("Enter");
+      await waitOutput("ORDER:the-quick-brown-fox");
+      // Not the number of requests: the page takes the delays above for a shortage of connections
+      // (`watchConnections()`) and soon sends fewer at once.
+      assert.ok(mostOnTheWay > 1, "keys must not wait for the request before them");
+      await page.unroute("**/api/terminal/*");
+
       await page.reload();
       await ready();
       await expectFontWeight(600);
@@ -227,8 +247,14 @@ try {
         await waitOutput(`${label}:[0-9]+ [0-9]+`);
         return Number((await text()).match(new RegExp(`${label}:\\d+ (\\d+)`))[1]);
       };
+      const rowCount = () => page.locator(".terminal-panel:visible .xterm-rows > div").count();
       assert.equal(await xtermFontSize(), "13px");
+      // More output than the screen holds: fewer rows must leave the terminal at its last line,
+      // also when the size changes while the file panel is closed.
+      await run("for i in {1..80}; do echo line-$i; done");
+      await waitOutput("line-80");
       const columnsBefore = await ptyColumns("COLS_BEFORE");
+      const rowsBefore = await rowCount();
       fontConnections.length = 0;
       page.on("request", trackFontConnections);
       await hidePanel();
@@ -238,6 +264,11 @@ try {
       await showPanel();
       await ready();
       assert.equal(await xtermFontSize(), "17px");
+      // The terminal is refitted once it is back on screen; the keys typed here are faster than a person's.
+      await page.waitForFunction((rows) => {
+        const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+        return panel?.querySelectorAll(".xterm-rows > div").length < rows;
+      }, rowsBefore);
       assert.ok(await ptyColumns("COLS_AFTER") < columnsBefore, "A larger font must refit the PTY to fewer columns");
       page.off("request", trackFontConnections);
       assert.deepEqual(fontConnections, [], "A font size change must not recreate the terminal or reconnect its stream");

@@ -14,11 +14,13 @@ const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const {
   DiffView,
+  SplitDiffView,
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
   FILE_LINE_NUMBER_WIDTH,
   SOURCE_HIGHLIGHT_MAX_LINES,
 } = await jiti.import("./FileViewer.tsx");
+const { SOURCE_HIGHLIGHT_MAX_CHARS } = await jiti.import("@/lib/file-viewer-source");
 
 const source = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
 const sourceFile = ts.createSourceFile("FileViewer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -105,7 +107,7 @@ test("markdown preview keeps app links and opens web and app links in a new tab 
   assert.match(source, /urlTransform=\{onOpenFile \? markdownUrlTransform : markdownAppUrlTransform\}/);
   assert.match(
     source,
-    /return isExternalMarkdownHref\(href\)\s*\? <a href=\{href\} \{\.\.\.props\} target="_blank" rel="noopener noreferrer">\{children\}<\/a>\s*: <a href=\{href\} \{\.\.\.props\} onClick=\{jumpToMarkdownFragment\}>\{children\}<\/a>;/,
+    /return href\?\.startsWith\("#"\)\s*\? <a href=\{href\} \{\.\.\.props\} onClick=\{jumpToMarkdownFragment\}>\{children\}<\/a>\s*: <a href=\{href\} \{\.\.\.props\} target="_blank" rel="noopener noreferrer">\{children\}<\/a>;/,
   );
 });
 
@@ -363,4 +365,60 @@ test("a link's chunks stop loading by themselves once one fails", () => {
   assert.ok(effect, "the auto-load effect is found");
   assert.match(effect, /if \([^)]*\berror\b[^)]*\) return;/);
   assert.match(effect, /\}, \[[^\]]*\berror\b[^\]]*\]\);$/);
+});
+
+/** The element tree a component returns, its hooks run inside a real render. */
+function elementOf(Component, props) {
+  let tree;
+  function Capture() {
+    tree = Component(props);
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Capture)));
+  return tree;
+}
+
+test("a source row whose tokens change in number is a new row, so React never inserts them one by one", () => {
+  assert.match(source, /key=\{`source-line-\$\{lineIndex\}-\$\{contentNodes\.length\}`\}/);
+});
+
+test("a diff past SOURCE_HIGHLIGHT_MAX_CHARS shown characters stays plain, as the Source view does", () => {
+  const patch = (line) => ["--- a/m.min.js", "+++ b/m.min.js", "@@ -1 +1 @@", `-${line}`, `+${line};`].join("\n");
+  const props = (line) => ({ patch: patch(line), language: "javascript", prismReady: true, isDark: false });
+  // A changed minified line: its old and new text are both shown and both count.
+  const fits = "x".repeat(SOURCE_HIGHLIGHT_MAX_CHARS / 2 - 1);
+  const over = "x".repeat(SOURCE_HIGHLIGHT_MAX_CHARS / 2);
+  const stackedText = (line) => elementOf(DiffView, { ...props(line), wrapLines: false }).props.children[0].props.children[0].props.children[2].props.children;
+  const splitText = (line) => elementOf(SplitDiffView, props(line)).props.children[1].props.children[2].props.children;
+  assert.equal(typeof stackedText(fits), "object");
+  assert.equal(stackedText(over), over);
+  assert.equal(typeof splitText(fits), "object");
+  assert.equal(splitText(over), `${over};`);
+});
+
+test("a partly loaded file's line count says there are more", async () => {
+  const { lineCountLabel } = await jiti.import("./FileViewer.tsx");
+  assert.equal(lineCountLabel(4100, true), "4100+ lines");
+  assert.equal(lineCountLabel(48000, false), "48000 lines");
+  assert.match(source, /lineCountLabel\(lines\.length, data\.truncated\)/);
+});
+
+test("a recording of an hour or more shows its hours, as the player under it does", async () => {
+  const { formatDuration } = await jiti.import("./FileViewer.tsx");
+  assert.equal(formatDuration(7.4), "0:07");
+  assert.equal(formatDuration(3599.4), "59:59");
+  assert.equal(formatDuration(3599.6), "1:00:00");
+  assert.equal(formatDuration(5405), "1:30:05");
+  assert.equal(formatDuration(Infinity), "");
+});
+
+test("a Markdown preview is parsed again only for its own changes", () => {
+  // The viewer renders with every update of the shell (a session switched, Settings opened),
+  // and parsing a 64 KB document takes 150 ms or more each time.
+  assert.match(source, /const MemoizedMarkdown = memo\(ReactMarkdown\);/);
+  assert.doesNotMatch(source, /<ReactMarkdown\b/);
+  // Its props keep their identity across those renders: no inline arrays, objects or functions.
+  const props = source.match(/<MemoizedMarkdown\s([\s\S]*?)>\s*\{markdownPreview\}/)?.[1];
+  assert.ok(props, "the preview is found");
+  assert.doesNotMatch(props, /=>|=\{[[{]/);
 });

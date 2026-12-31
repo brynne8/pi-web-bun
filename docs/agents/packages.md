@@ -1,5 +1,7 @@
 # Pi packages: the standard way to extend pi-web
 
+Files: `lib/rpc-manager.ts`, `lib/extension-ui-host.ts`, `lib/web-plugins.ts`.
+
 ## The rule
 - A tool, a command, a skill, injected system-prompt text or a provider: build a **pi package** — pi already has the mechanism, this repo adds nothing to it, and pi-web needs no code for it.
 - pi-web's `extensionFactories` list in `lib/rpc-manager.ts` (`createXxxExtension()`) is plumbing — background bash, the subagent controller, the read-only MCP policy — not a feature slot: what goes there exists only in this repo, cannot be installed from a URL, and cannot be switched off without editing source.
